@@ -155,4 +155,32 @@
         <div class="absolute right-[-20px] bottom-[-20px] opacity-10 group-hover:scale-110 transition text-9xl pointer-events-none">📜</div>
     </div>
 
+    <!-- CARD 6: PAKET WASIT & JURI -->
+    <div class="bg-gradient-to-br from-emerald-800 via-teal-800 to-slate-900 rounded-2xl p-8 text-white shadow-xl relative overflow-hidden group border-b-4 border-emerald-400 flex flex-col justify-between">
+        <div class="relative z-10">
+            <h3 class="text-2xl font-black mb-2 flex items-center gap-2">⚖️ Panel Wasit & Juri</h3>
+            <p class="text-emerald-100 text-sm font-medium mb-5">Rekap jumlah atlet & tim per nomor lomba, proyeksi seri/heat untuk Technical Meeting, serta cetak lembar kerja lapangan.</p>
+            <div class="flex flex-col gap-2.5">
+                <a href="<?= getenv('APP_URL') ?>/roll/admin/export/referee" class="block text-center w-full bg-white text-emerald-900 py-3 rounded-xl font-black text-xs uppercase tracking-widest hover:bg-emerald-50 transition shadow-md">
+                    📊 Buka Rekap Nomor Lomba
+                </a>
+                <div class="grid grid-cols-2 gap-2">
+                    <a href="<?= getenv('APP_URL') ?>/roll/admin/export/print_referee_summary" target="_blank" class="text-center bg-emerald-950/60 hover:bg-emerald-950 border border-emerald-400/40 text-white py-2.5 px-2 rounded-xl font-black text-[10px] uppercase tracking-wider transition">
+                        🖨️ Rekap TM
+                    </a>
+                    <a href="<?= getenv('APP_URL') ?>/roll/admin/export/print_judge_sheets?mode=callroom" target="_blank" class="text-center bg-emerald-950/60 hover:bg-emerald-950 border border-emerald-400/40 text-white py-2.5 px-2 rounded-xl font-black text-[10px] uppercase tracking-wider transition">
+                        📋 Call Room
+                    </a>
+                    <a href="<?= getenv('APP_URL') ?>/roll/admin/export/print_judge_sheets?mode=judge" target="_blank" class="text-center bg-emerald-950/60 hover:bg-emerald-950 border border-emerald-400/40 text-white py-2.5 px-2 rounded-xl font-black text-[10px] uppercase tracking-wider transition">
+                        ⏱️ Blanko Juri
+                    </a>
+                    <a href="<?= getenv('APP_URL') ?>/roll/admin/export/print_judge_sheets?mode=dq" target="_blank" class="text-center bg-red-600/80 hover:bg-red-600 text-white py-2.5 px-2 rounded-xl font-black text-[10px] uppercase tracking-wider transition">
+                        🚨 Form DQ
+                    </a>
+                </div>
+            </div>
+        </div>
+        <div class="absolute right-[-20px] bottom-[-20px] opacity-10 group-hover:scale-110 transition text-8xl pointer-events-none">⚖️</div>
+    </div>
+
 </div>

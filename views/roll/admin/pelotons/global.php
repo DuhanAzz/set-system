@@ -1,10 +1,18 @@
 <!-- HEADER -->
-<div class="max-w-7xl mx-auto mb-6 flex flex-col lg:flex-row justify-between items-start gap-6 print:hidden">
+<div class="max-w-7xl mx-auto mb-6 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 print:hidden">
     <div>
         <h1 class="text-4xl font-black uppercase tracking-tighter italic text-slate-900 leading-none">Global Race Book</h1>
         <p class="text-sm text-slate-500 font-bold uppercase tracking-widest mt-2">
             Pusat Kendali Cetak Buku & Auto-Seeding
         </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+        <a href="<?= getenv('APP_URL') ?>/roll/admin/export/referee" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-sm transition flex items-center gap-1.5">
+            <span>⚖️</span> Rekap Atlet & Seri (Wasit)
+        </a>
+        <a href="<?= getenv('APP_URL') ?>/roll/admin/export/print_judge_sheets?mode=judge" target="_blank" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-sm transition flex items-center gap-1.5">
+            <span>⏱️</span> Blanko Juri
+        </a>
     </div>
 </div>
 

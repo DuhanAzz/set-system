@@ -1274,4 +1274,136 @@ class RollExportController extends Controller {
             'scope' => $scope
         ]);
     }
+
+    /**
+     * Panel Wasit & Juri: Rekapitulasi Jumlah Atlet/Tim per Nomor Lomba & Proyeksi Seri.
+     */
+    public function referee() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+        if ($eventId <= 0) {
+            $_SESSION['flash_message'] = "Pilih Event terlebih dahulu!";
+            $_SESSION['flash_type'] = "warning";
+            header("Location: " . getenv('APP_URL') . "/roll/admin/dashboard");
+            exit;
+        }
+
+        $filters = [
+            'category' => $_GET['category'] ?? 'ALL',
+            'scope'    => ($_GET['scope'] ?? 'paid') === 'all' ? 'all' : 'paid',
+            'status'   => $_GET['status'] ?? 'all',
+            'search'   => trim((string)($_GET['search'] ?? '')),
+        ];
+
+        $data = \App\Helpers\RollRefereeHelper::buildRaceClassParticipantSummary($db, $eventId, $filters);
+        $data['filters'] = $filters;
+        $data['eventId'] = $eventId;
+
+        return $this->view('roll/admin/export/referee', $data);
+    }
+
+    /**
+     * Cetak A4 Rekap Jumlah Atlet per Nomor Lomba untuk Technical Meeting & Chief Referee.
+     */
+    public function print_referee_summary() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+        if ($eventId <= 0) die("Event not selected.");
+
+        $filters = [
+            'category' => $_GET['category'] ?? 'ALL',
+            'scope'    => ($_GET['scope'] ?? 'paid') === 'all' ? 'all' : 'paid',
+            'status'   => $_GET['status'] ?? 'all',
+            'search'   => trim((string)($_GET['search'] ?? '')),
+        ];
+
+        $data = \App\Helpers\RollRefereeHelper::buildRaceClassParticipantSummary($db, $eventId, $filters);
+        $data['filters'] = $filters;
+
+        return $this->view('roll/admin/export/print_referee_summary', $data);
+    }
+
+    /**
+     * Export CSV Rekap Jumlah Atlet & Tim per Nomor Lomba.
+     */
+    public function export_referee_csv() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+        if ($eventId <= 0) die("Event not selected.");
+
+        $filters = [
+            'category' => $_GET['category'] ?? 'ALL',
+            'scope'    => ($_GET['scope'] ?? 'paid') === 'all' ? 'all' : 'paid',
+            'status'   => $_GET['status'] ?? 'all',
+            'search'   => trim((string)($_GET['search'] ?? '')),
+        ];
+
+        $data = \App\Helpers\RollRefereeHelper::buildRaceClassParticipantSummary($db, $eventId, $filters);
+        $filename = 'Rekap_Nomor_Lomba_Wasit_Event_' . $eventId . '_' . date('Ymd_His') . '.csv';
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        $out = fopen('php://output', 'w');
+        fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+        fputcsv($out, [
+            'No. Race', 'Kategori', 'Nomor Lomba / Jarak', 'Kelompok Umur', 'Gender',
+            'Jenis', 'Atlet Paid', 'Atlet Unpaid/Pending', 'Total Atlet',
+            'Tim Paid', 'Tim Unpaid/Pending', 'Pa (Paid)', 'Pi (Paid)',
+            'Klub (Paid)', 'Max/Heat', 'Mekanisme', 'Estimasi Seri', 'Seri Ter-generate', 'Status TM', 'Jadwal'
+        ], ';');
+
+        foreach ($data['classes'] as $row) {
+            fputcsv($out, [
+                $row['race_number'] !== '' ? ('R' . str_pad($row['race_number'], 3, '0', STR_PAD_LEFT)) : '-',
+                $row['skate_class'],
+                $row['distance_name'],
+                $row['group_name'],
+                $row['gender'],
+                $row['is_team'] ? 'Beregu' : 'Individu',
+                $row['paid_entries'],
+                $row['unpaid_entries'],
+                $row['total_entries'],
+                $row['is_team'] ? $row['paid_teams'] : '-',
+                $row['is_team'] ? $row['unpaid_teams'] : '-',
+                $row['paid_pa'],
+                $row['paid_pi'],
+                $row['paid_clubs'],
+                $row['max_lanes'],
+                $row['mechanism'] === 'starting_list' ? 'Starting List' : 'Heat',
+                $row['estimated_heats'],
+                $row['generated_heats'],
+                $row['tm_status_label'],
+                $row['race_time'] !== '' ? $row['race_time'] : '-',
+            ], ';');
+        }
+        fclose($out);
+        exit;
+    }
+
+    /**
+     * Cetak A4 Lembar Kerja Operasional Wasit & Juri (Call Room Checklist, Blanko Juri, & Form DQ).
+     */
+    public function print_judge_sheets() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+        if ($eventId <= 0) die("Event not selected.");
+
+        $mode = strtolower((string)($_GET['mode'] ?? 'judge'));
+        if (!in_array($mode, ['callroom', 'judge', 'dq'], true)) {
+            $mode = 'judge';
+        }
+
+        $filters = [
+            'category'      => $_GET['category'] ?? 'ALL',
+            'race_class_id' => (int)($_GET['race_class_id'] ?? 0),
+            'search'        => trim((string)($_GET['search'] ?? '')),
+        ];
+
+        $data = \App\Helpers\RollRefereeHelper::buildRefereeWorksheetData($db, $eventId, $filters);
+        $data['mode'] = $mode;
+        $data['filters'] = $filters;
+
+        return $this->view('roll/admin/export/print_judge_sheets', $data);
+    }
 }

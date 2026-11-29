@@ -227,7 +227,8 @@ if (!function_exists('isGroupActive')) {
              <a href="<?= getenv('APP_URL') ?>/roll/admin/results" class="<?= (strpos($req,"admin/results")!==false && strpos($req,"publish")===false) ? $childActiveLink : $childBaseLink ?>">Input Hasil</a>
              <a href="<?= getenv('APP_URL') ?>/roll/admin/results/publish" class="<?= (strpos($req,"publish")!==false) ? $childActiveLink : $childBaseLink ?>">Publikasi Hasil</a>
              <a href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally" class="<?= (strpos($req,"admin/medal_tally")!==false) ? $childActiveLink : $childBaseLink ?>">Rekap Medali</a>
-             <a href="<?= getenv('APP_URL') ?>/roll/admin/export" class="<?= (strpos($req,"admin/export")!==false) ? $childActiveLink : $childBaseLink ?>">Ekspor & Laporan</a>
+             <a href="<?= getenv('APP_URL') ?>/roll/admin/export/referee" class="<?= (strpos($req,"admin/export/referee")!==false) ? $childActiveLink : $childBaseLink ?>">⚖️ Panel Wasit & Juri</a>
+             <a href="<?= getenv('APP_URL') ?>/roll/admin/export" class="<?= (strpos($req,"admin/export")!==false && strpos($req,"admin/export/referee")===false) ? $childActiveLink : $childBaseLink ?>">Ekspor & Laporan</a>
          </div>
 
       <?php endif; ?>
