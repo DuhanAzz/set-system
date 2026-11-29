@@ -225,22 +225,19 @@ class RollTokenCheckoutController extends Controller {
             }
         }
 
-            $teamSet = [];
             $summaryCounts = ['Speed' => 0, 'Standart' => 0, 'Pemula' => 0, 'Team' => 0, 'Lainnya' => 0];
             $calcEntries = ($status === 'Unpaid' || $status === 'Rejected') ? $unpaidEntries : $historyEntries;
-            
+            $teamQuotasDetail = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$event_id);
+            $summaryCounts['Team'] = count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($calcEntries, $teamQuotasDetail));
+
             $skaterCatsSummary = [];
             foreach ($calcEntries as $e) {
                 $sId = $e['skater_id'];
                 $c = strtolower($e['skate_class_name'] ?? '');
                 $dName = strtolower($e['distance_name'] ?? '');
-                
-                if (strpos($dName, 'relay') !== false || strpos($dName, 'team') !== false || strpos($dName, 'pair') !== false) {
-                    $tKey = ($e['team_name'] ?: 'Tanpa Tim') . '-' . $e['race_class_id'];
-                    if (!isset($teamSet[$tKey])) {
-                        $teamSet[$tKey] = true;
-                        $summaryCounts['Team']++;
-                    }
+
+                if (\App\Helpers\RollTeamHelper::classifyDistance($dName) !== null) {
+                    continue;
                 } else {
                     if (strpos($c, 'speed') !== false) $skaterCatsSummary[$sId]['speed'] = true;
                     elseif (strpos($c, 'standar') !== false) $skaterCatsSummary[$sId]['standar'] = true;
@@ -349,36 +346,34 @@ class RollTokenCheckoutController extends Controller {
         try {
             $teamQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, $event_id);
             $stmtRelayCheck = $db->prepare("
-                SELECT c.id as class_id, c.category_name, a.group_name as class_ag, d.distance_name,
-                       s.birth_date, s.skater_name, e.team_name
+                SELECT e.id, c.id as class_id, c.id as race_class_id, c.category_name, a.group_name as class_ag, d.distance_name,
+                       s.birth_date, s.skater_name, e.team_name, e.team_role
                 FROM roll_entries e
                 JOIN roll_event_details c ON e.race_class_id = c.id
                 JOIN roll_ref_distances d ON c.distance_id = d.id
                 JOIN roll_ref_age_groups a ON c.age_group_id = a.id
                 JOIN roll_skaters s ON e.skater_id = s.id
                 WHERE e.event_id = ? AND e.manual_invoice_code = ? AND (d.distance_name LIKE '%Relay%' OR d.distance_name LIKE '%Pair%' OR d.distance_name LIKE '%TTT%' OR d.distance_name LIKE '%Team%')
-                ORDER BY e.team_name, d.distance_name
+                ORDER BY e.id ASC
             ");
             $stmtRelayCheck->execute([$event_id, $active_invoice]);
             $relayEntries = $stmtRelayCheck->fetchAll(PDO::FETCH_ASSOC);
-            
-            $relayGroups = [];
-            foreach ($relayEntries as $re) {
-                $key = $re['class_id'] . '_' . md5((string)($re['team_name'] ?? ''));
-                $relayGroups[$key][] = $re;
-            }
+
+            $relayGroups = \App\Helpers\RollTeamHelper::groupEntriesByTeam($relayEntries, $teamQuotas);
 
             // Get Event Date for Age Calc
             $stmtEv = $db->prepare("SELECT event_date_start FROM roll_events WHERE id = ?");
             $stmtEv->execute([$event_id]);
             $evDate = $stmtEv->fetchColumn();
 
-            foreach ($relayGroups as $cid => $team) {
+            foreach ($relayGroups as $group) {
+                $team = $group['members'];
                 $distName = (string)($team[0]['distance_name'] ?? '');
                 $catName = (string)($team[0]['category_name'] ?? '');
+                $teamSuffix = $catName . (!empty($group['display_name']) ? ' (' . $group['display_name'] . ')' : '');
                 $tCount = count($team);
                 if (\App\Helpers\RollTeamHelper::classifyDistance($distName) !== null) {
-                    $err = \App\Helpers\RollTeamHelper::validateTeamCount($distName, $tCount, $teamQuotas, $catName);
+                    $err = \App\Helpers\RollTeamHelper::validateTeamCount($distName, $tCount, $teamQuotas, $teamSuffix);
                     if ($err !== null) {
                         $_SESSION['flash_message'] = $err;
                         $_SESSION['flash_type'] = "error";

@@ -124,4 +124,149 @@ class RollTeamHelper {
 
         return null;
     }
+
+    /**
+     * Pastikan nama tim unik dalam event + race_class_id yang sama agar tim berbeda tidak menyatu di DB.
+     */
+    public static function resolveUniqueTeamName($db, int $eventId, int $raceClassId, string $desiredName): string {
+        $base = preg_replace('/\s+/', ' ', trim($desiredName));
+        if ($base === '') $base = 'Tim';
+        if (!$db || $eventId <= 0 || $raceClassId <= 0) return $base;
+
+        try {
+            $stmt = $db->prepare("
+                SELECT DISTINCT team_name
+                FROM roll_entries
+                WHERE event_id = ? AND race_class_id = ? AND team_name IS NOT NULL AND team_name != ''
+            ");
+            $stmt->execute([$eventId, $raceClassId]);
+            $existing = [];
+            foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $name) {
+                $existing[mb_strtolower(trim((string)$name))] = true;
+            }
+            if (!isset($existing[mb_strtolower($base)])) {
+                return $base;
+            }
+            $n = 2;
+            while (isset($existing[mb_strtolower($base . ' ' . $n)])) {
+                $n++;
+            }
+            return $base . ' ' . $n;
+        } catch (\Throwable $e) {
+            return $base;
+        }
+    }
+
+    /**
+     * Kelompokkan entri nomor tim per tim. Jika beberapa tim di DB terlanjur memakai (race_class_id, team_name)
+     * yang sama sehingga melebihi kuota maksimal tim, pisahkan per kelompok tim sesuai urutan pendaftaran & peran.
+     *
+     * @return array<int, array{team_name: string, display_name: string, race_class_id: int, members: array}>
+     */
+    public static function groupEntriesByTeam(array $entries, ?array $quotas = null): array {
+        $quotas = $quotas ?? self::getDefaultQuotas();
+        $buckets = [];
+        foreach ($entries as $ent) {
+            $dName = (string)($ent['distance_name'] ?? '');
+            if (empty($ent['team_name']) && self::classifyDistance($dName) === null) {
+                continue;
+            }
+            $rcId = (int)($ent['race_class_id'] ?? ($ent['class_id'] ?? 0));
+            $tName = trim((string)($ent['team_name'] ?? ''));
+            $bKey = $rcId . '|' . mb_strtolower($tName !== '' ? $tName : 'Tanpa Tim');
+            $buckets[$bKey][] = $ent;
+        }
+
+        $groups = [];
+        foreach ($buckets as $bucket) {
+            $rawName = trim((string)($bucket[0]['team_name'] ?? ''));
+            $baseLabel = $rawName !== '' ? $rawName : 'Tanpa Tim';
+            $rcId = (int)($bucket[0]['race_class_id'] ?? ($bucket[0]['class_id'] ?? 0));
+            $distName = (string)($bucket[0]['distance_name'] ?? '');
+            $q = self::getQuotaForDistance($distName, $quotas);
+
+            if (count($bucket) <= $q['max']) {
+                $groups[] = [
+                    'team_name'     => $baseLabel,
+                    'display_name'  => $baseLabel,
+                    'race_class_id' => $rcId,
+                    'members'       => $bucket,
+                ];
+                continue;
+            }
+
+            // Urutkan berdasarkan ID insert asli supaya anggota yang disubmit bersamaan tetap berdampingan
+            usort($bucket, static function ($a, $b) {
+                $idA = (int)($a['entry_id'] ?? ($a['id'] ?? 0));
+                $idB = (int)($b['entry_id'] ?? ($b['id'] ?? 0));
+                return $idA <=> $idB;
+            });
+
+            $chunks = self::splitOversizedBucket($bucket, $q['inti'], $q['max']);
+            $multi = count($chunks) > 1;
+            foreach ($chunks as $idx => $members) {
+                $groups[] = [
+                    'team_name'     => $baseLabel,
+                    'display_name'  => $multi ? ($baseLabel . ' (Tim ' . ($idx + 1) . ')') : $baseLabel,
+                    'race_class_id' => $rcId,
+                    'members'       => $members,
+                ];
+            }
+        }
+
+        return $groups;
+    }
+
+    private static function splitOversizedBucket(array $bucket, int $inti, int $max): array {
+        $hasRoles = false;
+        foreach ($bucket as $m) {
+            if (!empty($m['team_role'])) {
+                $hasRoles = true;
+                break;
+            }
+        }
+
+        if ($hasRoles) {
+            $chunks = [];
+            $cur = [];
+            $curInti = 0;
+            foreach ($bucket as $m) {
+                $role = strtolower((string)($m['team_role'] ?? 'inti'));
+                if (!empty($cur) && (count($cur) >= $max || ($role === 'inti' && $curInti >= $inti))) {
+                    $chunks[] = $cur;
+                    $cur = [];
+                    $curInti = 0;
+                }
+                $cur[] = $m;
+                if ($role !== 'cadangan') {
+                    $curInti++;
+                }
+            }
+            if (!empty($cur)) {
+                $chunks[] = $cur;
+            }
+            return $chunks;
+        }
+
+        $total = count($bucket);
+        if ($inti > 0 && $total % $inti === 0) {
+            return array_chunk($bucket, $inti);
+        }
+
+        $chunks = [];
+        $offset = 0;
+        while ($offset < $total) {
+            $rem = $total - $offset;
+            if ($rem <= $max) {
+                $take = $rem;
+            } elseif ($rem - $max < $inti && $rem >= ($inti * 2)) {
+                $take = $rem - $inti;
+            } else {
+                $take = $max;
+            }
+            $chunks[] = array_slice($bucket, $offset, $take);
+            $offset += $take;
+        }
+        return $chunks;
+    }
 }

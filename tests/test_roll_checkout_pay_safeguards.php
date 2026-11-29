@@ -89,6 +89,7 @@ if (file_exists($tmpTestFile)) unlink($tmpTestFile);
 // TEST 4: Shared invoice data builder, User print_invoice links & Admin WA link
 require_once __DIR__ . '/../app/Core/Controller.php';
 require_once __DIR__ . '/../app/Core/Database.php';
+require_once __DIR__ . '/../app/Helpers/RollTeamHelper.php';
 require_once __DIR__ . '/../app/Roll/Controllers/Admin/RollEntryController.php';
 
 putenv('APP_URL=https://setsystem.id');

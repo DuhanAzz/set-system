@@ -393,9 +393,11 @@ class RollRegistrationController extends Controller {
 
         \App\Helpers\RollTeamHelper::ensureColumns($db);
         $teamQuota = null;
+        $requestedTeamName = $team_name;
         if ($is_team_reg) {
             $skater_ids = array_values(array_unique(array_filter(array_map('intval', $skater_ids))));
             $teamRaceClassId = (int)($race_class_ids[0] ?? 0);
+            $team_name = \App\Helpers\RollTeamHelper::resolveUniqueTeamName($db, $event_id, $teamRaceClassId, $team_name);
             $stmtTeamDist = $db->prepare("SELECT d.distance_name FROM roll_event_details c LEFT JOIN roll_ref_distances d ON c.distance_id = d.id WHERE c.id = ? AND c.event_id = ?");
             $stmtTeamDist->execute([$teamRaceClassId, $event_id]);
             $teamDistName = (string)($stmtTeamDist->fetchColumn() ?: '');
@@ -633,6 +635,9 @@ class RollRegistrationController extends Controller {
 
         if ($successCount > 0) {
             $msg = "Berhasil mendaftarkan $successCount entri.";
+            if ($is_team_reg && $requestedTeamName !== null && $team_name !== trim($requestedTeamName)) {
+                $msg .= " Nama tim disesuaikan menjadi '" . htmlspecialchars($team_name) . "' agar terpisah dari tim sebelumnya di kelas ini.";
+            }
             if (!empty($failMessages)) {
                 $msg .= " Namun ada beberapa gagal: " . implode(" ", array_unique($failMessages));
             }

@@ -69,6 +69,9 @@ class RollFinanceHelper {
     public static function calculateTotalTagihan($allEntries, $eventFees) {
         $skaterEntries = [];
         $teamSet = [];
+        $teamCountOverride = class_exists(\App\Helpers\RollTeamHelper::class)
+            ? count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($allEntries))
+            : null;
 
         // Kumpulkan entri per masing-masing atlet
         foreach ($allEntries as $r) {
@@ -127,7 +130,7 @@ class RollFinanceHelper {
                 'total' => 0
             ],
             'Team' => [
-                'teams' => count($teamSet)
+                'teams' => $teamCountOverride ?? count($teamSet)
             ],
             'Lainnya' => [
                 'skaters' => 0,

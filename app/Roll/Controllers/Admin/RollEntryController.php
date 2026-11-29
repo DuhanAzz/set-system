@@ -403,68 +403,57 @@ class RollEntryController extends Controller {
     }
 
     /**
-     * Kelompokkan entri relay/tim berdasarkan (race_class_id + nama tim) agar tim lintas kelas tidak tergabung jadi satu blok.
+     * Kelompokkan entri relay/tim berdasarkan (race_class_id + nama tim) & pecah otomatis bila tim kembar tergabung melebihi kuota.
      */
-    public static function collectRelayTeamGroups(array $allEntries): array {
+    public static function collectRelayTeamGroups(array $allEntries, ?array $quotas = null): array {
+        $rawGroups = \App\Helpers\RollTeamHelper::groupEntriesByTeam($allEntries, $quotas);
         $teams = [];
-        foreach ($allEntries as $ent) {
-            $isRelay = !empty($ent['team_name'])
-                || stripos((string)($ent['distance_name'] ?? ''), 'relay') !== false
-                || stripos((string)($ent['distance_name'] ?? ''), 'pair') !== false
-                || stripos((string)($ent['distance_name'] ?? ''), 'team') !== false;
-            if (!$isRelay) {
-                continue;
-            }
-
-            $teamName = !empty($ent['team_name'])
-                ? trim((string)$ent['team_name'])
-                : ('Tim ' . ($ent['club_name'] ?? 'Klub') . ' - ' . ($ent['group_name'] ?? ''));
-            $rawCName = trim((string)($ent['class_name'] ?? ''));
+        foreach ($rawGroups as $grp) {
+            $first = $grp['members'][0];
+            $teamName = !empty($first['team_name'])
+                ? trim((string)$grp['display_name'])
+                : ('Tim ' . ($first['club_name'] ?? 'Klub') . ' - ' . ($first['group_name'] ?? ''));
+            $rawCName = trim((string)($first['class_name'] ?? ''));
             $raceName = ($rawCName !== '' ? strtoupper($rawCName) . ' - ' : '')
-                . ($ent['distance_name'] ?? '') . ' - ' . ($ent['group_name'] ?? '');
-            $classGender = trim((string)($ent['class_gender'] ?? ''));
+                . ($first['distance_name'] ?? '') . ' - ' . ($first['group_name'] ?? '');
+            $classGender = trim((string)($first['class_gender'] ?? ''));
             if ($classGender !== '' && stripos($raceName, $classGender) === false) {
                 $raceName .= ' (' . strtoupper($classGender) . ')';
             }
 
-            $raceClassId = (int)($ent['race_class_id'] ?? 0);
-            $teamKey = $raceClassId . '|' . mb_strtoupper($teamName);
-            if (!isset($teams[$teamKey])) {
-                $teams[$teamKey] = [
-                    'team_name' => $teamName,
-                    'race_name' => $raceName,
-                    'members'   => [],
+            $members = [];
+            foreach ($grp['members'] as $ent) {
+                $members[] = [
+                    'team_name'   => $teamName,
+                    'skater_name' => $ent['skater_name'] ?? '-',
+                    'gender'      => ($ent['gender'] ?? 'M') == 'M' ? 'Putra' : 'Putri',
+                    'team_role'   => $ent['team_role'] ?? '',
+                    'club_name'   => $ent['club_name'] ?? 'Klub Pendaftar',
+                    'race_name'   => $raceName,
                 ];
             }
 
-            $teams[$teamKey]['members'][] = [
-                'team_name'   => $teamName,
-                'skater_name' => $ent['skater_name'] ?? '-',
-                'gender'      => ($ent['gender'] ?? 'M') == 'M' ? 'Putra' : 'Putri',
-                'team_role'   => $ent['team_role'] ?? '',
-                'club_name'   => $ent['club_name'] ?? 'Klub Pendaftar',
-                'race_name'   => $raceName,
-            ];
-        }
-
-        foreach ($teams as &$tg) {
-            usort($tg['members'], static function ($a, $b) {
+            usort($members, static function ($a, $b) {
                 $rA = (($a['team_role'] ?? '') === 'cadangan') ? 1 : 0;
                 $rB = (($b['team_role'] ?? '') === 'cadangan') ? 1 : 0;
                 if ($rA !== $rB) return $rA <=> $rB;
                 return strcasecmp((string)$a['skater_name'], (string)$b['skater_name']);
             });
-        }
-        unset($tg);
 
-        $teamList = array_values($teams);
-        usort($teamList, static function ($a, $b) {
+            $teams[] = [
+                'team_name' => $teamName,
+                'race_name' => $raceName,
+                'members'   => $members,
+            ];
+        }
+
+        usort($teams, static function ($a, $b) {
             $cRace = strcasecmp((string)$a['race_name'], (string)$b['race_name']);
             if ($cRace !== 0) return $cRace;
             return strcasecmp((string)$a['team_name'], (string)$b['team_name']);
         });
 
-        return $teamList;
+        return $teams;
     }
 
     /**
@@ -491,7 +480,7 @@ class RollEntryController extends Controller {
         $stmtPay->execute([$eventId, $targetClubId]);
         $payData = $stmtPay->fetch(PDO::FETCH_ASSOC);
 
-        $sqlEntries = "SELECT s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, c.club_name
+        $sqlEntries = "SELECT e.id as entry_id, s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, c.club_name
                        FROM roll_entries e
                        JOIN roll_skaters s ON e.skater_id = s.id
                        LEFT JOIN roll_clubs c ON s.club_id = c.id
@@ -500,7 +489,7 @@ class RollEntryController extends Controller {
                        LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
                        LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
                        WHERE e.event_id = ? AND s.club_id = ? AND (e.manual_invoice_code IS NULL OR e.manual_invoice_code NOT LIKE 'MAN-TOK-%')
-                       ORDER BY s.skater_name ASC";
+                       ORDER BY e.id ASC, s.skater_name ASC";
         $stmtE = $db->prepare($sqlEntries);
         $stmtE->execute([$eventId, $targetClubId]);
         $allEntries = $stmtE->fetchAll(PDO::FETCH_ASSOC);
@@ -648,6 +637,7 @@ class RollEntryController extends Controller {
                 if (!$team_name) {
                     $team_name = "Team " . rand(1000, 9999);
                 }
+                $team_name = \App\Helpers\RollTeamHelper::resolveUniqueTeamName($db, (int)$targetEventId, (int)($race_class_ids[0] ?? 0), $team_name);
             } else {
                 // individu
                 $skater_id = $_POST['skater_id'] ?? null;
@@ -1160,7 +1150,7 @@ class RollEntryController extends Controller {
         $payData = $this->getManualPaymentOrDraft($db, $eventId, $invoiceCode);
         if (!$payData) die("Invoice tidak ditemukan");
         
-        $sqlEntries = "SELECT s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, c.club_name
+        $sqlEntries = "SELECT e.id as entry_id, s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, c.club_name
                        FROM roll_entries e
                        JOIN roll_skaters s ON e.skater_id = s.id
                        LEFT JOIN roll_clubs c ON s.club_id = c.id
@@ -1169,7 +1159,7 @@ class RollEntryController extends Controller {
                        LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
                        LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
                        WHERE e.event_id = ? AND e.manual_invoice_code = ?
-                       ORDER BY s.skater_name ASC";
+                       ORDER BY e.id ASC, s.skater_name ASC";
         $stmtE = $db->prepare($sqlEntries);
         $stmtE->execute([$eventId, $invoiceCode]);
         $allEntries = $stmtE->fetchAll(\PDO::FETCH_ASSOC);

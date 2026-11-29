@@ -61,7 +61,7 @@
                         <span>📥</span> IMPORT / EXPORT CSV
                     </button>
                     <button onclick="document.getElementById('modal-entry').classList.remove('hidden')" class="bg-blue-600 text-white px-4 py-3 rounded-xl font-black text-xs shadow-lg hover:bg-blue-700 transition">+ DAFTAR INDIVIDU</button>
-                    <button onclick="document.getElementById('modal-relay').classList.remove('hidden')" class="bg-indigo-600 text-white px-4 py-3 rounded-xl font-black text-xs shadow-lg hover:bg-indigo-700 transition">+ DAFTAR RELAY</button>
+                    <button onclick="document.getElementById('modal-relay').classList.remove('hidden')" class="bg-indigo-600 text-white px-4 py-3 rounded-xl font-black text-xs shadow-lg hover:bg-indigo-700 transition">+ DAFTAR TIM</button>
                 </div>
                 <?php if (!empty($existingEntries)): ?>
                     <a href="<?= getenv('APP_URL') ?>/roll/user/checkout/detail/<?= $event['id'] ?>" class="bg-emerald-600 text-white px-6 py-3 rounded-xl font-black text-xs shadow-lg hover:bg-emerald-700 transition">SELESAI / BAYAR ➜</a>
@@ -186,23 +186,27 @@
                                 </thead>
                                 <tbody class="divide-y divide-slate-100">
                                     <?php 
-                                        $teamGroups = [];
-                                        foreach ($entries as $ent) {
-                                            $key = ($ent['team_name'] ?: 'Tanpa Tim') . '|' . $ent['race_class_id'];
-                                            $teamGroups[$key][] = $ent;
-                                        }
-                                        foreach ($teamGroups as $key => $teamEntries): 
+                                        $teamGroups = \App\Helpers\RollTeamHelper::groupEntriesByTeam($entries, $teamQuotas ?? \App\Helpers\RollTeamHelper::getDefaultQuotas());
+                                        foreach ($teamGroups as $teamGroup): 
+                                            $teamEntries = $teamGroup['members'];
                                             $firstEnt = $teamEntries[0];
                                     ?>
                                     <tr class="hover:bg-slate-50 transition group align-top border-b border-slate-50">
                                         <td class="px-6 py-4">
                                             <div class="font-black text-indigo-700 text-sm uppercase mt-1">
-                                                <?= htmlspecialchars($firstEnt['team_name'] ?: 'Tanpa Tim') ?>
+                                                <?= htmlspecialchars($teamGroup['display_name']) ?>
+                                            </div>
+                                            <div class="text-[10px] font-bold text-slate-400 mt-0.5">
+                                                <?= count($teamEntries) ?> Atlet
                                             </div>
                                         </td>
                                         <td class="px-6 py-4">
                                             <div class="font-bold text-blue-600 text-xs uppercase mt-1">
-                                                <div class="text-[9px] font-bold text-slate-500 uppercase mb-0.5 bg-slate-100 inline-block px-1.5 py-0.5 rounded"><?= htmlspecialchars($firstEnt['skate_class'] ?? '-') ?></div><br>
+                                                <div class="text-[9px] font-bold text-slate-500 uppercase mb-0.5 bg-slate-100 inline-block px-1.5 py-0.5 rounded"><?= htmlspecialchars($firstEnt['skate_class'] ?? '-') ?></div>
+                                                <?php if (!empty($firstEnt['class_gender'])): ?>
+                                                    <span class="text-[9px] font-bold text-indigo-600 uppercase bg-indigo-50 px-1.5 py-0.5 rounded ml-1"><?= htmlspecialchars($firstEnt['class_gender']) ?></span>
+                                                <?php endif; ?>
+                                                <br>
                                                 <?= !empty($firstEnt['race_number']) ? htmlspecialchars($firstEnt['race_number']) . ' - ' : '' ?><?= htmlspecialchars($firstEnt['distance_name'] ?? '-') ?>
                                             </div>
                                         </td>
@@ -414,7 +418,7 @@
 <div id="modal-relay" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm hidden">
     <div class="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden border border-slate-200">
         <div class="bg-indigo-600 p-5 flex justify-between items-center relative overflow-hidden">
-            <h3 class="text-white font-black uppercase italic tracking-widest relative z-10">Daftar Team</h3>
+            <h3 class="text-white font-black uppercase italic tracking-widest relative z-10">Daftar Tim</h3>
             <button onclick="document.getElementById('modal-relay').classList.add('hidden')" class="text-white hover:text-indigo-200 relative z-10">&times;</button>
         </div>
         <form action="<?= getenv('APP_URL') ?>/roll/user/registration/addEntry" method="POST" class="flex flex-col max-h-[80vh]">
@@ -422,7 +426,8 @@
             <div class="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50">
                 <div class="mb-4">
                     <label class="block text-[10px] font-bold text-slate-700 mb-1.5 uppercase tracking-widest">Masukan Nama Tim <span class="text-red-500">*</span></label>
-                    <input type="text" name="team_name" required placeholder="- Teks Nama -" class="w-full text-xs font-bold bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none transition-shadow">
+                    <input type="text" name="team_name" required placeholder="Contoh: Nama Klub A" class="w-full text-xs font-bold bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none transition-shadow">
+                    <p class="text-[10px] text-slate-400 font-semibold mt-1">Jika mendaftarkan lebih dari 1 tim pada nomor lomba yang sama, beri nama berbeda (atau sistem akan memberi penomoran otomatis).</p>
                 </div>
                 <div class="mb-4">
                     <label class="block text-[10px] font-bold text-slate-700 mb-1.5 uppercase tracking-widest">Pilih Kategori Atlet <span class="text-red-500">*</span></label>
@@ -468,7 +473,7 @@
             </div>
             <div class="p-4 bg-white border-t shadow-inner">
                 <button type="submit" id="btn_submit_relay" disabled class="w-full bg-slate-300 text-white py-3 rounded-xl font-black text-xs shadow-md transition-all uppercase tracking-widest cursor-not-allowed">
-                    + DAFTARKAN TEAM
+                    + DAFTARKAN TIM
                 </button>
             </div>
         </form>

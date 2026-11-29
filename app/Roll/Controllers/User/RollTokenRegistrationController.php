@@ -321,6 +321,7 @@ class RollTokenRegistrationController extends Controller {
         if ($is_team_reg) {
             $skater_ids = array_values(array_unique(array_filter(array_map('intval', $skater_ids))));
             $teamRaceClassId = (int)($race_class_ids[0] ?? 0);
+            $team_name = \App\Helpers\RollTeamHelper::resolveUniqueTeamName($db, $event_id, $teamRaceClassId, $team_name);
             $stmtTeamDist = $db->prepare("SELECT d.distance_name FROM roll_event_details c LEFT JOIN roll_ref_distances d ON c.distance_id = d.id WHERE c.id = ? AND c.event_id = ?");
             $stmtTeamDist->execute([$teamRaceClassId, $event_id]);
             $teamDistName = (string)($stmtTeamDist->fetchColumn() ?: '');

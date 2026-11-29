@@ -178,12 +178,9 @@
                                 </thead>
                                 <tbody class="divide-y divide-slate-100">
                                     <?php 
-                                        $teamGroups = [];
-                                        foreach ($entries as $ent) {
-                                            $key = ($ent['team_name'] ?: 'Tanpa Tim') . '|' . $ent['race_class_id'];
-                                            $teamGroups[$key][] = $ent;
-                                        }
-                                        foreach ($teamGroups as $key => $teamEntries): 
+                                        $teamGroups = \App\Helpers\RollTeamHelper::groupEntriesByTeam($entries, $teamQuotas ?? \App\Helpers\RollTeamHelper::getDefaultQuotas());
+                                        foreach ($teamGroups as $teamGroup): 
+                                            $teamEntries = $teamGroup['members'];
                                             $firstEnt = $teamEntries[0];
                                     ?>
                                     <tr class="hover:bg-slate-50 transition group align-top border-b border-slate-50">
@@ -206,7 +203,10 @@
                                         </td>
                                         <td class="px-6 py-4">
                                             <div class="font-black text-indigo-700 text-sm uppercase mt-1">
-                                                <?= htmlspecialchars($firstEnt['team_name'] ?: 'Tanpa Tim') ?>
+                                                <?= htmlspecialchars($teamGroup['display_name']) ?>
+                                            </div>
+                                            <div class="text-[10px] font-bold text-slate-400 mt-0.5">
+                                                <?= count($teamEntries) ?> Atlet
                                             </div>
                                         </td>
                                         <td class="px-6 py-4">
