@@ -364,6 +364,9 @@ class RollEventController extends Controller {
             if (!empty($evt['sponsor_logos'])) {
                 $sponsorsArray = json_decode($evt['sponsor_logos'], true) ?: [];
             }
+            if (!empty($_POST['sponsor_order']) && is_array($_POST['sponsor_order'])) {
+                $sponsorsArray = self::mergeSponsorOrder($sponsorsArray, $_POST['sponsor_order']);
+            }
             file_put_contents(__DIR__ . '/debug_sponsors.txt', print_r($_FILES['sponsors'] ?? 'no sponsors field', true) . "\n", FILE_APPEND);
             if (isset($_FILES['sponsors']) && is_array($_FILES['sponsors']['name'])) {
                 $uploadDir = __DIR__ . '/../../../../public/uploads/sponsors/';
@@ -736,6 +739,72 @@ class RollEventController extends Controller {
             'file'    => $newRel,
             'url'     => rtrim((string)getenv('APP_URL'), '/') . '/' . $newRel,
         ]);
+        exit;
+    }
+
+    /**
+     * Gabungkan urutan sponsor baru dari UI dengan daftar sponsor valid di DB tanpa menghilangkan item.
+     */
+    public static function mergeSponsorOrder(array $existing, array $requestedOrder): array {
+        $pool = array_values(array_map('strval', $existing));
+        $reordered = [];
+
+        foreach ($requestedOrder as $candidate) {
+            $val = (string)$candidate;
+            $idx = array_search($val, $pool, true);
+            if ($idx !== false) {
+                $reordered[] = $pool[$idx];
+                unset($pool[$idx]);
+            }
+        }
+
+        foreach ($pool as $remaining) {
+            $reordered[] = $remaining;
+        }
+
+        return $reordered;
+    }
+
+    /**
+     * Simpan urutan tampil logo sponsor (kiri -> kanan) via drag-and-drop atau tombol geser.
+     */
+    public function reorder_sponsors() {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Metode tidak valid.']);
+            exit;
+        }
+
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_POST['event_id'] ?? 0);
+        $uid = (int)($_SESSION['roll_user_id'] ?? 0);
+
+        $rawOrder = $_POST['order'] ?? [];
+        if (is_string($rawOrder)) {
+            $decoded = json_decode($rawOrder, true);
+            $rawOrder = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($rawOrder)) {
+            echo json_encode(['success' => false, 'message' => 'Format urutan tidak valid.']);
+            exit;
+        }
+
+        $stmtCek = $db->prepare("SELECT id, sponsor_logos FROM roll_events WHERE id = ? AND user_id = ?");
+        $stmtCek->execute([$eventId, $uid]);
+        $evt = $stmtCek->fetch(PDO::FETCH_ASSOC);
+
+        if (!$evt) {
+            echo json_encode(['success' => false, 'message' => 'Event tidak ditemukan.']);
+            exit;
+        }
+
+        $existing = !empty($evt['sponsor_logos']) ? (json_decode($evt['sponsor_logos'], true) ?: []) : [];
+        $updated = self::mergeSponsorOrder($existing, $rawOrder);
+
+        $stmtUpd = $db->prepare("UPDATE roll_events SET sponsor_logos = ? WHERE id = ?");
+        $stmtUpd->execute([json_encode($updated), $eventId]);
+
+        echo json_encode(['success' => true, 'sponsors' => $updated]);
         exit;
     }
 

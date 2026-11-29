@@ -340,24 +340,57 @@
                                 $sponsorsArray = !empty($row['sponsor_logos']) ? json_decode($row['sponsor_logos'], true) : [];
                                 if (!empty($sponsorsArray)):
                                 ?>
-                                    <a href="<?= getenv('APP_URL') ?>/roll/admin/events/normalize_sponsors?id=<?= $row['id'] ?>"
-                                       onclick="return confirm('Rapikan & samakan ukuran seluruh logo sponsor ke standar 400x160?');"
-                                       class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black uppercase tracking-wider transition">
-                                        ✨ Samakan Semua Ukuran
-                                    </a>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <?php if (count($sponsorsArray) > 1): ?>
+                                            <button type="button" onclick="reverseSponsorOrder()"
+                                                    class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
+                                                    title="Balik urutan sponsor kiri ↔ kanan">
+                                                ⇄ Balik Urutan
+                                            </button>
+                                        <?php endif; ?>
+                                        <a href="<?= getenv('APP_URL') ?>/roll/admin/events/normalize_sponsors?id=<?= $row['id'] ?>"
+                                           onclick="return confirm('Rapikan & samakan ukuran seluruh logo sponsor ke standar 400x160?');"
+                                           class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black uppercase tracking-wider transition">
+                                            ✨ Samakan Semua Ukuran
+                                        </a>
+                                    </div>
                                 <?php endif; ?>
                             </div>
 
                             <?php if (!empty($sponsorsArray)): ?>
                                 <div class="mb-3">
-                                    <p class="text-[10px] text-slate-500 mb-2 uppercase font-bold tracking-wider">Sponsor Saat Ini (Klik ✂️ untuk Crop):</p>
-                                    <div class="flex flex-wrap gap-3 items-center">
-                                        <?php foreach($sponsorsArray as $sponsorFile):
+                                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                        <p class="text-[10px] text-slate-500 uppercase font-bold tracking-wider">
+                                            Sponsor Saat Ini — Urutan Footer Kiri → Kanan (Geser / Drag atau klik ← →, klik ✂️ untuk Crop):
+                                        </p>
+                                        <span id="sponsorOrderStatus" class="text-[10px] font-bold text-slate-400"></span>
+                                    </div>
+                                    <div id="sponsorSortableList" class="flex flex-wrap gap-3 items-stretch">
+                                        <?php
+                                        $totalSponsors = count($sponsorsArray);
+                                        foreach($sponsorsArray as $spIdx => $sponsorFile):
                                             $spUrl = rtrim(getenv('APP_URL'), '/') . '/' . ltrim(str_replace('public/', '', $sponsorFile), '/');
                                         ?>
-                                            <div class="relative group flex flex-col items-center gap-1 p-1.5 rounded-lg bg-slate-50 border border-slate-200">
-                                                <img src="<?= htmlspecialchars($spUrl) ?>" class="w-28 h-11 rounded bg-white border border-slate-200 object-contain object-center p-1" alt="Sponsor">
+                                            <div class="sponsor-sort-item relative group flex flex-col items-center gap-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200 hover:border-blue-300 cursor-grab active:cursor-grabbing select-none transition"
+                                                 draggable="true"
+                                                 data-file="<?= htmlspecialchars($sponsorFile) ?>">
+                                                <input type="hidden" name="sponsor_order[]" value="<?= htmlspecialchars($sponsorFile) ?>">
+                                                <div class="flex items-center justify-between w-full text-[9px] font-black text-slate-400 px-0.5">
+                                                    <span class="sponsor-order-badge px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700">#<?= $spIdx + 1 ?></span>
+                                                    <span title="Tarik untuk menggeser posisi" class="tracking-tighter text-slate-400">⋮⋮ Geser</span>
+                                                </div>
+                                                <img src="<?= htmlspecialchars($spUrl) ?>"
+                                                     draggable="false"
+                                                     class="w-28 h-11 rounded bg-white border border-slate-200 object-contain object-center p-1 pointer-events-none"
+                                                     alt="Sponsor">
                                                 <div class="flex items-center gap-1 w-full justify-center">
+                                                    <button type="button"
+                                                            onclick="moveSponsorCard(this, -1)"
+                                                            <?= $spIdx === 0 ? 'disabled' : '' ?>
+                                                            title="Geser ke kiri"
+                                                            class="btn-sponsor-left px-1.5 py-0.5 rounded bg-white hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 border border-slate-200 text-[9px] font-black transition cursor-pointer">
+                                                        ←
+                                                    </button>
                                                     <button type="button"
                                                             onclick="openSponsorCropModal(<?= htmlspecialchars(json_encode($sponsorFile)) ?>, <?= htmlspecialchars(json_encode($spUrl)) ?>)"
                                                             class="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-[9px] font-black uppercase transition cursor-pointer">
@@ -366,6 +399,13 @@
                                                     <a href="<?= getenv('APP_URL') ?>/roll/admin/events/delete_sponsor?id=<?= $row['id'] ?>&file=<?= urlencode($sponsorFile) ?>" onclick="return confirm('Hapus logo sponsor ini?');" class="px-2 py-0.5 rounded bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 text-[9px] font-black uppercase transition">
                                                         Hapus
                                                     </a>
+                                                    <button type="button"
+                                                            onclick="moveSponsorCard(this, 1)"
+                                                            <?= $spIdx === $totalSponsors - 1 ? 'disabled' : '' ?>
+                                                            title="Geser ke kanan"
+                                                            class="btn-sponsor-right px-1.5 py-0.5 rounded bg-white hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 border border-slate-200 text-[9px] font-black transition cursor-pointer">
+                                                        →
+                                                    </button>
                                                 </div>
                                             </div>
                                         <?php endforeach; ?>
@@ -783,5 +823,118 @@ function closeLandingModal() {
                 btn.textContent = 'Simpan Crop';
             });
     };
+
+    // Drag-and-drop & tombol geser urutan sponsor (kiri <-> kanan)
+    function refreshSponsorBadges() {
+        const list = document.getElementById('sponsorSortableList');
+        if (!list) return [];
+        const cards = Array.from(list.querySelectorAll('.sponsor-sort-item'));
+        const files = [];
+        cards.forEach((card, idx) => {
+            const badge = card.querySelector('.sponsor-order-badge');
+            if (badge) badge.textContent = '#' + (idx + 1);
+            const leftBtn = card.querySelector('.btn-sponsor-left');
+            const rightBtn = card.querySelector('.btn-sponsor-right');
+            if (leftBtn) leftBtn.disabled = (idx === 0);
+            if (rightBtn) rightBtn.disabled = (idx === cards.length - 1);
+            if (card.dataset.file) files.push(card.dataset.file);
+        });
+        return files;
+    }
+
+    function persistSponsorOrder() {
+        const files = refreshSponsorBadges();
+        const statusEl = document.getElementById('sponsorOrderStatus');
+        if (statusEl) {
+            statusEl.textContent = 'Menyimpan urutan...';
+            statusEl.className = 'text-[10px] font-bold text-amber-600';
+        }
+        const fd = new FormData();
+        fd.append('event_id', String(eventIdForCrop));
+        fd.append('order', JSON.stringify(files));
+
+        fetch('<?= getenv('APP_URL') ?>/roll/admin/events/reorder_sponsors', { method: 'POST', body: fd })
+            .then(r => r.json())
+            .then(data => {
+                if (!statusEl) return;
+                if (data.success) {
+                    statusEl.textContent = '✓ Urutan tersimpan';
+                    statusEl.className = 'text-[10px] font-bold text-emerald-600';
+                } else {
+                    statusEl.textContent = data.message || 'Gagal menyimpan urutan';
+                    statusEl.className = 'text-[10px] font-bold text-red-600';
+                }
+            })
+            .catch(() => {
+                if (!statusEl) return;
+                statusEl.textContent = 'Gagal terhubung ke server';
+                statusEl.className = 'text-[10px] font-bold text-red-600';
+            });
+    }
+
+    window.moveSponsorCard = function(btn, delta) {
+        const list = document.getElementById('sponsorSortableList');
+        const card = btn ? btn.closest('.sponsor-sort-item') : null;
+        if (!list || !card) return;
+        const sibling = delta < 0 ? card.previousElementSibling : card.nextElementSibling;
+        if (!sibling || !sibling.classList.contains('sponsor-sort-item')) return;
+        if (delta < 0) {
+            list.insertBefore(card, sibling);
+        } else {
+            list.insertBefore(sibling, card);
+        }
+        persistSponsorOrder();
+    };
+
+    window.reverseSponsorOrder = function() {
+        const list = document.getElementById('sponsorSortableList');
+        if (!list) return;
+        const cards = Array.from(list.querySelectorAll('.sponsor-sort-item'));
+        cards.reverse().forEach(c => list.appendChild(c));
+        persistSponsorOrder();
+    };
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const list = document.getElementById('sponsorSortableList');
+        if (!list) return;
+        let draggedCard = null;
+        let initialOrder = '';
+
+        list.addEventListener('dragstart', function(e) {
+            if (e.target.closest('button, a')) {
+                e.preventDefault();
+                return;
+            }
+            const card = e.target.closest('.sponsor-sort-item');
+            if (!card) return;
+            draggedCard = card;
+            initialOrder = refreshSponsorBadges().join('|');
+            card.classList.add('opacity-50', 'ring-2', 'ring-blue-500');
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', card.dataset.file || '');
+            }
+        });
+
+        list.addEventListener('dragover', function(e) {
+            if (!draggedCard) return;
+            e.preventDefault();
+            const target = e.target.closest('.sponsor-sort-item');
+            if (!target || target === draggedCard) return;
+            const rect = target.getBoundingClientRect();
+            const insertAfter = e.clientX > (rect.left + rect.width / 2);
+            list.insertBefore(draggedCard, insertAfter ? target.nextSibling : target);
+        });
+
+        list.addEventListener('dragend', function() {
+            if (!draggedCard) return;
+            draggedCard.classList.remove('opacity-50', 'ring-2', 'ring-blue-500');
+            draggedCard = null;
+            const currentOrder = refreshSponsorBadges().join('|');
+            if (currentOrder !== initialOrder) {
+                persistSponsorOrder();
+            }
+        });
+    });
 })();
 </script>
