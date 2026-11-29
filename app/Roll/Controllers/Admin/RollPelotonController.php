@@ -44,7 +44,7 @@ class RollPelotonController extends Controller {
         if (strpos($dist, '1000') !== false) return 8;
         if (strpos($dist, 'pair') !== false) return 4;
         if (strpos($dist, 'relay') !== false) return 4;
-        if (strpos($dist, '500') !== false) return 4;
+        if (strpos($dist, '500') !== false) return 6;
         if (strpos($dist, '300') !== false) return 6;
         
         return 6;
@@ -638,11 +638,14 @@ class RollPelotonController extends Controller {
                             }
                         }
                         
-                        // Bentuk heats seperti biasa
+                        // Bentuk heats seperti biasa (Relay > maxLanes tim tetap dipecah ke beberapa seri Timed Final)
+                        $isRelayDist = (stripos((string)($info['distance_name'] ?? ''), 'relay') !== false);
                         if ($mechanism === 'starting_list') {
-                            $totalHeats = 1;
+                            $totalHeats = ($isRelayDist && count($flatTeams) > $maxLanes)
+                                ? (int)ceil(count($flatTeams) / max(1, $maxLanes))
+                                : 1;
                         } else {
-                            $totalHeats = ceil(count($flatTeams) / $maxLanes);
+                            $totalHeats = (int)ceil(count($flatTeams) / max(1, $maxLanes));
                         }
                         
                         $heatsAssigned = array_fill(1, $totalHeats, []);
@@ -673,12 +676,19 @@ class RollPelotonController extends Controller {
                         });
                         
                         // Hitung total heats
+                        $dLower = strtolower((string)($info['distance_name'] ?? ''));
+                        $is500Solo = (strpos($dLower, '500') !== false && strpos($dLower, 'pair') === false && strpos($dLower, 'team sprint') === false && strpos($dLower, 'relay') === false);
                         if ($mechanism === 'starting_list') {
                             $totalHeats = 1;
                         } else {
                             $totalTeamsCount = 0;
                             foreach ($clubTeams as $teams) $totalTeamsCount += count($teams);
-                            $totalHeats = ceil($totalTeamsCount / $maxLanes);
+                            if ($roundName === 'Kualifikasi' && $is500Solo && $totalTeamsCount >= 5 && $totalTeamsCount <= 8) {
+                                // 5-8 peserta di 500m langsung dibagi 2 seri Semi Final (3-4 atlet/seri)
+                                $totalHeats = 2;
+                            } else {
+                                $totalHeats = (int)ceil($totalTeamsCount / max(1, $maxLanes));
+                            }
                         }
                         
                         $heatsAssigned = array_fill(1, $totalHeats, []);
@@ -707,7 +717,7 @@ class RollPelotonController extends Controller {
                 ");
 
                 foreach ($heatsAssigned as $heatIndex => $members) {
-                    $heatName = ($mechanism === 'starting_list') ? "Final" : "Heat " . $heatIndex;
+                    $heatName = ($mechanism === 'starting_list' && $totalHeats <= 1) ? "Final" : "Heat " . $heatIndex;
                     $grid = 1;
                     
                     // Jika mechanism heat dan algorithm terdistribusi, acak lagi di dalam seri

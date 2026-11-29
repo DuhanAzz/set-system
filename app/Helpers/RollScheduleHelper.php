@@ -183,10 +183,16 @@ class RollScheduleHelper {
             if ($maxLanes <= 0) {
                 if (strpos($dName, 'dtt') !== false) $maxLanes = 2;
                 elseif (strpos($dName, '1000') !== false) $maxLanes = 8;
-                elseif (strpos($dName, 'team sprint') !== false || strpos($dName, 'pair') !== false || strpos($dName, 'relay') !== false || strpos($dName, '500') !== false) $maxLanes = 4;
+                elseif (strpos($dName, 'team sprint') !== false || strpos($dName, 'pair') !== false || strpos($dName, 'relay') !== false) $maxLanes = 4;
                 else $maxLanes = 6;
             }
-            if ($isSingleRoundDistance && strpos($dName, 'dtt') === false && strpos($dName, '200m') === false) {
+            $is500mSoloInit = (strpos($dName, '500') !== false && strpos($dName, 'pair') === false && strpos($dName, 'team sprint') === false && strpos($dName, 'relay') === false);
+            $isRelayInit = (strpos($dName, 'relay') !== false);
+            if ($isRelayInit) {
+                $qualHeats = (int)ceil($paidUnits / max(1, $maxLanes));
+            } elseif ($is500mSoloInit && $paidUnits >= 5 && $paidUnits <= 8) {
+                $qualHeats = 2;
+            } elseif ($isSingleRoundDistance && strpos($dName, 'dtt') === false && strpos($dName, '200m') === false) {
                 $qualHeats = 1;
             } else {
                 $qualHeats = (int)ceil($paidUnits / max(1, $maxLanes));
@@ -575,31 +581,65 @@ class RollScheduleHelper {
     }
 
     /**
+     * Tentukan default babak lanjutan, kuota lolos, dan aturan kelolosan pada halaman Input Hasil (results/index.php)
+     * sesuai protokol TD (300m -> 6 best time to final, 500m -> 8 to SF / win 1,2 to final, 1000m -> 8 best time to final).
+     */
+    public static function resolveDefaultAdvancement(string $currentRound, string $distanceName, array $heatsData = []): array {
+        $rndLower = strtolower(trim($currentRound));
+        $dist = strtolower(trim($distanceName));
+        $is500Solo = (strpos($dist, '500') !== false && strpos($dist, 'pair') === false && strpos($dist, 'team sprint') === false && strpos($dist, 'relay') === false);
+        $isTeamPair = (strpos($dist, 'pair') !== false || strpos($dist, 'team sprint') !== false);
+
+        if ($rndLower === 'perempat final') {
+            return ['next_round' => 'Semi Final', 'count' => 8, 'rule' => 'overall'];
+        }
+        if ($rndLower === 'semi final' || $rndLower === 'final') {
+            return [
+                'next_round' => 'Final',
+                'count'      => ($is500Solo || $isTeamPair) ? 4 : 6,
+                'rule'       => 'per_heat',
+            ];
+        }
+
+        if (strpos($dist, '1000') !== false) {
+            return ['next_round' => 'Final', 'count' => 8, 'rule' => 'overall'];
+        }
+        if (strpos($dist, '300') !== false) {
+            return ['next_round' => 'Final', 'count' => 6, 'rule' => 'overall'];
+        }
+
+        $totalParticipants = 0;
+        foreach ($heatsData as $members) {
+            if (is_array($members)) $totalParticipants += count($members);
+        }
+
+        if ($is500Solo) {
+            if (($totalParticipants > 0 && $totalParticipants <= 8) || ($totalParticipants === 0 && count($heatsData) <= 2)) {
+                return ['next_round' => 'Final', 'count' => 4, 'rule' => 'per_heat'];
+            }
+            return ['next_round' => 'Semi Final', 'count' => 8, 'rule' => 'overall'];
+        }
+
+        if ($isTeamPair) {
+            $heatsCnt = count($heatsData);
+            return [
+                'next_round' => 'Final',
+                'count'      => 4,
+                'rule'       => ($heatsCnt === 2 && $totalParticipants >= 16) ? 'per_heat' : 'overall',
+            ];
+        }
+
+        return [
+            'next_round' => count($heatsData) <= 2 ? 'Final' : 'Semi Final',
+            'count'      => count($heatsData) <= 2 ? 4 : 8,
+            'rule'       => 'overall',
+        ];
+    }
+
+    /**
      * Tentukan default pilihan babak lanjutan pada halaman Input Hasil (results/index.php).
      */
     public static function resolveDefaultNextRound(string $currentRound, string $distanceName, array $heatsData = []): string {
-        $rndLower = strtolower(trim($currentRound));
-        if ($rndLower === 'perempat final') return 'Semi Final';
-        if ($rndLower === 'semi final' || $rndLower === 'final') return 'Final';
-
-        $dist = strtolower(trim($distanceName));
-        if (strpos($dist, '1000') !== false || strpos($dist, '300') !== false) {
-            return 'Final';
-        }
-        if (strpos($dist, '500') !== false && strpos($dist, 'pair') === false && strpos($dist, 'team sprint') === false) {
-            $totalParticipants = 0;
-            foreach ($heatsData as $members) {
-                if (is_array($members)) $totalParticipants += count($members);
-            }
-            if ($totalParticipants > 0 && $totalParticipants <= 8) {
-                return 'Final';
-            }
-            if ($totalParticipants === 0 && count($heatsData) <= 2) {
-                return 'Final';
-            }
-            return 'Semi Final';
-        }
-
-        return count($heatsData) <= 2 ? 'Final' : 'Semi Final';
+        return self::resolveDefaultAdvancement($currentRound, $distanceName, $heatsData)['next_round'];
     }
 }

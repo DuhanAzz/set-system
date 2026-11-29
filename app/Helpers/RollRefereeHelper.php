@@ -166,9 +166,18 @@ class RollRefereeHelper {
                 $tmStatus = 'empty';
                 $tmStatusLabel = 'Kosong (0)';
             } else {
-                $estimatedHeats = ($mechInfo['mechanism'] === 'starting_list')
-                    ? 1
-                    : (int)ceil($activeUnitCount / max(1, $maxLanes));
+                $dLower = strtolower($distName);
+                $isRelayDist = (strpos($dLower, 'relay') !== false);
+                $is500Solo = (strpos($dLower, '500') !== false && strpos($dLower, 'pair') === false && strpos($dLower, 'team sprint') === false && !$isRelayDist);
+                if ($isRelayDist) {
+                    $estimatedHeats = (int)ceil($activeUnitCount / max(1, $maxLanes));
+                } elseif ($mechInfo['mechanism'] === 'starting_list') {
+                    $estimatedHeats = 1;
+                } elseif ($is500Solo && $activeUnitCount >= 5 && $activeUnitCount <= 8) {
+                    $estimatedHeats = 2;
+                } else {
+                    $estimatedHeats = (int)ceil($activeUnitCount / max(1, $maxLanes));
+                }
 
                 $isLow = $isTeam ? ($activeUnitCount < 2) : ($activeUnitCount <= 3);
                 if ($isLow) {
@@ -176,7 +185,9 @@ class RollRefereeHelper {
                     $tmStatusLabel = $isTeam ? 'Minim (<2 Tim)' : 'Minim (<=3)';
                 } elseif ($estimatedHeats <= 1 || $mechInfo['mechanism'] === 'starting_list') {
                     $tmStatus = 'direct_final';
-                    $tmStatusLabel = 'Langsung Final';
+                    $tmStatusLabel = ($isRelayDist && $estimatedHeats > 1)
+                        ? ($estimatedHeats . ' Seri Final')
+                        : 'Langsung Final';
                 } else {
                     $tmStatus = 'heat';
                     $tmStatusLabel = $estimatedHeats . ' Seri Heat';

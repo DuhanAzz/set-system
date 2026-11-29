@@ -446,14 +446,21 @@
                         <span>Buat Babak</span>
                         <select name="next_round" class="h-10 px-4 text-sm font-black text-indigo-700 border-slate-300 rounded-xl shadow-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white">
                             <?php 
+                            $defaultAdv = \App\Helpers\RollScheduleHelper::resolveDefaultAdvancement(
+                                (string)($current_round_name ?? 'Kualifikasi'),
+                                (string)($raceInfo['distance_name'] ?? ''),
+                                is_array($heatsData ?? null) ? $heatsData : []
+                            );
                             $savedNext = $raceInfo['next_round'] ?? '';
                             if (empty($savedNext)) {
-                                $savedNext = \App\Helpers\RollScheduleHelper::resolveDefaultNextRound(
-                                    (string)($current_round_name ?? 'Kualifikasi'),
-                                    (string)($raceInfo['distance_name'] ?? ''),
-                                    is_array($heatsData ?? null) ? $heatsData : []
-                                );
+                                $savedNext = $defaultAdv['next_round'];
                             }
+                            $savedAdvCount = isset($raceInfo['advancement_count']) && (int)$raceInfo['advancement_count'] > 0
+                                ? (int)$raceInfo['advancement_count']
+                                : (int)$defaultAdv['count'];
+                            $savedAdvRule = !empty($raceInfo['advancement_rule'])
+                                ? (string)$raceInfo['advancement_rule']
+                                : (string)$defaultAdv['rule'];
                             ?>
                             <option value="Perempat Final" <?= $savedNext === 'Perempat Final' ? 'selected' : '' ?>>Perempat Final</option>
                             <option value="Semi Final" <?= $savedNext === 'Semi Final' ? 'selected' : '' ?>>Semi Final</option>
@@ -461,12 +468,12 @@
                         </select>
                         
                         <span>dengan mengambil</span>
-                        <input type="number" name="advancement_count" value="<?= htmlspecialchars($raceInfo['advancement_count'] ?? '') ?>" class="w-20 h-10 px-2 text-center text-lg font-black text-indigo-700 border-slate-300 rounded-xl shadow-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white" placeholder="0" min="0">
+                        <input type="number" name="advancement_count" value="<?= htmlspecialchars((string)$savedAdvCount) ?>" class="w-20 h-10 px-2 text-center text-lg font-black text-indigo-700 border-slate-300 rounded-xl shadow-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white" placeholder="0" min="0">
                         <span>atlet tercepat dari</span>
                         
                         <select name="advancement_rule" class="h-10 px-4 text-sm font-black text-indigo-700 border-slate-300 rounded-xl shadow-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white">
-                            <option value="overall" <?= ($raceInfo['advancement_rule'] ?? '') === 'overall' ? 'selected' : '' ?>>Total Keseluruhan (Overall Time)</option>
-                            <option value="per_heat" <?= ($raceInfo['advancement_rule'] ?? '') === 'per_heat' ? 'selected' : '' ?>>Masing-masing Seri (Per Heat)</option>
+                            <option value="overall" <?= $savedAdvRule === 'overall' ? 'selected' : '' ?>>Total Keseluruhan (Overall Time)</option>
+                            <option value="per_heat" <?= $savedAdvRule === 'per_heat' ? 'selected' : '' ?>>Masing-masing Seri (Per Heat)</option>
                         </select>
                     </div>
 
