@@ -43,7 +43,7 @@ class RollPelotonController extends Controller {
         if (strpos($dist, '1000') !== false) return 8;
         if (strpos($dist, 'pair') !== false) return 4;
         if (strpos($dist, 'relay') !== false) return 4;
-        if (strpos($dist, '500') !== false) return 6;
+        if (strpos($dist, '500') !== false) return 4;
         if (strpos($dist, '300') !== false) return 6;
         
         return 6;
