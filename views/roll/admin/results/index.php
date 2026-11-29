@@ -448,10 +448,11 @@
                             <?php 
                             $savedNext = $raceInfo['next_round'] ?? '';
                             if (empty($savedNext)) {
-                                if ($current_round_name === 'Kualifikasi') $savedNext = 'Semi Final';
-                                elseif ($current_round_name === 'Perempat Final') $savedNext = 'Semi Final';
-                                elseif ($current_round_name === 'Semi Final') $savedNext = 'Final';
-                                else $savedNext = 'Final';
+                                $savedNext = \App\Helpers\RollScheduleHelper::resolveDefaultNextRound(
+                                    (string)($current_round_name ?? 'Kualifikasi'),
+                                    (string)($raceInfo['distance_name'] ?? ''),
+                                    is_array($heatsData ?? null) ? $heatsData : []
+                                );
                             }
                             ?>
                             <option value="Perempat Final" <?= $savedNext === 'Perempat Final' ? 'selected' : '' ?>>Perempat Final</option>

@@ -25,11 +25,11 @@ class RollScheduleHelper {
             'buf_ku'               => 2,
             'buf_event'            => 5,
             'verify_minutes'       => 5,
-            'verify_mode'          => 'per_round_transition',
+            'verify_mode'          => 'once_per_knockout',
             'include_next_rounds'  => 1,
             'final_min_qual_heats' => 2,
             'sf_min_qual_heats'    => 3,
-            'qf_min_qual_heats'    => 5,
+            'qf_min_qual_heats'    => 7,
         ];
     }
 
@@ -72,7 +72,7 @@ class RollScheduleHelper {
         if (isset($input['include_next_rounds'])) {
             $def['include_next_rounds'] = !empty($input['include_next_rounds']) ? 1 : 0;
         }
-        if (isset($input['verify_mode']) && in_array($input['verify_mode'], ['per_round_transition', 'per_class', 'none'], true)) {
+        if (isset($input['verify_mode']) && in_array($input['verify_mode'], ['once_per_knockout', 'per_round_transition', 'per_class', 'none'], true)) {
             $def['verify_mode'] = $input['verify_mode'];
         }
 
@@ -152,7 +152,23 @@ class RollScheduleHelper {
                 $actualFinal = 0;
                 $hasFinalNameInQual = true;
             }
+            if (strpos($dName, 'dtt') !== false && $hasFinalNameInQual && $qualHeats <= 1 && $paidUnits > 2) {
+                $qualHeats = (int)ceil($paidUnits / 2);
+            }
             $source = 'peloton_projected';
+        } elseif ($paidUnits <= 0) {
+            return [
+                'is_empty'          => true,
+                'is_pemula'         => $isPemula,
+                'is_knockout'       => false,
+                'qual_heats'        => 0,
+                'qf_heats'          => 0,
+                'sf_heats'          => 0,
+                'final_heats'       => 0,
+                'total_heats'       => 0,
+                'round_transitions' => 0,
+                'source'            => 'empty',
+            ];
         } else {
             $maxLanes = (int)($classInfo['max_lanes'] ?? 0);
             if ($maxLanes <= 0) {
@@ -164,13 +180,15 @@ class RollScheduleHelper {
             if ($isSingleRoundDistance && strpos($dName, 'dtt') === false && strpos($dName, '200m') === false) {
                 $qualHeats = 1;
             } else {
-                $qualHeats = $paidUnits > 0 ? (int)ceil($paidUnits / max(1, $maxLanes)) : 1;
+                $qualHeats = (int)ceil($paidUnits / max(1, $maxLanes));
             }
             $source = 'entries_projected';
         }
 
         $isKnockout = !$isSingleRoundDistance && !$hasFinalNameInQual;
         $is1000m = (strpos($dName, '1000') !== false);
+        $is300m = (strpos($dName, '300') !== false);
+        $is500mSolo = (strpos($dName, '500') !== false && strpos($dName, 'pair') === false && strpos($dName, 'team sprint') === false);
         $qfHeats = 0;
         $sfHeats = 0;
         $finalHeats = 0;
@@ -186,9 +204,17 @@ class RollScheduleHelper {
             }
             $source = ($finalHeats > 0) ? 'peloton_actual' : 'peloton_projected';
         } elseif ($isKnockout && !empty($cfg['include_next_rounds'])) {
-            if ($is1000m) {
-                // 1000m hanya 2 opsi: <= 8 peserta (1 heat) langsung Final, > 8 peserta (>= 2 heat) Penyisihan -> Final
+            if ($is1000m || $is300m) {
+                // 1000m (>8) & 300m (>6): dari Kualifikasi langsung Final (tanpa Semi Final / Perempat Final)
                 if ($qualHeats >= 2) {
+                    $finalHeats = 1;
+                }
+            } elseif ($is500mSolo) {
+                // 500m: <=4 (1 heat) Final; 5-8 (2 heat) Semi Final -> Final; >8 (>=3 heat) Kualifikasi -> Semi Final -> Final
+                if ($qualHeats >= (int)$cfg['sf_min_qual_heats']) {
+                    $sfHeats = 2;
+                    $finalHeats = 1;
+                } elseif ($qualHeats >= (int)$cfg['final_min_qual_heats']) {
                     $finalHeats = 1;
                 }
             } elseif ($qualHeats >= (int)$cfg['qf_min_qual_heats']) {
@@ -207,6 +233,7 @@ class RollScheduleHelper {
         $totalHeats = $qualHeats + $qfHeats + $sfHeats + $finalHeats;
 
         return [
+            'is_empty'          => false,
             'is_pemula'         => $isPemula,
             'is_knockout'       => $isKnockout,
             'qual_heats'        => $qualHeats,
@@ -332,6 +359,35 @@ class RollScheduleHelper {
                     continue;
                 }
 
+                $proj = self::projectRoundsForClass(
+                    $c,
+                    $pelotonStatsByClass[$cid] ?? [],
+                    (int)($paidUnitsByClass[$cid] ?? 0),
+                    $cfg
+                );
+
+                if (!empty($proj['is_empty'])) {
+                    $updates[] = ['class_id' => $cid, 'race_time' => '-'];
+                    $daySummary['items'][] = [
+                        'class_id'        => $cid,
+                        'race_number'     => $c['race_number'],
+                        'label'           => trim($dName . ' - ' . ($c['custom_name'] ?: $gName) . ' (' . $c['gender'] . ')') . ' [Kosong]',
+                        'roller_name'     => $rName,
+                        'race_time'       => '-',
+                        'qual_heats'      => 0,
+                        'qf_heats'        => 0,
+                        'sf_heats'        => 0,
+                        'final_heats'     => 0,
+                        'total_heats'     => 0,
+                        'min_per_heat'    => 0,
+                        'verify_minutes'  => 0,
+                        'buffer_minutes'  => 0,
+                        'total_minutes'   => 0,
+                        'is_pemula_block' => false,
+                    ];
+                    continue;
+                }
+
                 $bufferMinutes = 0;
                 if ($prevNonPemula !== null || $pemulaBlockAssigned) {
                     $bufferMinutes = (int)$cfg['buf_event'];
@@ -349,18 +405,13 @@ class RollScheduleHelper {
                     $currentTimestamp += ($bufferMinutes * 60);
                 }
 
-                $proj = self::projectRoundsForClass(
-                    $c,
-                    $pelotonStatsByClass[$cid] ?? [],
-                    (int)($paidUnitsByClass[$cid] ?? 0),
-                    $cfg
-                );
-
                 $minPerHeat = self::resolveMinutesPerHeat($dName, $rName, $isPemula, $cfg);
                 $raceMinutes = (int)ceil($proj['total_heats'] * $minPerHeat);
 
                 $verifyMinutes = 0;
-                if ($cfg['verify_mode'] === 'per_round_transition') {
+                if ($cfg['verify_mode'] === 'once_per_knockout') {
+                    $verifyMinutes = ($proj['round_transitions'] > 0) ? (int)$cfg['verify_minutes'] : 0;
+                } elseif ($cfg['verify_mode'] === 'per_round_transition') {
                     $verifyMinutes = $proj['round_transitions'] * (int)$cfg['verify_minutes'];
                 } elseif ($cfg['verify_mode'] === 'per_class') {
                     $roundsCount = max(1, $proj['round_transitions']);
@@ -512,5 +563,34 @@ class RollScheduleHelper {
         }
 
         return ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
+    }
+
+    /**
+     * Tentukan default pilihan babak lanjutan pada halaman Input Hasil (results/index.php).
+     */
+    public static function resolveDefaultNextRound(string $currentRound, string $distanceName, array $heatsData = []): string {
+        $rndLower = strtolower(trim($currentRound));
+        if ($rndLower === 'perempat final') return 'Semi Final';
+        if ($rndLower === 'semi final' || $rndLower === 'final') return 'Final';
+
+        $dist = strtolower(trim($distanceName));
+        if (strpos($dist, '1000') !== false || strpos($dist, '300') !== false) {
+            return 'Final';
+        }
+        if (strpos($dist, '500') !== false && strpos($dist, 'pair') === false && strpos($dist, 'team sprint') === false) {
+            $totalParticipants = 0;
+            foreach ($heatsData as $members) {
+                if (is_array($members)) $totalParticipants += count($members);
+            }
+            if ($totalParticipants > 0 && $totalParticipants <= 8) {
+                return 'Final';
+            }
+            if ($totalParticipants === 0 && count($heatsData) <= 2) {
+                return 'Final';
+            }
+            return 'Semi Final';
+        }
+
+        return count($heatsData) <= 2 ? 'Final' : 'Semi Final';
     }
 }

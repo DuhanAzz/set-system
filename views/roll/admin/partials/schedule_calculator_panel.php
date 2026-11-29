@@ -117,16 +117,16 @@ $eventDateStart = $row['event_date_start'] ?? '';
 
                     <div class="grid grid-cols-3 gap-2.5 text-xs">
                         <div>
-                            <label class="block text-[10px] font-bold text-slate-600 mb-1">Semi Final (+1 Final) ≥ Heat</label>
-                            <input type="number" min="2" max="20" name="final_min_qual_heats" value="<?= $schedDefaults['final_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika 2 heat (langsung Semi Final), tambah 1 heat Final">
+                            <label class="block text-[10px] font-bold text-slate-600 mb-1">Semi Final (+1 F) ≥ Heat</label>
+                            <input type="number" min="2" max="20" name="final_min_qual_heats" value="<?= $schedDefaults['final_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika minimal 2 heat, tambah 1 heat Final">
                         </div>
                         <div>
-                            <label class="block text-[10px] font-bold text-slate-600 mb-1">Perempat Final (+2 SF+1 F) ≥</label>
-                            <input type="number" min="2" max="30" name="sf_min_qual_heats" value="<?= $schedDefaults['sf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika 3-4 heat (Perempat Final), tambah 2 SF + 1 Final">
+                            <label class="block text-[10px] font-bold text-slate-600 mb-1">SF (+2 SF + 1 F) ≥ Heat</label>
+                            <input type="number" min="2" max="30" name="sf_min_qual_heats" value="<?= $schedDefaults['sf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika minimal 3 heat, tambah 2 SF + 1 Final">
                         </div>
                         <div>
-                            <label class="block text-[10px] font-bold text-slate-600 mb-1">Penyisihan (+4 QF+2 SF+1 F) ≥</label>
-                            <input type="number" min="4" max="50" name="qf_min_qual_heats" value="<?= $schedDefaults['qf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika >= 5 heat (Penyisihan), tambah 4 QF + 2 SF + 1 Final">
+                            <label class="block text-[10px] font-bold text-slate-600 mb-1">QF (+4 QF+2 SF+1 F) ≥</label>
+                            <input type="number" min="4" max="50" name="qf_min_qual_heats" value="<?= $schedDefaults['qf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika >= 7 heat, tambah 4 QF + 2 SF + 1 Final">
                         </div>
                     </div>
 
@@ -152,8 +152,9 @@ $eventDateStart = $row['event_date_start'] ?? '';
                     <div>
                         <label class="block text-[10px] font-bold text-slate-600 mb-1">Aturan Waktu Verifikasi Hasil:</label>
                         <select name="verify_mode" class="w-full rounded-lg border-slate-300 text-xs font-bold text-slate-700">
-                            <option value="per_round_transition" selected>Per Transisi Babak Lanjutan (QF / SF / Final) — Disarankan</option>
-                            <option value="per_class">Per Transisi Babak + Minimal 1× per Nomor Lomba</option>
+                            <option value="once_per_knockout" selected>1× Verifikasi (5 mnt) per Nomor yang Berlanjut — Disarankan</option>
+                            <option value="per_round_transition">5 mnt × Setiap Transisi Babak (QF / SF / Final)</option>
+                            <option value="per_class">Minimal 1× per Setiap Nomor Lomba</option>
                             <option value="none">Nonaktifkan Tambahan Verifikasi Hasil</option>
                         </select>
                     </div>
@@ -187,6 +188,7 @@ $eventDateStart = $row['event_date_start'] ?? '';
 (function() {
     const STORAGE_PREFIX = 'roll_gen_time_';
     const DEFAULT_CFG = <?= json_encode($schedDefaults) ?>;
+    const CFG_VERSION = '2';
 
     function getScheduleForm() {
         return document.getElementById('formGenTime');
@@ -195,6 +197,11 @@ $eventDateStart = $row['event_date_start'] ?? '';
     function restoreScheduleCalcInputs() {
         const form = getScheduleForm();
         if (!form) return;
+        // Bersihkan cache patokan lama saat upgrade ke default realistis (tanpa menghapus jam mulai & istirahat)
+        if (localStorage.getItem(STORAGE_PREFIX + 'cfg_ver') !== CFG_VERSION) {
+            Object.keys(DEFAULT_CFG).forEach(k => localStorage.removeItem(STORAGE_PREFIX + k));
+            localStorage.setItem(STORAGE_PREFIX + 'cfg_ver', CFG_VERSION);
+        }
         form.querySelectorAll('input, select').forEach(el => {
             if (!el.name) return;
             const saved = localStorage.getItem(STORAGE_PREFIX + el.name);
