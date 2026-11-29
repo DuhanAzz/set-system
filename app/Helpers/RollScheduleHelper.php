@@ -460,7 +460,7 @@ class RollScheduleHelper {
 
         $isTeamSprint = (strpos($distLabel, 'pair') !== false || strpos($distLabel, 'team sprint') !== false);
 
-        // 500m individu: <= 4 FINAL, 5-8 SEMI FINAL, > 8 PENYISIHAN (Kualifikasi)
+        // 500m individu: <= 4 FINAL, 5-8 SEMI FINAL, > 8 KUALIFIKASI
         if (!$isTeamSprint && strpos($distLabel, '500') !== false) {
             if ($totalParticipants > 0) {
                 if ($totalParticipants <= 4) {
@@ -469,32 +469,39 @@ class RollScheduleHelper {
                 if ($totalParticipants <= 8) {
                     return ['label' => 'SEMI FINAL', 'is_direct_final' => false];
                 }
-                return ['label' => 'PENYISIHAN', 'is_direct_final' => false];
+                return ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
             }
             if ($heatCount <= 1) return ['label' => 'FINAL', 'is_direct_final' => true];
             if ($heatCount === 2) return ['label' => 'SEMI FINAL', 'is_direct_final' => false];
-            return ['label' => 'PENYISIHAN', 'is_direct_final' => false];
+            return ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
         }
 
-        // 300m: <= 6 peserta (1 heat) -> FINAL, > 6 peserta (>= 2 heat) -> PENYISIHAN (Kualifikasi)
+        // 300m: <= 6 peserta -> FINAL, > 6 peserta -> KUALIFIKASI
         if (strpos($distLabel, '300') !== false) {
             if ($totalParticipants > 0) {
                 return $totalParticipants <= 6
                     ? ['label' => 'FINAL', 'is_direct_final' => ($heatCount <= 1)]
-                    : ['label' => 'PENYISIHAN', 'is_direct_final' => false];
+                    : ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
             }
             return $heatCount <= 1
                 ? ['label' => 'FINAL', 'is_direct_final' => true]
-                : ['label' => 'PENYISIHAN', 'is_direct_final' => false];
+                : ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
+        }
+
+        // 1000m hanya ada 2 kondisi: <= 8 peserta -> FINAL, > 8 peserta -> KUALIFIKASI (langsung ke Final, tanpa SF/QF)
+        if (strpos($distLabel, '1000') !== false) {
+            if ($totalParticipants > 0) {
+                return $totalParticipants <= 8
+                    ? ['label' => 'FINAL', 'is_direct_final' => ($heatCount <= 1)]
+                    : ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
+            }
+            return $heatCount <= 1
+                ? ['label' => 'FINAL', 'is_direct_final' => true]
+                : ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
         }
 
         if ($heatCount <= 1) {
             return ['label' => 'FINAL', 'is_direct_final' => true];
-        }
-
-        // 1000m hanya ada 2 kondisi: <= 8 peserta (1 heat -> sudah ditangani di atas jadi FINAL), > 8 peserta (>= 2 heat) -> PENYISIHAN (langsung Final, tanpa SF/QF)
-        if (strpos($distLabel, '1000') !== false) {
-            return ['label' => 'PENYISIHAN', 'is_direct_final' => false];
         }
 
         if ($heatCount === 2) {
@@ -504,6 +511,6 @@ class RollScheduleHelper {
             return ['label' => 'PEREMPAT FINAL', 'is_direct_final' => false];
         }
 
-        return ['label' => 'PENYISIHAN', 'is_direct_final' => false];
+        return ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
     }
 }
