@@ -88,12 +88,16 @@ $relayOnlyEntries = [
     ['skater_id' => 20, 'skate_class_name' => 'Speed', 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_role' => 'cadangan', 'race_class_id' => 101],
     ['skater_id' => 21, 'skate_class_name' => 'Standart', 'distance_name' => 'Relay 1800m', 'team_name' => 'Monastana', 'team_role' => 'cadangan', 'race_class_id' => 102],
     ['skater_id' => 22, 'skate_class_name' => 'Pemula', 'distance_name' => 'Team Relay', 'team_name' => 'Monastana', 'team_role' => 'inti', 'race_class_id' => 103],
+    ['skater_id' => 23, 'skate_class_name' => 'Speed', 'distance_name' => 'Team Sprint (Pair) 500m +D', 'team_name' => 'Monastana', 'team_role' => 'cadangan', 'race_class_id' => 104],
+    ['skater_id' => 24, 'category_name' => 'SPEED', 'distance_name' => 'Team Sprint (Pair) 500m +D', 'team_name' => 'Monastana', 'team_role' => 'cadangan', 'race_class_id' => 104],
 ];
 $resRelayOnly = RollFinanceHelper::calculateTotalTagihan($relayOnlyEntries, $eventFees);
 assert($resRelayOnly['skater_fees'][20] === 400000.0, "Speed cadangan/relay-only must be 400.000");
 assert($resRelayOnly['skater_fees'][21] === 350000.0, "Standart cadangan/relay-only must be 350.000");
 assert($resRelayOnly['skater_fees'][22] === 250000.0, "Pemula relay-only must be 250.000");
-assert($resRelayOnly['summary']['Speed']['skaters'] === 1 && $resRelayOnly['summary']['Speed']['total'] === 400000.0);
+assert($resRelayOnly['skater_fees'][23] === 400000.0, "Speed Pair cadangan must be 400.000");
+assert($resRelayOnly['skater_fees'][24] === 400000.0, "Speed Pair cadangan with category_name fallback must be 400.000");
+assert($resRelayOnly['summary']['Speed']['skaters'] === 3 && $resRelayOnly['summary']['Speed']['total'] === 1200000.0);
 assert($resRelayOnly['summary']['Standart']['skaters'] === 1 && $resRelayOnly['summary']['Standart']['total'] === 350000.0);
 assert($resRelayOnly['summary']['Pemula']['skaters'] === 1 && $resRelayOnly['summary']['Pemula']['total'] === 250000.0);
 

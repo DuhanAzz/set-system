@@ -38,7 +38,7 @@ class RollFinanceHelper {
         }
 
         try {
-            $stmt = $db->prepare("SELECT fee_speed, fee_speed_extra, quota_speed_basic, fee_standart, fee_standart_extra, quota_std_basic, fee_pemula, fee_pemula_extra, quota_pemula_basic, fee_eksebisi, allow_pemula_standart_mix FROM roll_events WHERE id = ?");
+            $stmt = $db->prepare("SELECT fee_speed, fee_speed_extra, quota_speed_basic, fee_standart, fee_standart_extra, quota_std_basic, fee_pemula, fee_pemula_extra, quota_pemula_basic, fee_eksebisi, allow_pemula_standart_mix, team_pair_inti, team_pair_cadangan, team_ttt_inti, team_ttt_cadangan, team_relay_inti, team_relay_cadangan FROM roll_events WHERE id = ?");
             $stmt->execute([$eventId]);
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
             if ($row) {
@@ -46,13 +46,22 @@ class RollFinanceHelper {
             }
         } catch (\Throwable $e) {
             try {
-                $stmtFallback = $db->prepare("SELECT fee_speed, fee_standart, fee_pemula, fee_eksebisi, allow_pemula_standart_mix FROM roll_events WHERE id = ?");
-                $stmtFallback->execute([$eventId]);
-                $rowFallback = $stmtFallback->fetch(\PDO::FETCH_ASSOC);
-                if ($rowFallback) {
-                    return array_merge($defaultFees, array_filter($rowFallback, fn($v) => $v !== null));
+                $stmtFee = $db->prepare("SELECT fee_speed, fee_speed_extra, quota_speed_basic, fee_standart, fee_standart_extra, quota_std_basic, fee_pemula, fee_pemula_extra, quota_pemula_basic, fee_eksebisi, allow_pemula_standart_mix FROM roll_events WHERE id = ?");
+                $stmtFee->execute([$eventId]);
+                $rowFee = $stmtFee->fetch(\PDO::FETCH_ASSOC);
+                if ($rowFee) {
+                    return array_merge($defaultFees, array_filter($rowFee, fn($v) => $v !== null));
                 }
-            } catch (\Throwable $e2) {}
+            } catch (\Throwable $e1) {
+                try {
+                    $stmtFallback = $db->prepare("SELECT fee_speed, fee_standart, fee_pemula, fee_eksebisi, allow_pemula_standart_mix FROM roll_events WHERE id = ?");
+                    $stmtFallback->execute([$eventId]);
+                    $rowFallback = $stmtFallback->fetch(\PDO::FETCH_ASSOC);
+                    if ($rowFallback) {
+                        return array_merge($defaultFees, array_filter($rowFallback, fn($v) => $v !== null));
+                    }
+                } catch (\Throwable $e2) {}
+            }
         }
 
         return $defaultFees;
@@ -69,9 +78,13 @@ class RollFinanceHelper {
     public static function calculateTotalTagihan($allEntries, $eventFees) {
         $skaterEntries = [];
         $teamSet = [];
-        $teamCountOverride = class_exists(\App\Helpers\RollTeamHelper::class)
-            ? count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($allEntries))
-            : null;
+        $teamCountOverride = null;
+        if (class_exists(\App\Helpers\RollTeamHelper::class)) {
+            $teamQuotasForCount = (isset($eventFees['team_pair_inti']) || isset($eventFees['team_relay_inti']))
+                ? \App\Helpers\RollTeamHelper::extractQuotas($eventFees)
+                : null;
+            $teamCountOverride = count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($allEntries, $teamQuotasForCount));
+        }
 
         // Kumpulkan entri per masing-masing atlet
         foreach ($allEntries as $r) {
@@ -364,7 +377,7 @@ class RollFinanceHelper {
                     ];
                     foreach ($relayCatPriority as $needle => $cfg) {
                         foreach ($cats['relay'] as $re) {
-                            $rc = strtolower($re['skate_class_name'] ?? $re['class_name'] ?? '');
+                            $rc = strtolower(trim((string)($re['skate_class_name'] ?? $re['class_name'] ?? '')) ?: trim((string)($re['category_name'] ?? '')));
                             if (strpos($rc, $needle) !== false) {
                                 $matchedRelayCat = $cfg;
                                 break 2;

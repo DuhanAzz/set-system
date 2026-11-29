@@ -358,6 +358,18 @@
 <script>
 const eventYear = <?= (int)\App\Helpers\DateHelper::getEventYear($event['event_date_start'] ?? null) ?>;
 const allClasses = <?= json_encode($classes) ?>;
+const teamQuotas = <?= json_encode($teamQuotas ?? \App\Helpers\RollTeamHelper::getDefaultQuotas()) ?>;
+
+function getTeamQuotaForDistance(distanceName) {
+    const d = (distanceName || '').toLowerCase().trim();
+    let type = 'relay';
+    if (d.includes('pair')) type = 'pair';
+    else if (/\bttt\b/.test(d) || d.includes('team time trial') || d.includes('team sprint')) type = 'ttt';
+    const cfg = (teamQuotas && teamQuotas[type]) ? teamQuotas[type] : { inti: 3, cadangan: 1 };
+    const inti = Math.max(1, parseInt(cfg.inti ?? 1, 10));
+    const cadangan = Math.max(0, parseInt(cfg.cadangan ?? 0, 10));
+    return { type, inti, cadangan, min: inti, max: inti + cadangan };
+}
 const ageGroups = <?php
     $agList = [];
     foreach($classes as $c) {
@@ -720,36 +732,27 @@ function updateTeamGenderRule() {
             span.innerText = c.gender.toUpperCase();
             info.classList.remove('hidden');
             
-            // Atur label wajib/opsional
-            const isPair = (c.distance_name || '').toLowerCase().includes('pair');
+            const q = getTeamQuotaForDistance(c.distance_name);
             for(let i=1; i<=4; i++) {
                 const labelEl = document.getElementById('team_req_label_' + i);
                 const selectEl = document.getElementById('team_skater_select_' + i);
                 const clubEl = document.getElementById('team_club_select_' + i);
                 
-                if (isPair) {
-                    if (i <= 2) {
-                        labelEl.className = 'text-[9px] text-red-400 mt-1 italic text-right';
-                        labelEl.innerText = 'Wajib Diisi';
-                        clubEl.disabled = false;
-                    } else {
-                        labelEl.className = 'text-[9px] text-slate-400 mt-1 italic text-right';
-                        labelEl.innerText = 'Tidak Tersedia';
-                        clubEl.value = '';
-                        selectEl.value = '';
-                        clubEl.disabled = true;
-                        selectEl.disabled = true;
-                    }
-                } else {
-                    // Relay
+                if (i <= q.inti) {
+                    labelEl.className = 'text-[9px] text-red-400 mt-1 italic text-right';
+                    labelEl.innerText = 'Wajib Diisi (Inti)';
                     clubEl.disabled = false;
-                    if (i <= 3) {
-                        labelEl.className = 'text-[9px] text-red-400 mt-1 italic text-right';
-                        labelEl.innerText = 'Wajib Diisi';
-                    } else {
-                        labelEl.className = 'text-[9px] text-slate-400 mt-1 italic text-right';
-                        labelEl.innerText = 'Opsional';
-                    }
+                } else if (i <= q.max) {
+                    labelEl.className = 'text-[9px] text-amber-600 font-bold mt-1 italic text-right';
+                    labelEl.innerText = 'Cadangan (Opsional)';
+                    clubEl.disabled = false;
+                } else {
+                    labelEl.className = 'text-[9px] text-slate-400 mt-1 italic text-right';
+                    labelEl.innerText = 'Tidak Tersedia';
+                    clubEl.value = '';
+                    selectEl.value = '';
+                    clubEl.disabled = true;
+                    selectEl.disabled = true;
                 }
             }
         }
@@ -794,16 +797,8 @@ function validateTeamMembers() {
     if (classId) {
         const c = allClasses.find(x => x.id == classId);
         if (c) {
-            const dName = (c.distance_name || '').toLowerCase();
-            if (dName.includes('pair')) {
-                isPair = true;
-                requiredCount = 2;
-                isValid = (selectedCount === 2);
-            } else {
-                // Relay / Team minimal 3 orang
-                requiredCount = 3;
-                isValid = (selectedCount >= 3);
-            }
+            const q = getTeamQuotaForDistance(c.distance_name);
+            isValid = (selectedCount >= q.min && selectedCount <= q.max);
         }
     }
 

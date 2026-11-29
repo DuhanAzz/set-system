@@ -227,7 +227,8 @@ class RollTeamHelper {
             if ($ts === false) {
                 return null;
             }
-            if (!empty($cur) && (($ts - $prevTs) > 1 || count($cur) >= $max)) {
+            $role = strtolower(trim((string)($m['team_role'] ?? '')));
+            if (!empty($cur) && (($ts - $prevTs) > 1 || ($role !== 'cadangan' && count($cur) >= $max))) {
                 $chunks[] = $cur;
                 $cur = [];
             }
@@ -264,8 +265,9 @@ class RollTeamHelper {
             foreach ($bucket as $idx => $m) {
                 $role = strtolower(trim((string)($m['team_role'] ?? '')));
                 if (!empty($cur)) {
-                    $shouldSplit = count($cur) >= $max
-                        || ($role === 'inti' && $curInti >= $inti);
+                    $isExplicitCad = ($role === 'cadangan');
+                    $shouldSplit = ($role === 'inti' && $curInti >= $inti)
+                        || (!$isExplicitCad && count($cur) >= $max);
                     if ($shouldSplit) {
                         $chunks[] = $cur;
                         $cur = [];

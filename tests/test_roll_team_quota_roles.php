@@ -138,6 +138,20 @@ assert(count($splitTg) === 2);
 assert($splitTg[0]['display_name'] === 'Monastana' && $splitTg[1]['display_name'] === 'Monastana');
 assert(count($splitTg[0]['members']) === 4 && $splitTg[0]['members'][3]['skater_name'] === 'T1-CAD');
 assert(count($splitTg[1]['members']) === 3);
+
+// Pair team with explicit cadangan (2 inti + 1 cadangan) keeps cadangan attached even when caller falls back to default quotas (pair max=2) or same timestamp
+$pairWithCad = [
+    ['entry_id' => 501, 'race_class_id' => 55, 'distance_name' => 'Team Sprint (Pair) 500m +D', 'team_name' => 'Monastana', 'team_role' => 'inti', 'created_at' => '2026-11-29 10:00:00', 'skater_name' => 'P1-1'],
+    ['entry_id' => 502, 'race_class_id' => 55, 'distance_name' => 'Team Sprint (Pair) 500m +D', 'team_name' => 'Monastana', 'team_role' => 'inti', 'created_at' => '2026-11-29 10:00:00', 'skater_name' => 'P1-2'],
+    ['entry_id' => 503, 'race_class_id' => 55, 'distance_name' => 'Team Sprint (Pair) 500m +D', 'team_name' => 'Monastana', 'team_role' => 'cadangan', 'created_at' => '2026-11-29 10:00:00', 'skater_name' => 'P1-CAD'],
+    ['entry_id' => 504, 'race_class_id' => 55, 'distance_name' => 'Team Sprint (Pair) 500m +D', 'team_name' => 'Monastana', 'team_role' => 'inti', 'created_at' => '2026-11-29 10:01:00', 'skater_name' => 'P2-1'],
+    ['entry_id' => 505, 'race_class_id' => 55, 'distance_name' => 'Team Sprint (Pair) 500m +D', 'team_name' => 'Monastana', 'team_role' => 'inti', 'created_at' => '2026-11-29 10:01:00', 'skater_name' => 'P2-2'],
+    ['entry_id' => 506, 'race_class_id' => 55, 'distance_name' => 'Team Sprint (Pair) 500m +D', 'team_name' => 'Monastana', 'team_role' => 'cadangan', 'created_at' => '2026-11-29 10:01:00', 'skater_name' => 'P2-CAD'],
+];
+$splitPairCadDefault = RollTeamHelper::groupEntriesByTeam($pairWithCad);
+assert(count($splitPairCadDefault) === 2, 'Two Pair teams each with cadangan must split into 2 teams of 3, keeping cadangan attached');
+assert(count($splitPairCadDefault[0]['members']) === 3 && $splitPairCadDefault[0]['members'][2]['skater_name'] === 'P1-CAD');
+assert(count($splitPairCadDefault[1]['members']) === 3 && $splitPairCadDefault[1]['members'][2]['skater_name'] === 'P2-CAD');
 echo "✓ groupEntriesByTeam keeps pure team name & keeps cadangan attached to inti team [OK]\n";
 
 // 6. User registration view uses '+ DAFTAR TIM' and separates collided Pair teams into distinct rows with pure team name

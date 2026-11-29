@@ -522,7 +522,7 @@ class RollEntryController extends Controller {
                 'is_manual' => $ent['is_manual']
             ];
         }
-        $teams = self::collectRelayTeamGroups($allEntries);
+        $teams = self::collectRelayTeamGroups($allEntries, \App\Helpers\RollTeamHelper::extractQuotas($eventData));
 
         return [
             'teams'          => $teams,
@@ -618,18 +618,19 @@ class RollEntryController extends Controller {
 
             \App\Helpers\RollTeamHelper::ensureColumns($db);
             $teamGroupIdManual = null;
+            $manualTeamQuota = null;
             if ($entry_type === 'team') {
                 $team_name = trim($_POST['team_name'] ?? '');
-                $skater_ids = array_filter($_POST['skater_id'] ?? []);
-                
+                $skater_ids = array_values(array_filter($_POST['skater_id'] ?? []));
+
                 // first skater determines the club if not specified or for redirection
                 $firstSkaterId = reset($skater_ids);
-                
+
                 // Get club of first skater
                 $stmtFs = $db->prepare("SELECT club_id FROM roll_skaters WHERE id = ?");
                 $stmtFs->execute([$firstSkaterId]);
                 $firstSkaterClubId = $stmtFs->fetchColumn();
-                
+
                 if (count($skater_ids) < 2) {
                     $_SESSION['flash_message'] = "Tim minimal 2 orang.";
                     $_SESSION['flash_type'] = "error";
@@ -640,6 +641,12 @@ class RollEntryController extends Controller {
                     $team_name = "Team " . rand(1000, 9999);
                 }
                 $teamGroupIdManual = \App\Helpers\RollTeamHelper::generateTeamGroupId();
+                $manualRaceClassId = (int)($race_class_ids[0] ?? 0);
+                $stmtDistManual = $db->prepare("SELECT d.distance_name FROM roll_event_details c LEFT JOIN roll_ref_distances d ON c.distance_id = d.id WHERE c.id = ?");
+                $stmtDistManual->execute([$manualRaceClassId]);
+                $manualDistName = (string)($stmtDistManual->fetchColumn() ?: '');
+                $manualQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$targetEventId);
+                $manualTeamQuota = \App\Helpers\RollTeamHelper::getQuotaForDistance($manualDistName, $manualQuotas);
             } else {
                 // individu
                 $skater_id = $_POST['skater_id'] ?? null;
@@ -648,7 +655,7 @@ class RollEntryController extends Controller {
                 $firstSkaterClubId = $club_id;
             }
 
-            foreach ($skater_ids as $skater_id) {
+            foreach ($skater_ids as $skaterIdx => $skater_id) {
                 if ($skater_id === 0) continue;
                 
                 // Cari data skater
@@ -716,8 +723,9 @@ class RollEntryController extends Controller {
                     $invCode = $isEksebisi ? $invoice_code_eks : ($entry_type === 'team' ? $invoice_code : null);
 
                     if ($entry_type === 'team') {
-                        $stmtInsert = $db->prepare("INSERT INTO roll_entries (event_id, skater_id, race_class_id, distance_id, team_name, team_group_id, club_id, is_manual, manual_invoice_code) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)");
-                        $res = $stmtInsert->execute([$targetEventId, $skater_id, $race_class_id, $distance_id, $team_name, $teamGroupIdManual, $firstSkaterClubId, $invCode]);
+                        $manualTeamRole = $manualTeamQuota ? ($skaterIdx < $manualTeamQuota['inti'] ? 'inti' : 'cadangan') : null;
+                        $stmtInsert = $db->prepare("INSERT INTO roll_entries (event_id, skater_id, race_class_id, distance_id, team_name, team_role, team_group_id, club_id, is_manual, manual_invoice_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)");
+                        $res = $stmtInsert->execute([$targetEventId, $skater_id, $race_class_id, $distance_id, $team_name, $manualTeamRole, $teamGroupIdManual, $firstSkaterClubId, $invCode]);
                     } else {
                         // Individu: is_manual = 1
                         $stmtInsert = $db->prepare("INSERT INTO roll_entries (event_id, skater_id, race_class_id, distance_id, club_id, is_manual, manual_invoice_code) VALUES (?, ?, ?, ?, ?, 1, ?)");
@@ -866,7 +874,8 @@ class RollEntryController extends Controller {
             'classes' => $classes,
             'targetEventId' => $targetEventId,
             'tokens'  => $tokens,
-            'tokenError' => $tokenError
+            'tokenError' => $tokenError,
+            'teamQuotas' => \App\Helpers\RollTeamHelper::extractQuotas($event ?: []),
         ]);
     }
 
@@ -1204,7 +1213,7 @@ class RollEntryController extends Controller {
                 'is_manual' => $ent['is_manual']
             ];
         }
-        $teams = self::collectRelayTeamGroups($allEntries);
+        $teams = self::collectRelayTeamGroups($allEntries, \App\Helpers\RollTeamHelper::extractQuotas($eventData));
         
         return $this->view('roll/admin/entries/print_manual_invoice', [
             'teams' => $teams,
