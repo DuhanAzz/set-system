@@ -281,7 +281,13 @@ $eventDateStart = $row['event_date_start'] ?? '';
             return;
         }
 
-        let html = '<h4 class="text-xs font-black uppercase tracking-widest text-slate-700">📋 Preview Estimasi Jadwal (Penyisihan + QF + SF + Final + Verifikasi + Jeda)</h4>';
+        let html = '<h4 class="text-xs font-black uppercase tracking-widest text-slate-700">📋 Preview Estimasi Jadwal (Urutan Fase Babak: Kualifikasi → QF → SF → Final)</h4>';
+        const badgeCls = (badge) => {
+            if (badge === 'KUALIFIKASI') return 'bg-blue-100 text-blue-700';
+            if (badge === 'PEREMPAT FINAL') return 'bg-amber-100 text-amber-700';
+            if (badge === 'SEMI FINAL') return 'bg-orange-100 text-orange-700';
+            return 'bg-emerald-100 text-emerald-700';
+        };
         byDay.forEach(dayObj => {
             html += `
                 <div class="border border-slate-200 rounded-xl overflow-hidden">
@@ -298,28 +304,24 @@ $eventDateStart = $row['event_date_start'] ?? '';
                                 <tr>
                                     <th class="p-2">No</th>
                                     <th class="p-2">Jam</th>
+                                    <th class="p-2 text-center">Babak</th>
+                                    <th class="p-2 text-center">Heat</th>
                                     <th class="p-2">Nomor Lomba</th>
-                                    <th class="p-2 text-center">Penyisihan</th>
-                                    <th class="p-2 text-center">QF</th>
-                                    <th class="p-2 text-center">SF</th>
-                                    <th class="p-2 text-center">Final</th>
-                                    <th class="p-2 text-center">Total Heat</th>
                                     <th class="p-2 text-center">Verif + Jeda</th>
                                     <th class="p-2 text-center">Durasi</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">`;
             (dayObj.items || []).forEach(it => {
+                const badge = it.round_badge || 'FINAL';
+                const heatCnt = it.heats || it.total_heats || 0;
                 html += `
                                 <tr class="hover:bg-slate-50">
                                     <td class="p-2 font-black text-slate-700">${escapeHtml(it.race_number)}</td>
                                     <td class="p-2 font-black text-indigo-600 whitespace-nowrap">${escapeHtml(it.race_time)}</td>
+                                    <td class="p-2 text-center"><span class="px-2 py-0.5 rounded text-[9px] font-black uppercase ${badgeCls(badge)}">${escapeHtml(badge)}</span></td>
+                                    <td class="p-2 text-center font-black">${heatCnt}</td>
                                     <td class="p-2 font-bold text-slate-700">${escapeHtml(it.label)} <span class="text-[10px] text-slate-400">(${escapeHtml(it.roller_name)})</span></td>
-                                    <td class="p-2 text-center">${it.qual_heats}</td>
-                                    <td class="p-2 text-center ${it.qf_heats > 0 ? 'font-bold text-amber-600' : 'text-slate-300'}">${it.qf_heats}</td>
-                                    <td class="p-2 text-center ${it.sf_heats > 0 ? 'font-bold text-orange-600' : 'text-slate-300'}">${it.sf_heats}</td>
-                                    <td class="p-2 text-center ${it.final_heats > 0 ? 'font-bold text-emerald-600' : 'text-slate-300'}">${it.final_heats}</td>
-                                    <td class="p-2 text-center font-black">${it.total_heats}</td>
                                     <td class="p-2 text-center text-slate-500">${it.verify_minutes}m / ${it.buffer_minutes}m</td>
                                     <td class="p-2 text-center font-bold">${it.total_minutes} mnt</td>
                                 </tr>`;

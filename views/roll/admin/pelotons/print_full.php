@@ -152,6 +152,8 @@ foreach ($rawData as $row) {
                 'nomor'         => $row['race_number'],
                 'judul'         => empty($judulParts) ? "RACE " . $row['race_number'] : implode(" - ", $judulParts),
                 'distance_name' => $row['distance_name'] ?? '',
+                'roller_name'   => $row['roller_name'] ?? '',
+                'raw_gender'    => $row['gender'] ?? '',
                 'mechanism'     => $mechData['mechanism'],
                 'race_type'     => $mechData['race_type'],
                 'jadwal'      => $dateRange,
@@ -381,7 +383,11 @@ if ($cc['klub']) $activeColumnsCount++;
                         <!-- ============================================== -->
                         <!-- JADWAL OTOMATIS (Sesuai dengan print_schedule) -->
                         <!-- ============================================== -->
-                    <?php if ($showScheduleAuto && empty($scheduleImage) && !empty($dayClasses)): ?>
+                    <?php
+                        $timelineDayRows = \App\Helpers\RollScheduleHelper::buildDisplayTimelineForDay((int)$day, $eventInfo['schedule_timeline_json'] ?? null);
+                        $hasPhaseTimeline = ($timelineDayRows !== null);
+                    ?>
+                    <?php if ($showScheduleAuto && empty($scheduleImage) && (!empty($dayClasses) || $hasPhaseTimeline)): ?>
                         <div class="schedule-section" style="page-break-after: always;">
                             <div class="schedule-title">SUSUNAN ACARA (ORDER OF EVENTS)</div>
                             
@@ -390,6 +396,9 @@ if ($cc['klub']) $activeColumnsCount++;
                                     <tr>
                                         <th style="width: 80px;">No. Lomba</th>
                                         <th style="width: 110px; white-space: nowrap;">Pukul</th>
+                                        <?php if ($hasPhaseTimeline): ?>
+                                            <th style="width: 95px; text-align: center;">Babak</th>
+                                        <?php endif; ?>
                                         <th>Jarak</th>
                                         <th>Kelompok Umur</th>
                                         <th>Roller</th>
@@ -410,10 +419,26 @@ if ($cc['klub']) $activeColumnsCount++;
                                         }
                                     ?>
                                         <tr style="background-color: #e2e8f0;">
-                                            <td colspan="6" style="padding: 10px; font-weight: bold; text-align: center; font-size: 11pt; text-transform: uppercase;">
+                                            <td colspan="<?= $hasPhaseTimeline ? 7 : 6 ?>" style="padding: 10px; font-weight: bold; text-align: center; font-size: 11pt; text-transform: uppercase;">
                                                 Hari Ke-<?= $day ?> <?= $dateStr ? ' - ' . strtoupper($dateStr) : '' ?>
                                             </td>
                                         </tr>
+                                        <?php if ($hasPhaseTimeline): ?>
+                                            <?php foreach ($timelineDayRows as $tr):
+                                                $badge = (string)($tr['round_badge'] ?? 'FINAL');
+                                                $bgStyle = !empty($tr['is_pemula_block']) ? ' style="background-color: #f1f5f9;"' : '';
+                                            ?>
+                                                <tr<?= $bgStyle ?>>
+                                                    <td class="text-center font-bold">#<?= htmlspecialchars((string)($tr['race_number'] ?? '-')) ?></td>
+                                                    <td class="text-center font-bold" style="white-space: nowrap;"><?= htmlspecialchars((string)($tr['race_time'] ?? '-')) ?></td>
+                                                    <td class="text-center font-bold" style="font-size: 8pt;"><?= htmlspecialchars($badge) ?></td>
+                                                    <td class="font-bold"><?= htmlspecialchars((string)($tr['distance_name'] ?? '-')) ?></td>
+                                                    <td><?= htmlspecialchars((string)($tr['group_name'] ?? '-')) ?></td>
+                                                    <td class="font-bold"><?= htmlspecialchars((string)($tr['roller_name'] ?? '-')) ?></td>
+                                                    <td><?= htmlspecialchars((string)($tr['gender'] ?? '-')) ?></td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        <?php else: ?>
                                         <?php 
                                             // Urutkan ulang berdasarkan race_number dalam array hari tersebut agar teratur
                                             // dan Putri (PI) terlebih dahulu sebelum Putra (PA) jika race number sama
@@ -508,6 +533,7 @@ if ($cc['klub']) $activeColumnsCount++;
                                                 $renderPemulaGroupFull($pemulaGroup);
                                             }
                                         ?>
+                                        <?php endif; ?>
 
                                 </tbody>
                             </table>
@@ -521,7 +547,9 @@ if ($cc['klub']) $activeColumnsCount++;
                     <?php if(empty($dayFullBook)): ?>
                         <div style="text-align:center; padding: 50px; font-weight:bold;">BELUM ADA DATA RACE BOOK</div>
                     <?php else: ?>
-                        <?php foreach($dayFullBook as $cid => $data): 
+                        <?php
+                        $dayFullBook = \App\Helpers\RollScheduleHelper::sortRaceBookEntriesForDay($dayFullBook);
+                        foreach($dayFullBook as $cid => $data): 
                             $meta = $data['meta'];
 
                             // Only print the earliest available round for this race
@@ -548,7 +576,7 @@ if ($cc['klub']) $activeColumnsCount++;
                             <div class="event-header">
                                 <div class="eh-left-group">
                                     <div class="eh-number">RACE <?= $raceNumStr ?></div>
-                                    <?php if($pc['show_date']): ?><div class="eh-date"><?= $meta['jadwal'] ?> <span style="margin-left: 5px; font-weight: normal;">(<?= substr($meta['waktu'], 0, 5) ?>)</span></div><?php endif; ?>
+                                    <?php if($pc['show_date']): ?><div class="eh-date"><?= $meta['jadwal'] ?> <span style="margin-left: 5px; font-weight: normal;">(<?= htmlspecialchars((string)$meta['waktu']) ?>)</span></div><?php endif; ?>
                                 </div>
                                 <div class="eh-center"><div class="eh-title"><?= $meta['judul'] ?></div></div>
                                 <div class="eh-right"><?= htmlspecialchars($roundMeta['label']) ?></div>

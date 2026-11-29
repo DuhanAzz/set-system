@@ -397,10 +397,20 @@ ksort($scheduleByDay);
                 Hari Ke-<?= $day ?> <?= $dateStr ? '<span class="text-slate-400 font-normal">('.$dateStr.')</span>' : '' ?>
             </h4>
             <div class="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
+                <?php
+                    $athleteCounts = [];
+                    foreach ($dayClasses as $dc) {
+                        $athleteCounts[(int)$dc['id']] = (int)($dc['total_athletes'] ?? 0);
+                    }
+                    $dayTimelineRows = \App\Helpers\RollScheduleHelper::buildDisplayTimelineForDay((int)$day, $row['schedule_timeline_json'] ?? null, $athleteCounts);
+                ?>
                 <table class="w-full text-left text-sm text-slate-600">
                     <thead class="bg-slate-50 border-b border-slate-200 text-[10px] uppercase font-black tracking-wider text-slate-400">
                         <tr>
                             <th class="p-3">Waktu (Pukul)</th>
+                            <?php if ($dayTimelineRows !== null): ?>
+                                <th class="p-3 text-center">Babak</th>
+                            <?php endif; ?>
                             <th class="p-3 text-center">Heat</th>
                             <th class="p-3">No. Lomba</th>
                             <th class="p-3">Jarak</th>
@@ -411,6 +421,48 @@ ksort($scheduleByDay);
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
+                        <?php if ($dayTimelineRows !== null): ?>
+                            <?php foreach ($dayTimelineRows as $tr):
+                                $badge = (string)($tr['round_badge'] ?? 'FINAL');
+                                $badgeCls = match ($badge) {
+                                    'KUALIFIKASI'    => 'bg-blue-100 text-blue-700',
+                                    'PEREMPAT FINAL' => 'bg-amber-100 text-amber-700',
+                                    'SEMI FINAL'     => 'bg-orange-100 text-orange-700',
+                                    default          => 'bg-emerald-100 text-emerald-700',
+                                };
+                                $rowBg = !empty($tr['is_pemula_block']) ? 'hover:bg-slate-50 bg-blue-50/30' : 'hover:bg-slate-50';
+                                $gVal = (string)($tr['gender'] ?? '-');
+                            ?>
+                            <tr class="<?= $rowBg ?>">
+                                <td class="p-3 font-black text-indigo-600 whitespace-nowrap"><?= htmlspecialchars((string)($tr['race_time'] ?? '-')) ?></td>
+                                <td class="p-3 text-center"><span class="px-2 py-0.5 rounded text-[10px] font-black uppercase <?= $badgeCls ?>"><?= htmlspecialchars($badge) ?></span></td>
+                                <td class="p-3 text-center font-bold text-slate-700">
+                                    <span class="bg-emerald-50 text-emerald-700 px-2 py-1 rounded text-xs"><?= (int)($tr['heats'] ?? 0) ?></span>
+                                </td>
+                                <td class="p-3 font-bold text-slate-800">
+                                    <?= htmlspecialchars((string)($tr['race_number'] ?? '-')) ?>
+                                    <?php if (($tr['category_name'] ?? '') === 'EKSEBISI'): ?>
+                                        <span class="ml-2 bg-red-100 text-red-600 px-2 py-0.5 rounded font-black text-[9px] uppercase tracking-widest border border-red-200">Eksebisi</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="p-3 text-blue-600 font-bold uppercase"><?= htmlspecialchars((string)($tr['distance_name'] ?? '-')) ?></td>
+                                <td class="p-3 font-bold text-slate-700 uppercase"><?= htmlspecialchars((string)($tr['group_name'] ?? '-')) ?></td>
+                                <td class="p-3 text-xs uppercase font-bold tracking-widest text-slate-500"><?= htmlspecialchars((string)($tr['roller_name'] ?? '-')) ?></td>
+                                <td class="p-3 text-xs font-bold">
+                                    <?php if ($gVal === 'Putra'): ?>
+                                        <span class="text-blue-600 bg-blue-50 px-2 py-1 rounded">🔵 Putra</span>
+                                    <?php elseif ($gVal === 'Putri'): ?>
+                                        <span class="text-pink-600 bg-pink-50 px-2 py-1 rounded">🔴 Putri</span>
+                                    <?php else: ?>
+                                        <?= htmlspecialchars($gVal) ?>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="p-3 text-center font-bold text-slate-700">
+                                    <span class="bg-indigo-50 text-indigo-700 px-2 py-1 rounded text-xs"><?= (int)($tr['total_athletes'] ?? 0) ?></span>
+                                </td>
+                            </tr>
+                            <?php endforeach; ?>
+                        <?php else: ?>
                         <?php 
                         usort($dayClasses, function($a, $b) {
                             $cmp = strnatcmp($a['race_number'], $b['race_number']);
@@ -511,6 +563,7 @@ ksort($scheduleByDay);
                             $renderPemulaGroup($pemulaGroup);
                         }
                         ?>
+                        <?php endif; ?>
                     </tbody>
                 </table>
             </div>

@@ -317,9 +317,32 @@ class RollScheduleHelper {
                 return 0;
             });
 
-            $pemulaBlockAssigned = false;
-            $pemulaRaceTimeStr = '';
-            $prevNonPemula = null;
+            $blocks = [];
+            $blockOrder = [];
+            $classPhases = []; // [cid => ['Kualifikasi' => '07:00 - 07:06', ...]]
+
+            foreach ($dayClasses as $c) {
+                $cid = (int)$c['id'];
+                $dName = (string)($c['distance_name'] ?? '');
+                $rName = (string)($c['roller_name'] ?? '');
+                $gName = (string)($c['group_name'] ?? '');
+                $isPemula = self::isPemulaTimedBlock($rName, $gName, $dName);
+
+                if ($isPemula && $pemulaDurationHours > 0) {
+                    $blockKey = '__PEMULA_BLOCK__';
+                } else {
+                    $blockKey = strtolower(trim($dName)) . '||' . strtolower(trim($rName));
+                }
+
+                if (!isset($blocks[$blockKey])) {
+                    $blocks[$blockKey] = [
+                        'is_pemula_timed' => ($blockKey === '__PEMULA_BLOCK__'),
+                        'classes'         => [],
+                    ];
+                    $blockOrder[] = $blockKey;
+                }
+                $blocks[$blockKey]['classes'][] = $c;
+            }
 
             $daySummary = [
                 'day'                  => $day,
@@ -336,148 +359,266 @@ class RollScheduleHelper {
                 'items'                => [],
             ];
 
-            foreach ($dayClasses as $c) {
-                $cid = (int)$c['id'];
-                $dName = (string)($c['distance_name'] ?? '');
-                $rName = (string)($c['roller_name'] ?? '');
-                $gName = (string)($c['group_name'] ?? '');
-                $isPemula = self::isPemulaTimedBlock($rName, $gName, $dName);
+            $phaseOrder = ['Kualifikasi', 'Perempat Final', 'Semi Final', 'Final'];
+            $phaseBadgeMap = [
+                'Kualifikasi'    => 'KUALIFIKASI',
+                'Perempat Final' => 'PEREMPAT FINAL',
+                'Semi Final'     => 'SEMI FINAL',
+                'Final'          => 'FINAL',
+            ];
+            $phaseShortMap = [
+                'Kualifikasi'    => 'Kual',
+                'Perempat Final' => 'QF',
+                'Semi Final'     => 'SF',
+                'Final'          => 'F',
+            ];
+            $hasPreviousActiveBlock = false;
 
-                if ($isPemula && $pemulaDurationHours > 0) {
-                    if (!$pemulaBlockAssigned) {
-                        $startStr = date('H:i', $currentTimestamp);
-                        $currentTimestamp += (int)round($pemulaDurationHours * 3600);
-                        $endStr = date('H:i', $currentTimestamp);
-                        $pemulaRaceTimeStr = $startStr . ' - ' . $endStr;
-                        $pemulaBlockAssigned = true;
+            foreach ($blockOrder as $blockKey) {
+                $blk = $blocks[$blockKey];
+
+                if ($blk['is_pemula_timed']) {
+                    if ($hasPreviousActiveBlock) {
+                        $currentTimestamp += ((int)$cfg['buf_event'] * 60);
+                        $daySummary['total_buffer_minutes'] += (int)$cfg['buf_event'];
                     }
-                    $updates[] = ['class_id' => $cid, 'race_time' => $pemulaRaceTimeStr];
-                    $daySummary['total_classes']++;
-                    $daySummary['items'][] = [
-                        'class_id'       => $cid,
-                        'race_number'    => $c['race_number'],
-                        'label'          => trim($dName . ' - ' . ($c['custom_name'] ?: $gName) . ' (' . $c['gender'] . ')'),
-                        'roller_name'    => $rName,
-                        'race_time'      => $pemulaRaceTimeStr,
-                        'qual_heats'     => 1,
-                        'qf_heats'       => 0,
-                        'sf_heats'       => 0,
-                        'final_heats'    => 0,
-                        'total_heats'    => 1,
-                        'min_per_heat'   => 0,
-                        'verify_minutes' => 0,
-                        'buffer_minutes' => 0,
-                        'total_minutes'  => (int)round($pemulaDurationHours * 60),
-                        'is_pemula_block'=> true,
-                    ];
-                    $daySummary['end_time'] = date('H:i', $currentTimestamp);
+                    $startStr = date('H:i', $currentTimestamp);
+                    $currentTimestamp += (int)round($pemulaDurationHours * 3600);
+                    $endStr = date('H:i', $currentTimestamp);
+                    $pemulaRaceTimeStr = $startStr . ' - ' . $endStr;
+
+                    foreach ($blk['classes'] as $pc) {
+                        $pcid = (int)$pc['id'];
+                        $pdName = (string)($pc['distance_name'] ?? '');
+                        $prName = (string)($pc['roller_name'] ?? '');
+                        $pgName = (string)($pc['group_name'] ?? '');
+                        $updates[] = ['class_id' => $pcid, 'race_time' => $pemulaRaceTimeStr];
+                        $daySummary['total_classes']++;
+                        $daySummary['items'][] = [
+                            'class_id'        => $pcid,
+                            'race_number'     => $pc['race_number'],
+                            'distance_name'   => $pdName,
+                            'group_name'      => $pc['custom_name'] ?: $pgName,
+                            'roller_name'     => $prName,
+                            'gender'          => $pc['gender'] ?? '',
+                            'category_name'   => $pc['category_name'] ?? '',
+                            'label'           => trim($pdName . ' - ' . ($pc['custom_name'] ?: $pgName) . ' (' . ($pc['gender'] ?? '') . ')'),
+                            'round_name'      => 'Final',
+                            'round_badge'     => 'FINAL',
+                            'heats'           => 1,
+                            'qual_heats'      => 1,
+                            'qf_heats'        => 0,
+                            'sf_heats'        => 0,
+                            'final_heats'     => 0,
+                            'total_heats'     => 1,
+                            'min_per_heat'    => 0,
+                            'verify_minutes'  => 0,
+                            'buffer_minutes'  => 0,
+                            'total_minutes'   => (int)round($pemulaDurationHours * 60),
+                            'race_time'       => $pemulaRaceTimeStr,
+                            'is_pemula_block' => true,
+                        ];
+                    }
+                    $daySummary['end_time'] = $endStr;
+                    $hasPreviousActiveBlock = true;
                     continue;
                 }
 
-                $proj = self::projectRoundsForClass(
-                    $c,
-                    $pelotonStatsByClass[$cid] ?? [],
-                    (int)($paidUnitsByClass[$cid] ?? 0),
-                    $cfg
-                );
-
-                if (!empty($proj['is_empty'])) {
-                    $updates[] = ['class_id' => $cid, 'race_time' => '-'];
-                    $daySummary['items'][] = [
-                        'class_id'        => $cid,
-                        'race_number'     => $c['race_number'],
-                        'label'           => trim($dName . ' - ' . ($c['custom_name'] ?: $gName) . ' (' . $c['gender'] . ')') . ' [Kosong]',
-                        'roller_name'     => $rName,
-                        'race_time'       => '-',
-                        'qual_heats'      => 0,
-                        'qf_heats'        => 0,
-                        'sf_heats'        => 0,
-                        'final_heats'     => 0,
-                        'total_heats'     => 0,
-                        'min_per_heat'    => 0,
-                        'verify_minutes'  => 0,
-                        'buffer_minutes'  => 0,
-                        'total_minutes'   => 0,
-                        'is_pemula_block' => false,
-                    ];
-                    continue;
-                }
-
-                $bufferMinutes = 0;
-                if ($prevNonPemula !== null || $pemulaBlockAssigned) {
-                    $bufferMinutes = (int)$cfg['buf_event'];
-                    if (
-                        $prevNonPemula !== null
-                        && ($prevNonPemula['distance_name'] ?? '') === $dName
-                        && ($prevNonPemula['roller_name'] ?? '') === $rName
-                    ) {
-                        if (($prevNonPemula['gender'] ?? '') !== ($c['gender'] ?? '')) {
-                            $bufferMinutes = (int)$cfg['buf_gender'];
-                        } elseif (($prevNonPemula['group_name'] ?? '') !== $gName) {
-                            $bufferMinutes = (int)$cfg['buf_ku'];
-                        }
-                    }
-                    $currentTimestamp += ($bufferMinutes * 60);
-                }
-
-                $minPerHeat = self::resolveMinutesPerHeat($dName, $rName, $isPemula, $cfg);
-                $raceMinutes = (int)ceil($proj['total_heats'] * $minPerHeat);
-
-                $verifyMinutes = 0;
-                if ($cfg['verify_mode'] === 'once_per_knockout') {
-                    $verifyMinutes = ($proj['round_transitions'] > 0) ? (int)$cfg['verify_minutes'] : 0;
-                } elseif ($cfg['verify_mode'] === 'per_round_transition') {
-                    $verifyMinutes = $proj['round_transitions'] * (int)$cfg['verify_minutes'];
-                } elseif ($cfg['verify_mode'] === 'per_class') {
-                    $roundsCount = max(1, $proj['round_transitions']);
-                    $verifyMinutes = $roundsCount * (int)$cfg['verify_minutes'];
-                }
-
-                $totalMinutes = $raceMinutes + $verifyMinutes;
-
-                if ($breakStartTs > 0 && $breakEndTs > $breakStartTs) {
-                    $projectedEnd = $currentTimestamp + ($totalMinutes * 60);
-                    if ($projectedEnd > $breakStartTs && $currentTimestamp < $breakEndTs) {
-                        $currentTimestamp = $breakEndTs;
-                    }
-                }
-
-                $startStr = date('H:i', $currentTimestamp);
-                $currentTimestamp += ($totalMinutes * 60);
-                $endStr = date('H:i', $currentTimestamp);
-                $raceTimeStr = $startStr . ' - ' . $endStr;
-
-                $updates[] = ['class_id' => $cid, 'race_time' => $raceTimeStr];
-
-                $daySummary['total_classes']++;
-                $daySummary['total_qual_heats'] += $proj['qual_heats'];
-                $daySummary['total_qf_heats'] += $proj['qf_heats'];
-                $daySummary['total_sf_heats'] += $proj['sf_heats'];
-                $daySummary['total_final_heats'] += $proj['final_heats'];
-                $daySummary['total_heats'] += $proj['total_heats'];
-                $daySummary['total_verify_minutes'] += $verifyMinutes;
-                $daySummary['total_buffer_minutes'] += $bufferMinutes;
-                $daySummary['end_time'] = $endStr;
-
-                $daySummary['items'][] = [
-                    'class_id'        => $cid,
-                    'race_number'     => $c['race_number'],
-                    'label'           => trim($dName . ' - ' . ($c['custom_name'] ?: $gName) . ' (' . $c['gender'] . ')'),
-                    'roller_name'     => $rName,
-                    'race_time'       => $raceTimeStr,
-                    'qual_heats'      => $proj['qual_heats'],
-                    'qf_heats'        => $proj['qf_heats'],
-                    'sf_heats'        => $proj['sf_heats'],
-                    'final_heats'     => $proj['final_heats'],
-                    'total_heats'     => $proj['total_heats'],
-                    'min_per_heat'    => $minPerHeat,
-                    'verify_minutes'  => $verifyMinutes,
-                    'buffer_minutes'  => $bufferMinutes,
-                    'total_minutes'   => $totalMinutes,
-                    'is_pemula_block' => false,
+                // Kumpulkan slot fase per kelas dalam blok jarak+kategori ini
+                $phaseBuckets = [
+                    'Kualifikasi'    => [],
+                    'Perempat Final' => [],
+                    'Semi Final'     => [],
+                    'Final'          => [],
                 ];
 
-                $prevNonPemula = $c;
+                foreach ($blk['classes'] as $c) {
+                    $cid = (int)$c['id'];
+                    $dName = (string)($c['distance_name'] ?? '');
+                    $rName = (string)($c['roller_name'] ?? '');
+                    $gName = (string)($c['group_name'] ?? '');
+                    $isPemula = self::isPemulaTimedBlock($rName, $gName, $dName);
+                    $paidUnits = (int)($paidUnitsByClass[$cid] ?? 0);
+                    $pelRounds = $pelotonStatsByClass[$cid] ?? [];
+
+                    $proj = self::projectRoundsForClass($c, $pelRounds, $paidUnits, $cfg);
+                    if (!empty($proj['is_empty'])) {
+                        $updates[] = ['class_id' => $cid, 'race_time' => '-'];
+                        continue;
+                    }
+
+                    $daySummary['total_classes']++;
+                    $daySummary['total_qual_heats'] += $proj['qual_heats'];
+                    $daySummary['total_qf_heats'] += $proj['qf_heats'];
+                    $daySummary['total_sf_heats'] += $proj['sf_heats'];
+                    $daySummary['total_final_heats'] += $proj['final_heats'];
+                    $daySummary['total_heats'] += $proj['total_heats'];
+
+                    $minPerHeat = self::resolveMinutesPerHeat($dName, $rName, $isPemula, $cfg);
+
+                    $actualQf = (int)($pelRounds['Perempat Final']['heats'] ?? 0);
+                    $actualSf = (int)($pelRounds['Semi Final']['heats'] ?? 0);
+                    $actualFinal = (int)($pelRounds['Final']['heats'] ?? 0);
+
+                    if ($actualQf === 0 && $actualSf === 0 && $actualFinal === 0) {
+                        $fakeHeats = [];
+                        for ($hi = 1; $hi <= max(1, $proj['qual_heats']); $hi++) {
+                            $fakeHeats['Heat ' . $hi] = [];
+                        }
+                        if (!empty($pelRounds['Kualifikasi']['has_final_name'])) {
+                            $fakeHeats = ['Final' => []];
+                        }
+                        $startMeta = self::resolveRaceBookRoundMeta('Kualifikasi', $fakeHeats, [
+                            'distance_name'      => $dName,
+                            'is_pemula'          => $isPemula,
+                            'total_participants' => $paidUnits,
+                        ]);
+                        $startPhase = match ($startMeta['label']) {
+                            'FINAL'          => 'Final',
+                            'SEMI FINAL'     => 'Semi Final',
+                            'PEREMPAT FINAL' => 'Perempat Final',
+                            default          => 'Kualifikasi',
+                        };
+                        if ($proj['qual_heats'] > 0) {
+                            $phaseBuckets[$startPhase][] = ['class' => $c, 'heats' => $proj['qual_heats'], 'min_per_heat' => $minPerHeat, 'proj' => $proj];
+                        }
+                    } else {
+                        if ($proj['qual_heats'] > 0) {
+                            $phaseBuckets['Kualifikasi'][] = ['class' => $c, 'heats' => $proj['qual_heats'], 'min_per_heat' => $minPerHeat, 'proj' => $proj];
+                        }
+                    }
+
+                    if ($proj['qf_heats'] > 0) {
+                        $phaseBuckets['Perempat Final'][] = ['class' => $c, 'heats' => $proj['qf_heats'], 'min_per_heat' => $minPerHeat, 'proj' => $proj];
+                    }
+                    if ($proj['sf_heats'] > 0) {
+                        $phaseBuckets['Semi Final'][] = ['class' => $c, 'heats' => $proj['sf_heats'], 'min_per_heat' => $minPerHeat, 'proj' => $proj];
+                    }
+                    if ($proj['final_heats'] > 0) {
+                        $phaseBuckets['Final'][] = ['class' => $c, 'heats' => $proj['final_heats'], 'min_per_heat' => $minPerHeat, 'proj' => $proj];
+                    }
+                }
+
+                $blockHasActivePhase = false;
+                $hadPreviousPhaseInBlock = false;
+
+                foreach ($phaseOrder as $phaseName) {
+                    $slots = $phaseBuckets[$phaseName];
+                    if (empty($slots)) continue;
+
+                    // Buffer antar blok nomor jarak (5 mnt) pada fase pertama blok baru
+                    $blockEntryBuffer = 0;
+                    if (!$blockHasActivePhase && $hasPreviousActiveBlock) {
+                        $blockEntryBuffer = (int)$cfg['buf_event'];
+                        $currentTimestamp += ($blockEntryBuffer * 60);
+                        $daySummary['total_buffer_minutes'] += $blockEntryBuffer;
+                    }
+
+                    // Verifikasi hasil (5 mnt) 1x saat transisi antar fase babak dalam blok yang sama (Kual -> SF -> Final)
+                    $phaseVerifyMin = 0;
+                    if ($hadPreviousPhaseInBlock && $cfg['verify_mode'] !== 'none') {
+                        $phaseVerifyMin = (int)$cfg['verify_minutes'];
+                        $currentTimestamp += ($phaseVerifyMin * 60);
+                        $daySummary['total_verify_minutes'] += $phaseVerifyMin;
+                    }
+
+                    $prevSlotClass = null;
+                    foreach ($slots as $slotIdx => $slot) {
+                        $c = $slot['class'];
+                        $cid = (int)$c['id'];
+                        $dName = (string)($c['distance_name'] ?? '');
+                        $rName = (string)($c['roller_name'] ?? '');
+                        $gName = (string)($c['group_name'] ?? '');
+                        $heatsInSlot = (int)$slot['heats'];
+                        $minPerHeat = (float)$slot['min_per_heat'];
+                        $slotRaceMin = (int)ceil($heatsInSlot * $minPerHeat);
+
+                        $slotBufferMin = 0;
+                        if ($prevSlotClass !== null) {
+                            $slotBufferMin = (($prevSlotClass['group_name'] ?? '') === $gName && ($prevSlotClass['gender'] ?? '') !== ($c['gender'] ?? ''))
+                                ? (int)$cfg['buf_gender']
+                                : (int)$cfg['buf_ku'];
+                            $currentTimestamp += ($slotBufferMin * 60);
+                            $daySummary['total_buffer_minutes'] += $slotBufferMin;
+                        }
+
+                        // Mode per_class menambahkan verifikasi untuk nomor tunggal (Eliminasi/PTP/DTT) yang tidak punya transisi fase berikutnya
+                        $slotVerifyMin = 0;
+                        if ($cfg['verify_mode'] === 'per_class' && !$hadPreviousPhaseInBlock && ($slot['proj']['round_transitions'] ?? 0) === 0) {
+                            $slotVerifyMin = (int)$cfg['verify_minutes'];
+                        }
+                        $totalSlotMin = $slotRaceMin + $slotVerifyMin;
+                        $daySummary['total_verify_minutes'] += $slotVerifyMin;
+
+                        if ($breakStartTs > 0 && $breakEndTs > $breakStartTs) {
+                            $projectedEnd = $currentTimestamp + ($totalSlotMin * 60);
+                            if ($projectedEnd > $breakStartTs && $currentTimestamp < $breakEndTs) {
+                                $currentTimestamp = $breakEndTs;
+                            }
+                        }
+
+                        $startStr = date('H:i', $currentTimestamp);
+                        $currentTimestamp += ($totalSlotMin * 60);
+                        $endStr = date('H:i', $currentTimestamp);
+                        $raceTimeStr = $startStr . ' - ' . $endStr;
+                        $daySummary['end_time'] = $endStr;
+
+                        $classPhases[$cid][$phaseName] = ['start' => $startStr, 'range' => $raceTimeStr];
+
+                        $shownVerify = ($slotIdx === 0 ? $phaseVerifyMin : 0) + $slotVerifyMin;
+                        $shownBuffer = ($slotIdx === 0 ? $blockEntryBuffer : 0) + $slotBufferMin;
+
+                        $daySummary['items'][] = [
+                            'class_id'        => $cid,
+                            'race_number'     => $c['race_number'],
+                            'distance_name'   => $dName,
+                            'group_name'      => $c['custom_name'] ?: $gName,
+                            'roller_name'     => $rName,
+                            'gender'          => $c['gender'] ?? '',
+                            'category_name'   => $c['category_name'] ?? '',
+                            'label'           => trim($dName . ' - ' . ($c['custom_name'] ?: $gName) . ' (' . ($c['gender'] ?? '') . ')'),
+                            'round_name'      => $phaseName,
+                            'round_badge'     => $phaseBadgeMap[$phaseName] ?? strtoupper($phaseName),
+                            'heats'           => $heatsInSlot,
+                            'qual_heats'      => $phaseName === 'Kualifikasi' ? $heatsInSlot : 0,
+                            'qf_heats'        => $phaseName === 'Perempat Final' ? $heatsInSlot : 0,
+                            'sf_heats'        => $phaseName === 'Semi Final' ? $heatsInSlot : 0,
+                            'final_heats'     => $phaseName === 'Final' ? $heatsInSlot : 0,
+                            'total_heats'     => $heatsInSlot,
+                            'min_per_heat'    => $minPerHeat,
+                            'verify_minutes'  => $shownVerify,
+                            'buffer_minutes'  => $shownBuffer,
+                            'total_minutes'   => $totalSlotMin,
+                            'race_time'       => $raceTimeStr,
+                            'is_pemula_block' => false,
+                        ];
+
+                        $prevSlotClass = $c;
+                    }
+
+                    $blockHasActivePhase = true;
+                    $hadPreviousPhaseInBlock = true;
+                }
+
+                if ($blockHasActivePhase) {
+                    $hasPreviousActiveBlock = true;
+                }
+            }
+
+            // Susun ringkasan race_time per kelas pada roll_event_details
+            foreach ($classPhases as $cid => $pTimes) {
+                if (count($pTimes) === 1) {
+                    $only = reset($pTimes);
+                    $updates[] = ['class_id' => $cid, 'race_time' => $only['range']];
+                } else {
+                    $parts = [];
+                    foreach ($phaseOrder as $pn) {
+                        if (isset($pTimes[$pn])) {
+                            $parts[] = ($phaseShortMap[$pn] ?? $pn) . ': ' . $pTimes[$pn]['start'];
+                        }
+                    }
+                    $updates[] = ['class_id' => $cid, 'race_time' => implode(' | ', $parts)];
+                }
             }
 
             $byDay[$day] = $daySummary;
@@ -513,6 +654,9 @@ class RollScheduleHelper {
                 $totalParticipants += count($members);
             }
         }
+        if ($totalParticipants === 0 && !empty($meta['total_participants'])) {
+            $totalParticipants = (int)$meta['total_participants'];
+        }
 
         if (isset($heatsInRound['Final']) || isset($heatsInRound['Starting List'])) {
             return ['label' => 'FINAL', 'is_direct_final' => true];
@@ -520,7 +664,16 @@ class RollScheduleHelper {
 
         $raceType = strtolower((string)($meta['race_type'] ?? ''));
         $distLabel = strtolower((string)($meta['distance_name'] ?? $meta['judul'] ?? ''));
-        if (!empty($meta['is_pemula']) || $raceType === 'time_trial' || $raceType === 'endurance' || strpos($distLabel, 'relay') !== false) {
+        if (
+            !empty($meta['is_pemula'])
+            || $raceType === 'time_trial'
+            || $raceType === 'endurance'
+            || strpos($distLabel, 'relay') !== false
+            || strpos($distLabel, 'dtt') !== false
+            || strpos($distLabel, 'eliminasi') !== false
+            || strpos($distLabel, 'ptp') !== false
+            || strpos($distLabel, 'point') !== false
+        ) {
             return ['label' => 'FINAL', 'is_direct_final' => ($heatCount <= 1)];
         }
 
@@ -641,5 +794,154 @@ class RollScheduleHelper {
      */
     public static function resolveDefaultNextRound(string $currentRound, string $distanceName, array $heatsData = []): string {
         return self::resolveDefaultAdvancement($currentRound, $distanceName, $heatsData)['next_round'];
+    }
+
+    /**
+     * Urutkan daftar halaman Race Book per hari berdasarkan blok jarak+kategori lalu urutan fase babak:
+     * Kualifikasi -> Perempat Final -> Semi Final -> Final (agar yang masih Kualifikasi selalu di depan Semi/Final).
+     */
+    public static function sortRaceBookEntriesForDay(array $dayFullBook): array {
+        $blockOrder = [];
+        $rankMap = [
+            'KUALIFIKASI'    => 1,
+            'PEREMPAT FINAL' => 2,
+            'SEMI FINAL'     => 3,
+            'FINAL'          => 4,
+        ];
+
+        $items = [];
+        foreach ($dayFullBook as $cid => $data) {
+            $meta = $data['meta'] ?? [];
+            $dKey = strtolower(trim((string)($meta['distance_name'] ?? '')));
+            $rKey = strtolower(trim((string)($meta['roller_name'] ?? '')));
+            $blockKey = !empty($meta['is_pemula'])
+                ? '__PEMULA_BLOCK__'
+                : ($dKey . '||' . $rKey);
+
+            $raceNo = (string)($meta['nomor'] ?? '');
+            if (!isset($blockOrder[$blockKey])) {
+                $blockOrder[$blockKey] = $raceNo;
+            } elseif (strnatcmp($raceNo, $blockOrder[$blockKey]) < 0) {
+                $blockOrder[$blockKey] = $raceNo;
+            }
+
+            $rounds = $data['rounds'] ?? [];
+            $logicalOrder = ['Kualifikasi', 'Perempat Final', 'Semi Final', 'Final'];
+            $activeRoundName = 'Kualifikasi';
+            $activeHeats = [];
+            foreach ($logicalOrder as $lr) {
+                if (isset($rounds[$lr])) {
+                    $activeRoundName = $lr;
+                    $activeHeats = $rounds[$lr];
+                    break;
+                }
+            }
+            if (empty($activeHeats) && !empty($rounds)) {
+                $firstK = array_key_first($rounds);
+                $activeRoundName = (string)$firstK;
+                $activeHeats = $rounds[$firstK];
+            }
+
+            $roundMeta = self::resolveRaceBookRoundMeta($activeRoundName, $activeHeats, $meta);
+            $phaseRank = $rankMap[$roundMeta['label']] ?? 4;
+
+            $items[] = [
+                'cid'        => $cid,
+                'data'       => $data,
+                'block_key'  => $blockKey,
+                'phase_rank' => $phaseRank,
+                'race_no'    => $raceNo,
+                'raw_gender' => strtolower((string)($meta['raw_gender'] ?? '')),
+            ];
+        }
+
+        usort($items, function ($a, $b) use ($blockOrder) {
+            if ($a['block_key'] !== $b['block_key']) {
+                return strnatcmp((string)$blockOrder[$a['block_key']], (string)$blockOrder[$b['block_key']]);
+            }
+            if ($a['phase_rank'] !== $b['phase_rank']) {
+                return $a['phase_rank'] <=> $b['phase_rank'];
+            }
+            $cmpNo = strnatcmp($a['race_no'], $b['race_no']);
+            if ($cmpNo !== 0) return $cmpNo;
+            $isPiA = (strpos($a['raw_gender'], 'pi') !== false || strpos($a['raw_gender'], 'putri') !== false);
+            $isPiB = (strpos($b['raw_gender'], 'pi') !== false || strpos($b['raw_gender'], 'putri') !== false);
+            if ($isPiA && !$isPiB) return -1;
+            if (!$isPiA && $isPiB) return 1;
+            return 0;
+        });
+
+        $sorted = [];
+        foreach ($items as $it) {
+            $sorted[$it['cid']] = $it['data'];
+        }
+        return $sorted;
+    }
+
+    /**
+     * Ambil baris jadwal tersusun per fase babak untuk satu hari dari schedule_timeline_json,
+     * menggabungkan blok Pemula timed menjadi satu baris ringkasan bila perlu.
+     */
+    public static function buildDisplayTimelineForDay(int $day, ?string $timelineJson, array $athleteCountsByClass = []): ?array {
+        if (empty($timelineJson)) return null;
+        $decoded = json_decode($timelineJson, true);
+        if (!is_array($decoded) || empty($decoded['by_day'])) return null;
+
+        $dayItems = null;
+        foreach ($decoded['by_day'] as $k => $dObj) {
+            if ((int)($dObj['day'] ?? $k) === $day && !empty($dObj['items'])) {
+                $dayItems = $dObj['items'];
+                break;
+            }
+        }
+        if (empty($dayItems)) return null;
+
+        $rows = [];
+        $pemulaBuf = [];
+        $flushPemula = function () use (&$pemulaBuf, &$rows, $athleteCountsByClass) {
+            if (empty($pemulaBuf)) return;
+            $races = []; $dists = []; $kus = []; $genders = [];
+            $heatsSum = 0; $athletesSum = 0;
+            foreach ($pemulaBuf as $p) {
+                if (!empty($p['race_number'])) $races[] = $p['race_number'];
+                if (!empty($p['distance_name'])) $dists[] = $p['distance_name'];
+                if (!empty($p['group_name'])) $kus[] = $p['group_name'];
+                $gStr = (string)($p['gender'] ?? '');
+                if (stripos($gStr, 'putra') !== false || stripos($gStr, 'pa') !== false) $genders[] = 'Putra';
+                elseif (stripos($gStr, 'putri') !== false || stripos($gStr, 'pi') !== false) $genders[] = 'Putri';
+                elseif ($gStr !== '') $genders[] = $gStr;
+                $heatsSum += (int)($p['heats'] ?? 1);
+                $athletesSum += (int)($athleteCountsByClass[(int)($p['class_id'] ?? 0)] ?? 0);
+            }
+            $rows[] = [
+                'class_id'        => 0,
+                'race_time'       => $pemulaBuf[0]['race_time'] ?? '-',
+                'heats'           => $heatsSum,
+                'race_number'     => implode(' & ', array_unique($races)),
+                'distance_name'   => implode(' & ', array_unique($dists)),
+                'group_name'      => implode(', ', array_unique($kus)),
+                'roller_name'     => 'PEMULA',
+                'gender'          => implode(' & ', array_unique($genders)),
+                'round_badge'     => 'FINAL',
+                'category_name'   => '',
+                'total_athletes'  => $athletesSum,
+                'is_pemula_block' => true,
+            ];
+            $pemulaBuf = [];
+        };
+
+        foreach ($dayItems as $it) {
+            if (!empty($it['is_pemula_block'])) {
+                $pemulaBuf[] = $it;
+                continue;
+            }
+            $flushPemula();
+            $cid = (int)($it['class_id'] ?? 0);
+            $it['total_athletes'] = (int)($athleteCountsByClass[$cid] ?? ($it['total_athletes'] ?? 0));
+            $rows[] = $it;
+        }
+        $flushPemula();
+
+        return $rows;
     }
 }

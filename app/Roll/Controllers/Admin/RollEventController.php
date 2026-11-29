@@ -252,11 +252,20 @@ class RollEventController extends Controller {
             );
 
             if (!$isPreview) {
+                try {
+                    $db->exec("ALTER TABLE roll_events ADD COLUMN schedule_timeline_json LONGTEXT NULL");
+                } catch (\Throwable $ex) {}
+
                 $db->beginTransaction();
                 $stmtUpdate = $db->prepare("UPDATE roll_event_details SET race_time = ? WHERE id = ? AND event_id = ?");
                 foreach ($calc['updates'] as $upd) {
                     $stmtUpdate->execute([$upd['race_time'], $upd['class_id'], $eventId]);
                 }
+                $stmtSaveTimeline = $db->prepare("UPDATE roll_events SET schedule_timeline_json = ? WHERE id = ?");
+                $stmtSaveTimeline->execute([
+                    json_encode(['config' => $cfg, 'by_day' => $calc['by_day']]),
+                    $eventId
+                ]);
                 $db->commit();
             }
 

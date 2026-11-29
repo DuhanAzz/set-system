@@ -179,12 +179,19 @@
             <tbody>
                 <tr>
                     <td>
+                        <?php
+                            $showTimeCol = isset($_GET['show_time']) && $_GET['show_time'] == 1;
+                            $hasTimelineSchedule = !empty($event['schedule_timeline_json']);
+                        ?>
                         <table class="schedule-table">
                             <thead>
                                 <tr>
                                     <th class="text-center" style="width: 80px;">No. Lomba</th>
-                                    <?php if(isset($_GET['show_time']) && $_GET['show_time'] == 1): ?>
+                                    <?php if($showTimeCol): ?>
                                     <th class="text-center" style="width: 110px; white-space: nowrap;">Pukul</th>
+                                    <?php endif; ?>
+                                    <?php if($hasTimelineSchedule): ?>
+                                    <th class="text-center" style="width: 95px;">Babak</th>
                                     <?php endif; ?>
                                     <th>Jarak</th>
                                     <th>Kelompok Umur</th>
@@ -195,7 +202,7 @@
                             <tbody>
                                 <?php if(empty($classes)): ?>
                                     <tr>
-                                        <td colspan="6" class="text-center">Belum ada jadwal perlombaan yang dibuat.</td>
+                                        <td colspan="<?= ($showTimeCol ? 6 : 5) + ($hasTimelineSchedule ? 1 : 0) ?>" class="text-center">Belum ada jadwal perlombaan yang dibuat.</td>
                                     </tr>
                                 <?php else: 
                                     // Group classes by day
@@ -225,13 +232,35 @@
                                         }
                                 ?>
                                     <!-- Header Hari -->
+                                    <?php
+                                        $dayTimelineRows = $hasTimelineSchedule
+                                            ? \App\Helpers\RollScheduleHelper::buildDisplayTimelineForDay((int)$day, $event['schedule_timeline_json'] ?? null)
+                                            : null;
+                                        $colCount = ($showTimeCol ? 6 : 5) + ($hasTimelineSchedule ? 1 : 0);
+                                    ?>
                                     <tr style="background-color: #e2e8f0;">
-                                        <td colspan="<?= (isset($_GET['show_time']) && $_GET['show_time'] == 1) ? '6' : '5' ?>" style="padding: 10px; font-weight: bold; text-align: center; font-size: 11pt; text-transform: uppercase;">
+                                        <td colspan="<?= $colCount ?>" style="padding: 10px; font-weight: bold; text-align: center; font-size: 11pt; text-transform: uppercase;">
                                             Hari Ke-<?= $day ?> <?= $dateStr ? ' - ' . $dateStr : '' ?>
                                         </td>
                                     </tr>
                                     
-                                    <?php 
+                                    <?php if ($dayTimelineRows !== null): ?>
+                                        <?php foreach ($dayTimelineRows as $tr):
+                                            $bgStyle = !empty($tr['is_pemula_block']) ? ' style="background-color: #f1f5f9;"' : '';
+                                        ?>
+                                            <tr<?= $bgStyle ?>>
+                                                <td class="text-center font-bold"><?= htmlspecialchars((string)($tr['race_number'] ?? '-')) ?></td>
+                                                <?php if($showTimeCol): ?>
+                                                <td class="text-center font-bold" style="white-space: nowrap;"><?= htmlspecialchars((string)($tr['race_time'] ?? '-')) ?></td>
+                                                <?php endif; ?>
+                                                <td class="text-center font-bold" style="font-size: 8pt;"><?= htmlspecialchars((string)($tr['round_badge'] ?? 'FINAL')) ?></td>
+                                                <td class="font-bold"><?= htmlspecialchars((string)($tr['distance_name'] ?? '-')) ?></td>
+                                                <td><?= htmlspecialchars((string)($tr['group_name'] ?? '-')) ?></td>
+                                                <td class="font-bold text-blue-700"><?= htmlspecialchars((string)($tr['roller_name'] ?? '-')) ?></td>
+                                                <td><?= htmlspecialchars((string)($tr['gender'] ?? '-')) ?></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    <?php else:
                                         usort($dayClasses, function($a, $b) {
                                             $cmp = strnatcmp($a['race_number'], $b['race_number']);
                                             if ($cmp === 0) {
@@ -300,6 +329,7 @@
                                             $renderPemulaGroupPrint($pemulaGroup);
                                         }
                                     ?>
+                                    <?php endif; ?>
                                 <?php endforeach; ?>
                                 <?php endif; ?>
                             </tbody>
