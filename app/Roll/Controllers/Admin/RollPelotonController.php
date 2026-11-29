@@ -169,8 +169,24 @@ class RollPelotonController extends Controller {
             return $orderA <=> $orderB;
         });
 
+        $stmtEvtRow = $db->prepare("SELECT id, event_name, event_date_start, event_date_end FROM roll_events WHERE id = ? LIMIT 1");
+        $stmtEvtRow->execute([$eventId]);
+        $eventRow = $stmtEvtRow->fetch(\PDO::FETCH_ASSOC) ?: [];
+
+        $scheduleByDay = [];
+        foreach ($allClasses as $cls) {
+            $rn = trim((string)($cls['race_number'] ?? ''));
+            if ($rn === '') continue;
+            $dayDigit = (int)substr($rn, 0, 1);
+            if ($dayDigit === 0) $dayDigit = 1;
+            $scheduleByDay[$dayDigit][] = $cls;
+        }
+        ksort($scheduleByDay);
+
         return $this->view('roll/admin/pelotons/global', [
             'eventId' => $eventId,
+            'row' => $eventRow,
+            'scheduleByDay' => $scheduleByDay,
             'totalPaidAthletes' => $totalPaidAthletes,
             'totalClasses' => $totalClasses,
             'hasGenerated' => $hasGenerated,

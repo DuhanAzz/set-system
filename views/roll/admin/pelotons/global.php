@@ -269,6 +269,12 @@
 </div>
 <?php endif; ?>
 
+<?php if ($eventId > 0 && !empty($scheduleByDay)): ?>
+<div class="max-w-7xl mx-auto">
+    <?php include __DIR__ . '/../partials/schedule_calculator_panel.php'; ?>
+</div>
+<?php endif; ?>
+
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     // Toggle Max Lanes input visibility
@@ -442,22 +448,15 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 async function quickGenerateTime(btn) {
-    if (!confirm("Berdasarkan durasi default, proses ini akan meng-generate waktu jadwal. Lanjutkan?")) return;
+    if (!confirm("Kalkulasi jadwal waktu akan memperhitungkan penyisihan, babak lanjutan (QF/SF/Final), buffer, dan verifikasi hasil. Lanjutkan?")) return;
     const originalText = btn.innerHTML;
     btn.innerHTML = '<span class="animate-spin inline-block">⏳</span> Generating...';
     btn.disabled = true;
 
     try {
-        const formData = new FormData();
-        const getVal = (name, fallback) => localStorage.getItem('roll_gen_time_' + name) || fallback;
-
-        for(let i=1; i<=5; i++) {
-            formData.append(`start_times[${i}]`, getVal(`start_times[${i}]`, '07:30'));
-            formData.append(`break_start_times[${i}]`, getVal(`break_start_times[${i}]`, '11:30'));
-            formData.append(`break_end_times[${i}]`, getVal(`break_end_times[${i}]`, '13:00'));
-        }
-        const pd = getVal('pemula_duration', '');
-        if (pd) formData.append('pemula_duration', pd);
+        const formData = typeof window.buildScheduleCalcFormData === 'function'
+            ? window.buildScheduleCalcFormData(false)
+            : new FormData();
 
         const res = await fetch(`<?= getenv('APP_URL') ?>/roll/admin/events/generate_schedule_time`, {
             method: 'POST',
@@ -466,7 +465,7 @@ async function quickGenerateTime(btn) {
         const json = await res.json();
         
         if (json.success) {
-            alert('Berhasil: Waktu perlombaan berhasil digenerate berdasarkan auto-seeding terakhir.');
+            alert('Berhasil: ' + (json.message || 'Waktu perlombaan berhasil digenerate.'));
             location.reload();
         } else {
             alert('Gagal: ' + (json.message || 'Gagal mengenerate waktu'));

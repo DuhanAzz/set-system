@@ -184,13 +184,16 @@ class RollEventController extends Controller {
             echo json_encode(['success' => false, 'message' => 'Invalid Event']); exit;
         }
 
-        $startTimes = $_POST['start_times'] ?? []; // Array of day => "HH:MM"
-        $breakStartTimes = $_POST['break_start_times'] ?? [];
-        $breakEndTimes = $_POST['break_end_times'] ?? [];
+        $isPreview = !empty($_POST['preview']);
+        $daySettings = [
+            'start_times'       => $_POST['start_times'] ?? [],
+            'break_start_times' => $_POST['break_start_times'] ?? [],
+            'break_end_times'   => $_POST['break_end_times'] ?? [],
+            'pemula_duration'   => isset($_POST['pemula_duration']) ? (float)$_POST['pemula_duration'] : 0,
+        ];
+        $cfg = \App\Helpers\RollScheduleHelper::sanitizeConfig($_POST);
 
         try {
-            $db->beginTransaction();
-
             $stmtCls = $db->prepare("
                 SELECT ed.*, d.distance_name, a.group_name, sc.class_name as roller_name
                 FROM roll_event_details ed 
@@ -202,124 +205,74 @@ class RollEventController extends Controller {
             $stmtCls->execute([$eventId]);
             $classes = $stmtCls->fetchAll(PDO::FETCH_ASSOC);
 
-            // Group by day
-            $scheduleByDay = [];
-            foreach ($classes as $c) {
-                $dayDigit = (int)substr($c['race_number'], 0, 1);
-                if ($dayDigit === 0) $dayDigit = 1;
-                $scheduleByDay[$dayDigit][] = $c;
+            // Hitung jumlah heat per babak (agar Kualifikasi, Perempat Final, Semi Final, Final terpisah akurat)
+            $stmtPel = $db->prepare("
+                SELECT race_class_id,
+                       COALESCE(NULLIF(TRIM(round), ''), 'Kualifikasi') as round_name,
+                       COUNT(DISTINCT heat_name) as heats,
+                       MAX(CASE WHEN LOWER(TRIM(heat_name)) = 'final' THEN 1 ELSE 0 END) as has_final_name
+                FROM roll_pelotons
+                WHERE event_id = ?
+                GROUP BY race_class_id, COALESCE(NULLIF(TRIM(round), ''), 'Kualifikasi')
+            ");
+            $stmtPel->execute([$eventId]);
+            $pelotonStatsByClass = [];
+            foreach ($stmtPel->fetchAll(PDO::FETCH_ASSOC) as $pr) {
+                $cid = (int)$pr['race_class_id'];
+                $rnd = (string)$pr['round_name'];
+                $pelotonStatsByClass[$cid][$rnd] = [
+                    'heats'          => (int)$pr['heats'],
+                    'has_final_name' => !empty($pr['has_final_name']),
+                ];
             }
-            ksort($scheduleByDay);
 
-            $stmtHeats = $db->prepare("SELECT COUNT(DISTINCT heat_name) FROM roll_pelotons WHERE event_id = ? AND race_class_id = ?");
-            $stmtUpdate = $db->prepare("UPDATE roll_event_details SET race_time = ? WHERE id = ?");
+            // Fallback estimasi peserta lunas per kelas jika peloton belum dibuat
+            $stmtPaid = $db->prepare("
+                SELECT e.race_class_id,
+                       COUNT(DISTINCT COALESCE(NULLIF(e.team_group_id, ''), NULLIF(e.team_name, ''), CONCAT('s_', e.skater_id))) as paid_units
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+                WHERE e.event_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
+                GROUP BY e.race_class_id
+            ");
+            $stmtPaid->execute([$eventId]);
+            $paidUnitsByClass = [];
+            foreach ($stmtPaid->fetchAll(PDO::FETCH_ASSOC) as $pu) {
+                $paidUnitsByClass[(int)$pu['race_class_id']] = (int)$pu['paid_units'];
+            }
 
-            foreach ($scheduleByDay as $day => $dayClasses) {
-                if (empty($startTimes[$day])) continue; 
-                
-                $currentTimestamp = strtotime($startTimes[$day]);
-                $breakStartTs = !empty($breakStartTimes[$day]) ? strtotime($breakStartTimes[$day]) : 0;
-                $breakEndTs = !empty($breakEndTimes[$day]) ? strtotime($breakEndTimes[$day]) : 0;
-                
-                // Sort classes by numeric race number first, then Putri before Putra
-                usort($dayClasses, function($a, $b) {
-                    $cmp = strnatcmp($a['race_number'], $b['race_number']);
-                    if ($cmp === 0) {
-                        $gA = strtolower($a['gender'] ?? '');
-                        $gB = strtolower($b['gender'] ?? '');
-                        $isPutriA = (strpos($gA, 'pi') !== false || strpos($gA, 'putri') !== false);
-                        $isPutriB = (strpos($gB, 'pi') !== false || strpos($gB, 'putri') !== false);
-                        if ($isPutriA && !$isPutriB) return -1;
-                        if (!$isPutriA && $isPutriB) return 1;
-                        return 0;
-                    }
-                    return $cmp;
-                });
+            $calc = \App\Helpers\RollScheduleHelper::calculateSchedule(
+                $classes,
+                $pelotonStatsByClass,
+                $paidUnitsByClass,
+                $daySettings,
+                $cfg
+            );
 
-                $pemulaDurationHours = isset($_POST['pemula_duration']) ? (float)$_POST['pemula_duration'] : 0;
-                $pemulaBlockAssigned = false;
-                $pemulaRaceTimeStr = '';
-
-                $prevGender = null;
-                $prevKu = null;
-
-                foreach ($dayClasses as $idx => $c) {
-                    $dName = strtolower($c['distance_name'] ?? '');
-                    $rName = strtolower($c['roller_name'] ?? '');
-                    $groupName = strtolower($c['group_name'] ?? '');
-                    
-                    $isPemula = (strpos($rName, 'pemula') !== false || strpos($groupName, 'pemula') !== false);
-
-                    if ($isPemula && $pemulaDurationHours > 0) {
-                        if (!$pemulaBlockAssigned) {
-                            $startTimeStr = date('H:i', $currentTimestamp);
-                            $currentTimestamp += ($pemulaDurationHours * 3600);
-                            $endTimeStr = date('H:i', $currentTimestamp);
-                            $pemulaRaceTimeStr = $startTimeStr . ' - ' . $endTimeStr;
-                            $pemulaBlockAssigned = true;
-                        }
-                        
-                        $stmtUpdate->execute([$pemulaRaceTimeStr, $c['id']]);
-                        $prevGender = $c['gender'];
-                        $prevKu = $c['group_name'];
-                        continue;
-                    }
-
-                    // Buffer Check for non-pemula
-                    if ($idx > 0) {
-                        $buffer = 5; 
-                        if ($c['distance_name'] === $dayClasses[$idx-1]['distance_name'] && $c['roller_name'] === $dayClasses[$idx-1]['roller_name']) {
-                            if ($c['gender'] !== $prevGender) $buffer = 2; 
-                            elseif ($c['group_name'] !== $prevKu) $buffer = 2; 
-                        }
-                        $currentTimestamp += ($buffer * 60);
-                    }
-
-                    $stmtHeats->execute([$eventId, $c['id']]);
-                    $heatsCount = (int)$stmtHeats->fetchColumn();
-                    if ($heatsCount === 0) $heatsCount = 1; 
-
-                    $minPerHeat = 2; 
-                    if ($isPemula) {
-                        if (strpos($dName, '100m') !== false || strpos($dName, '200m') !== false) $minPerHeat = 1.5;
-                        else $minPerHeat = 2;
-                    } else {
-                        if (strpos($dName, '200m dtt') !== false || strpos($dName, '200 dtt') !== false) $minPerHeat = 1.5;
-                        elseif (strpos($dName, '300m') !== false) $minPerHeat = 2;
-                        elseif (strpos($dName, '500m +d') !== false || strpos($dName, '500m+d') !== false) $minPerHeat = 2;
-                        elseif (strpos($dName, '500m') !== false) $minPerHeat = ($rName == 'speed') ? 2 : 3;
-                        elseif (strpos($dName, '1000m') !== false) $minPerHeat = ($rName == 'speed') ? 3 : 3.5;
-                        elseif (strpos($dName, 'team sprint') !== false) $minPerHeat = 3;
-                        elseif (strpos($dName, 'eliminasi') !== false || strpos($dName, 'ptp') !== false) $minPerHeat = 10;
-                        elseif (strpos($dName, 'relay') !== false) $minPerHeat = 3;
-                        elseif (strpos($dName, '100m') !== false || strpos($dName, '200m') !== false) $minPerHeat = 1.5;
-                    }
-
-                    $totalMinutes = ceil($heatsCount * $minPerHeat);
-
-                    if ($breakStartTs > 0 && $breakEndTs > $breakStartTs) {
-                        $projectedEnd = $currentTimestamp + ($totalMinutes * 60);
-                        if ($projectedEnd > $breakStartTs && $currentTimestamp < $breakEndTs) {
-                            $currentTimestamp = $breakEndTs;
-                        }
-                    }
-
-                    $startTimeStr = date('H:i', $currentTimestamp);
-                    $currentTimestamp += ($totalMinutes * 60);
-                    $endTimeStr = date('H:i', $currentTimestamp);
-
-                    $raceTimeStr = $startTimeStr . ' - ' . $endTimeStr;
-                    $stmtUpdate->execute([$raceTimeStr, $c['id']]);
-
-                    $prevGender = $c['gender'];
-                    $prevKu = $c['group_name'];
+            if (!$isPreview) {
+                $db->beginTransaction();
+                $stmtUpdate = $db->prepare("UPDATE roll_event_details SET race_time = ? WHERE id = ? AND event_id = ?");
+                foreach ($calc['updates'] as $upd) {
+                    $stmtUpdate->execute([$upd['race_time'], $upd['class_id'], $eventId]);
                 }
+                $db->commit();
             }
 
-            $db->commit();
-            echo json_encode(['success' => true, 'message' => 'Jadwal Waktu berhasil dikalkulasi dan disimpan!']);
+            echo json_encode([
+                'success' => true,
+                'preview' => $isPreview,
+                'message' => $isPreview
+                    ? 'Preview kalkulasi jadwal berhasil dihitung.'
+                    : 'Jadwal waktu (termasuk proyeksi QF/SF/Final & verifikasi hasil) berhasil dikalkulasi dan disimpan!',
+                'config'  => $cfg,
+                'by_day'  => array_values($calc['by_day']),
+            ]);
         } catch (\Exception $e) {
-            $db->rollBack();
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             echo json_encode(['success' => false, 'message' => $e->getMessage()]);
         }
         exit;
