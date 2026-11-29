@@ -138,7 +138,7 @@ foreach ($rawData as $row) {
     }
     
     if (!isset($fullBook[$cid])) {
-        $mechData = RollPelotonController::getMechanism($row['distance_name']);
+        $mechData = RollPelotonController::getMechanism($row['distance_name'], $row['roller_name'] ?? '');
         
         $judulParts = [];
         $groupNameDisplay = !empty($row['custom_name']) ? $row['custom_name'] : $row['group_name'];

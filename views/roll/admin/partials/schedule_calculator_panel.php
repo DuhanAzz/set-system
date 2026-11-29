@@ -117,16 +117,16 @@ $eventDateStart = $row['event_date_start'] ?? '';
 
                     <div class="grid grid-cols-3 gap-2.5 text-xs">
                         <div>
-                            <label class="block text-[10px] font-bold text-slate-600 mb-1">Final (+1) min. Heat</label>
-                            <input type="number" min="2" max="20" name="final_min_qual_heats" value="<?= $schedDefaults['final_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika penyisihan minimal sekian heat, tambah 1 heat Final">
+                            <label class="block text-[10px] font-bold text-slate-600 mb-1">Semi Final (+1 Final) ≥ Heat</label>
+                            <input type="number" min="2" max="20" name="final_min_qual_heats" value="<?= $schedDefaults['final_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika 2 heat (langsung Semi Final), tambah 1 heat Final">
                         </div>
                         <div>
-                            <label class="block text-[10px] font-bold text-slate-600 mb-1">SF (+2+1) min. Heat</label>
-                            <input type="number" min="2" max="30" name="sf_min_qual_heats" value="<?= $schedDefaults['sf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika penyisihan minimal sekian heat, tambah 2 SF + 1 Final">
+                            <label class="block text-[10px] font-bold text-slate-600 mb-1">Perempat Final (+2 SF+1 F) ≥</label>
+                            <input type="number" min="2" max="30" name="sf_min_qual_heats" value="<?= $schedDefaults['sf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika 3-4 heat (Perempat Final), tambah 2 SF + 1 Final">
                         </div>
                         <div>
-                            <label class="block text-[10px] font-bold text-slate-600 mb-1">QF (+4+2+1) min. Heat</label>
-                            <input type="number" min="4" max="50" name="qf_min_qual_heats" value="<?= $schedDefaults['qf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika penyisihan minimal sekian heat, tambah 4 QF + 2 SF + 1 Final">
+                            <label class="block text-[10px] font-bold text-slate-600 mb-1">Penyisihan (+4 QF+2 SF+1 F) ≥</label>
+                            <input type="number" min="4" max="50" name="qf_min_qual_heats" value="<?= $schedDefaults['qf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika >= 5 heat (Penyisihan), tambah 4 QF + 2 SF + 1 Final">
                         </div>
                     </div>
 

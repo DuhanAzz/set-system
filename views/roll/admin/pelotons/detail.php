@@ -100,7 +100,7 @@ foreach (['Kualifikasi', 'Perempat Final', 'Semi Final', 'Final'] as $rnd) {
 $activeHeats = $activeRound ? ($heatsByRound[$activeRound] ?? []) : [];
 $roundMeta = $isStartingList
     ? ['label' => 'FINAL', 'is_direct_final' => true]
-    : \App\Helpers\RollScheduleHelper::resolveRaceBookRoundMeta((string)($activeRound ?: 'Kualifikasi'), $activeHeats, ['race_type' => $raceType ?? '']);
+    : \App\Helpers\RollScheduleHelper::resolveRaceBookRoundMeta((string)($activeRound ?: 'Kualifikasi'), $activeHeats, ['race_type' => $raceType ?? '', 'is_pemula' => $isPemula]);
 ?>
 
 <!-- KERTAS A4 PREVIEW -->

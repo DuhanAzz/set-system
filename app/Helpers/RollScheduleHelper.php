@@ -29,7 +29,7 @@ class RollScheduleHelper {
             'include_next_rounds'  => 1,
             'final_min_qual_heats' => 2,
             'sf_min_qual_heats'    => 3,
-            'qf_min_qual_heats'    => 7,
+            'qf_min_qual_heats'    => 5,
         ];
     }
 
@@ -418,7 +418,8 @@ class RollScheduleHelper {
 
     /**
      * Tentukan label babak pada header Race Book / Peloton berdasarkan babak aktif,
-     * jumlah heat (peserta muat 1 seri -> langsung FINAL), dan jenis lomba.
+     * jumlah seri/heat (1 -> FINAL, 2 -> SEMI FINAL, 3-4 -> PEREMPAT FINAL, >=5 -> PENYISIHAN),
+     * serta jenis lomba (time trial / endurance / pemula langsung FINAL).
      */
     public static function resolveRaceBookRoundMeta(string $roundName, array $heatsInRound, array $meta = []): array {
         $rndLower = strtolower(trim($roundName));
@@ -432,12 +433,21 @@ class RollScheduleHelper {
             return ['label' => 'PEREMPAT FINAL', 'is_direct_final' => false];
         }
 
-        if (isset($heatsInRound['Final']) || isset($heatsInRound['Starting List']) || count($heatsInRound) <= 1) {
+        $heatCount = count($heatsInRound);
+        if (isset($heatsInRound['Final']) || isset($heatsInRound['Starting List']) || $heatCount <= 1) {
             return ['label' => 'FINAL', 'is_direct_final' => true];
         }
 
-        if (($meta['race_type'] ?? '') === 'time_trial') {
+        $raceType = strtolower((string)($meta['race_type'] ?? ''));
+        if (!empty($meta['is_pemula']) || $raceType === 'time_trial' || $raceType === 'endurance') {
             return ['label' => 'FINAL', 'is_direct_final' => false];
+        }
+
+        if ($heatCount === 2) {
+            return ['label' => 'SEMI FINAL', 'is_direct_final' => false];
+        }
+        if ($heatCount <= 4) {
+            return ['label' => 'PEREMPAT FINAL', 'is_direct_final' => false];
         }
 
         return ['label' => 'PENYISIHAN', 'is_direct_final' => false];
