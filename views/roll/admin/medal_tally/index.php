@@ -23,7 +23,7 @@
     /* FOOTER SPONSOR */
     .footer-fixed { position: fixed; bottom: 0; left: 0; right: 0; height: 20mm; background: white; border-top: 2px double #000; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 5px 10mm 15px 10mm; z-index: 999; display: none; }
     .footer-sponsors { display: flex; gap: 10px; align-items: center; justify-content: center; flex: 1; flex-wrap: wrap; }
-    .footer-sponsors img { height: 35px; object-fit: contain; margin: 0 10px; } 
+    .footer-sponsors img { width: 90px; height: 34px; max-width: 90px; max-height: 34px; object-fit: contain; object-position: center; margin: 2px 6px; vertical-align: middle; }
 
     /* SPACER TABEL CETAK */
     .layout-table { width: 100%; border-collapse: collapse; border: none; }

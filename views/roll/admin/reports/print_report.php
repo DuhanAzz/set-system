@@ -233,10 +233,14 @@ if (empty($printConfig['show_proof']))        $bodyClasses[] = 'hide-col-proof';
             width: 100%;
         }
         .sponsor-footer img {
-            height: 35px;
-            width: auto;
+            width: 90px;
+            height: 34px;
+            max-width: 90px;
+            max-height: 34px;
             object-fit: contain;
-            margin: 0 10px;
+            object-position: center;
+            margin: 2px 6px;
+            vertical-align: middle;
         }
         .footer-spacer { display: none; }
 

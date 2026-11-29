@@ -29,7 +29,7 @@
         .sign-name { text-decoration: underline; font-weight: bold; }
         
         .sponsors { text-align: center; border-top: 1px solid #ccc; padding-top: 20px; }
-        .sponsors img { height: 50px; margin: 0 15px; object-fit: contain; }
+        .sponsors img { width: 95px; height: 38px; max-width: 95px; max-height: 38px; margin: 2px 8px; object-fit: contain; object-position: center; vertical-align: middle; }
         
         @media print {
             body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

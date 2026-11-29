@@ -71,7 +71,7 @@ $sponsors = !empty($event['sponsor_logos']) ? json_decode($event['sponsor_logos'
         /* FOOTER (SPONSOR) */
         .footer-wrapper { padding: 0 10mm 5mm 10mm; }
         .sponsor-footer { text-align: center; border-top: 1px dashed #ccc; padding-top: 10px; width: 100%; margin-top: 20px; }
-        .sponsor-footer img { height: 35px; width: auto; object-fit: contain; margin: 0 10px; }
+        .sponsor-footer img { width: 90px; height: 34px; max-width: 90px; max-height: 34px; object-fit: contain; object-position: center; margin: 2px 6px; vertical-align: middle; }
         
         /* TABEL STYLE */
         .club-title { font-size: 11pt; font-weight: 900; margin-bottom: 4px; text-transform: uppercase; font-family: 'Arial Narrow', sans-serif; text-decoration: underline; margin-top: 8px; page-break-after: avoid; }

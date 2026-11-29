@@ -249,7 +249,7 @@
             <h4 class="text-sm font-bold text-slate-400 uppercase tracking-widest mb-8">Sponsored By</h4>
             <div class="flex flex-wrap justify-center items-center gap-8 md:gap-16">
                 <?php foreach($sponsorsArray as $sponsorFile): ?>
-                    <img src="<?= rtrim(getenv('APP_URL'), '/') ?>/<?= ltrim(str_replace('public/', '', $sponsorFile), '/') ?>" class="h-12 md:h-16 object-contain grayscale opacity-60 hover:grayscale-0 hover:opacity-100 transition-all duration-300" alt="Sponsor">
+                    <img src="<?= rtrim(getenv('APP_URL'), '/') ?>/<?= ltrim(str_replace('public/', '', $sponsorFile), '/') ?>" class="w-36 h-14 md:w-40 md:h-16 object-contain object-center grayscale opacity-60 hover:grayscale-0 hover:opacity-100 transition-all duration-300" alt="Sponsor">
                 <?php endforeach; ?>
             </div>
         </div>

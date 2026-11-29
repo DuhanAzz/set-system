@@ -406,4 +406,121 @@ class RollRefereeHelper {
             'dq_rules' => $dqRules,
         ];
     }
+
+    /**
+     * Siapkan header, baris data, dan baris total untuk ekspor CSV / Excel rekap nomor lomba wasit.
+     */
+    public static function buildExportTable(array $summary): array {
+        $headers = [
+            'No', 'No. Race', 'Kategori', 'Nomor Lomba / Jarak', 'Kelompok Umur', 'Gender',
+            'Jenis', 'Atlet Paid', 'Atlet Pending/Unpaid', 'Total Atlet',
+            'Tim Paid', 'Tim Pending/Unpaid', 'Pa (Paid)', 'Pi (Paid)',
+            'Klub (Paid)', 'Max/Seri', 'Mekanisme', 'Estimasi Seri', 'Seri Ter-generate',
+            'Status TM', 'Jadwal'
+        ];
+
+        $rows = [];
+        $no = 1;
+        foreach ($summary['classes'] ?? [] as $row) {
+            $rows[] = [
+                $no++,
+                $row['race_number'] !== '' ? ('R' . str_pad($row['race_number'], 3, '0', STR_PAD_LEFT)) : '-',
+                $row['skate_class'],
+                $row['distance_name'],
+                $row['group_name'],
+                $row['gender'],
+                $row['is_team'] ? 'Beregu' : 'Individu',
+                (int)$row['paid_entries'],
+                (int)$row['unpaid_entries'],
+                (int)$row['total_entries'],
+                $row['is_team'] ? (int)$row['paid_teams'] : 0,
+                $row['is_team'] ? (int)$row['unpaid_teams'] : 0,
+                (int)$row['paid_pa'],
+                (int)$row['paid_pi'],
+                (int)$row['paid_clubs'],
+                (int)$row['max_lanes'],
+                $row['mechanism'] === 'starting_list' ? 'Starting List' : 'Heat',
+                (int)$row['estimated_heats'],
+                (int)$row['generated_heats'],
+                $row['tm_status_label'],
+                $row['race_time'] !== '' ? $row['race_time'] : '-',
+            ];
+        }
+
+        $totals = $summary['totals'] ?? [];
+        $totalRow = [
+            '', 'TOTAL', count($rows) . ' Nomor', '', '', '', '',
+            (int)($totals['paid_entries'] ?? 0),
+            (int)($totals['unpaid_entries'] ?? 0),
+            (int)($totals['paid_entries'] ?? 0) + (int)($totals['unpaid_entries'] ?? 0),
+            (int)($totals['paid_teams'] ?? 0),
+            (int)($totals['unpaid_teams'] ?? 0),
+            '', '', '', '', '',
+            (int)($totals['estimated_heats'] ?? 0),
+            '', '', ''
+        ];
+
+        return ['headers' => $headers, 'rows' => $rows, 'total_row' => $totalRow];
+    }
+
+    /**
+     * Render SpreadsheetML (.xls) agar kolom, angka, dan border selalu rapi di Excel Windows/Mac.
+     */
+    public static function renderExcelSpreadsheetXml(array $summary): string {
+        $table = self::buildExportTable($summary);
+        $eventName = htmlspecialchars((string)($summary['event']['event_name'] ?? 'Event'), ENT_XML1, 'UTF-8');
+        $colWidths = [35, 65, 80, 175, 85, 65, 65, 70, 95, 70, 65, 95, 60, 60, 65, 60, 85, 80, 90, 120, 75];
+        $numericCols = [0, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18];
+
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
+            . '<?mso-application progid="Excel.Sheet"?>' . "\n"
+            . '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"' . "\n"
+            . ' xmlns:o="urn:schemas-microsoft-com:office:office"' . "\n"
+            . ' xmlns:x="urn:schemas-microsoft-com:office:excel"' . "\n"
+            . ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' . "\n"
+            . ' <Styles>' . "\n"
+            . '  <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10"/></Style>' . "\n"
+            . '  <Style ss:ID="sTitle"><Font ss:FontName="Calibri" ss:Size="13" ss:Bold="1"/><Alignment ss:Vertical="Center"/></Style>' . "\n"
+            . '  <Style ss:ID="sHeader"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#FFFFFF" ss:Bold="1"/><Interior ss:Color="#0F172A" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#334155"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#334155"/></Borders></Style>' . "\n"
+            . '  <Style ss:ID="sCell"><Alignment ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>' . "\n"
+            . '  <Style ss:ID="sNum"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>' . "\n"
+            . '  <Style ss:ID="sTotal"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1"/><Interior ss:Color="#E2E8F0" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0F172A"/><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0F172A"/></Borders></Style>' . "\n"
+            . ' </Styles>' . "\n"
+            . ' <Worksheet ss:Name="Rekap Nomor Lomba">' . "\n"
+            . '  <Table>' . "\n";
+
+        foreach ($colWidths as $w) {
+            $xml .= '   <Column ss:Width="' . $w . '"/>' . "\n";
+        }
+        $xml .= '   <Row ss:Height="24"><Cell ss:MergeAcross="20" ss:StyleID="sTitle"><Data ss:Type="String">REKAP PESERTA PER NOMOR LOMBA - ' . $eventName . '</Data></Cell></Row>' . "\n";
+
+        $xml .= '   <Row ss:Height="26">' . "\n";
+        foreach ($table['headers'] as $h) {
+            $xml .= '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">' . htmlspecialchars((string)$h, ENT_XML1, 'UTF-8') . '</Data></Cell>' . "\n";
+        }
+        $xml .= '   </Row>' . "\n";
+
+        foreach ($table['rows'] as $r) {
+            $xml .= '   <Row ss:Height="20">' . "\n";
+            foreach ($r as $idx => $val) {
+                $isNum = in_array($idx, $numericCols, true) && is_numeric($val);
+                $type = $isNum ? 'Number' : 'String';
+                $style = $isNum ? 'sNum' : 'sCell';
+                $xml .= '    <Cell ss:StyleID="' . $style . '"><Data ss:Type="' . $type . '">' . htmlspecialchars((string)$val, ENT_XML1, 'UTF-8') . '</Data></Cell>' . "\n";
+            }
+            $xml .= '   </Row>' . "\n";
+        }
+
+        $xml .= '   <Row ss:Height="22">' . "\n";
+        foreach ($table['total_row'] as $idx => $val) {
+            $type = ($val !== '' && is_numeric($val)) ? 'Number' : 'String';
+            $xml .= '    <Cell ss:StyleID="sTotal"><Data ss:Type="' . $type . '">' . htmlspecialchars((string)$val, ENT_XML1, 'UTF-8') . '</Data></Cell>' . "\n";
+        }
+        $xml .= '   </Row>' . "\n"
+            . '  </Table>' . "\n"
+            . ' </Worksheet>' . "\n"
+            . '</Workbook>' . "\n";
+
+        return $xml;
+    }
 }

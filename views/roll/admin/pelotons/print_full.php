@@ -275,7 +275,7 @@ if ($cc['klub']) $activeColumnsCount++;
         /* FOOTER (SPONSOR) */
         .footer-wrapper { padding: 0 10mm 5mm 10mm; }
         .sponsor-footer { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 2px double #000; padding-top: 8px; width: 100%; margin-top: 10px; }
-        .sponsor-footer img { height: 35px; max-height: 35px; max-width: 120px; object-fit: contain; }
+        .sponsor-footer img { width: 90px; height: 34px; max-width: 90px; max-height: 34px; object-fit: contain; object-position: center; margin: 2px 6px; vertical-align: middle; }
         
         /* TABEL JADWAL STYLE */
         .schedule-title { text-align:center; font-size:14pt; font-weight:900; margin-bottom:15px; text-transform:uppercase; font-family: 'Arial Narrow', sans-serif; text-decoration: underline; }

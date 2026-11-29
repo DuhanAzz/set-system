@@ -1339,45 +1339,49 @@ class RollExportController extends Controller {
         ];
 
         $data = \App\Helpers\RollRefereeHelper::buildRaceClassParticipantSummary($db, $eventId, $filters);
-        $filename = 'Rekap_Nomor_Lomba_Wasit_Event_' . $eventId . '_' . date('Ymd_His') . '.csv';
+        $table = \App\Helpers\RollRefereeHelper::buildExportTable($data);
+        $safeName = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)($data['event']['event_name'] ?? ('Event_' . $eventId)));
+        $filename = 'Rekap_Nomor_Lomba_Wasit_' . $safeName . '_' . date('Ymd_His') . '.csv';
 
-        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Type: text/csv; charset=UTF-8');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
+        echo "\xEF\xBB\xBF";
+
         $out = fopen('php://output', 'w');
-        fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
-
-        fputcsv($out, [
-            'No. Race', 'Kategori', 'Nomor Lomba / Jarak', 'Kelompok Umur', 'Gender',
-            'Jenis', 'Atlet Paid', 'Atlet Unpaid/Pending', 'Total Atlet',
-            'Tim Paid', 'Tim Unpaid/Pending', 'Pa (Paid)', 'Pi (Paid)',
-            'Klub (Paid)', 'Max/Heat', 'Mekanisme', 'Estimasi Seri', 'Seri Ter-generate', 'Status TM', 'Jadwal'
-        ], ';');
-
-        foreach ($data['classes'] as $row) {
-            fputcsv($out, [
-                $row['race_number'] !== '' ? ('R' . str_pad($row['race_number'], 3, '0', STR_PAD_LEFT)) : '-',
-                $row['skate_class'],
-                $row['distance_name'],
-                $row['group_name'],
-                $row['gender'],
-                $row['is_team'] ? 'Beregu' : 'Individu',
-                $row['paid_entries'],
-                $row['unpaid_entries'],
-                $row['total_entries'],
-                $row['is_team'] ? $row['paid_teams'] : '-',
-                $row['is_team'] ? $row['unpaid_teams'] : '-',
-                $row['paid_pa'],
-                $row['paid_pi'],
-                $row['paid_clubs'],
-                $row['max_lanes'],
-                $row['mechanism'] === 'starting_list' ? 'Starting List' : 'Heat',
-                $row['estimated_heats'],
-                $row['generated_heats'],
-                $row['tm_status_label'],
-                $row['race_time'] !== '' ? $row['race_time'] : '-',
-            ], ';');
+        fputcsv($out, $table['headers']);
+        foreach ($table['rows'] as $row) {
+            fputcsv($out, $row);
         }
+        fputcsv($out, $table['total_row']);
         fclose($out);
+        exit;
+    }
+
+    /**
+     * Export Excel (.xls) terformat rapi untuk Rekap Jumlah Atlet & Tim per Nomor Lomba.
+     */
+    public function export_referee_excel() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+        if ($eventId <= 0) die("Event not selected.");
+
+        $filters = [
+            'category' => $_GET['category'] ?? 'ALL',
+            'scope'    => ($_GET['scope'] ?? 'paid') === 'all' ? 'all' : 'paid',
+            'status'   => $_GET['status'] ?? 'all',
+            'search'   => trim((string)($_GET['search'] ?? '')),
+        ];
+
+        $data = \App\Helpers\RollRefereeHelper::buildRaceClassParticipantSummary($db, $eventId, $filters);
+        $safeName = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)($data['event']['event_name'] ?? ('Event_' . $eventId)));
+        $filename = 'Rekap_Nomor_Lomba_Wasit_' . $safeName . '_' . date('Ymd_His') . '.xls';
+
+        header('Content-Type: application/vnd.ms-excel; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        echo \App\Helpers\RollRefereeHelper::renderExcelSpreadsheetXml($data);
         exit;
     }
 

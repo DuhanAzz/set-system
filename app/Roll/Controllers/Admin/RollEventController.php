@@ -374,8 +374,12 @@ class RollEventController extends Controller {
                     $err = $_FILES['sponsors']['error'][$i];
                     if ($err === UPLOAD_ERR_OK) {
                         $tmpName = $_FILES['sponsors']['tmp_name'][$i];
-                        $fileName = time() . '_' . rand(1000,9999) . '_' . preg_replace("/[^a-zA-Z0-9.-]/", "_", $_FILES['sponsors']['name'][$i]);
-                        if (move_uploaded_file($tmpName, $uploadDir . $fileName)) {
+                        $baseName = pathinfo((string)$_FILES['sponsors']['name'][$i], PATHINFO_FILENAME);
+                        $safeBase = preg_replace("/[^a-zA-Z0-9_-]/", "_", $baseName) ?: 'sponsor';
+                        $fileName = time() . '_' . rand(1000, 9999) . '_' . $safeBase . '.png';
+                        if (UploadService::normalizeSponsorLogo($tmpName, $uploadDir . $fileName)) {
+                            $sponsorsArray[] = 'uploads/sponsors/' . $fileName;
+                        } elseif (move_uploaded_file($tmpName, $uploadDir . $fileName)) {
                             $sponsorsArray[] = 'uploads/sponsors/' . $fileName;
                         } else {
                             $_SESSION['flash_message'] = "Gagal memindahkan file upload ke folder tujuan (izin server).";
@@ -610,6 +614,128 @@ class RollEventController extends Controller {
             $_SESSION['flash_type'] = "success";
         }
         header("Location: " . getenv('APP_URL') . "/roll/admin/events/profile?id=" . $eventId);
+        exit;
+    }
+
+    /**
+     * Normalkan ulang seluruh logo sponsor event yang sudah ada ke kanvas standar 400x160 PNG (auto-trim margin).
+     */
+    public function normalize_sponsors() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_GET['id'] ?? 0);
+        $uid = (int)($_SESSION['roll_user_id'] ?? 0);
+
+        $stmtCek = $db->prepare("SELECT id, sponsor_logos FROM roll_events WHERE id = ? AND user_id = ?");
+        $stmtCek->execute([$eventId, $uid]);
+        $evt = $stmtCek->fetch(PDO::FETCH_ASSOC);
+
+        if ($evt && !empty($evt['sponsor_logos'])) {
+            $sponsors = json_decode($evt['sponsor_logos'], true) ?: [];
+            $publicRoot = realpath(__DIR__ . '/../../../../public') ?: (__DIR__ . '/../../../../public');
+            $updated = [];
+            $processed = 0;
+
+            foreach ($sponsors as $sp) {
+                $rel = ltrim(str_replace('public/', '', (string)$sp), '/');
+                $srcPath = $publicRoot . '/' . $rel;
+                if (strpos($rel, 'uploads/sponsors/') !== 0 || !is_file($srcPath)) {
+                    $updated[] = $sp;
+                    continue;
+                }
+                $newRel = 'uploads/sponsors/' . pathinfo($rel, PATHINFO_FILENAME) . '_std_' . time() . '_' . rand(100, 999) . '.png';
+                if (UploadService::normalizeSponsorLogo($srcPath, $publicRoot . '/' . $newRel)) {
+                    @unlink($srcPath);
+                    $updated[] = $newRel;
+                    $processed++;
+                } else {
+                    $updated[] = $sp;
+                }
+            }
+
+            $stmt = $db->prepare("UPDATE roll_events SET sponsor_logos = ? WHERE id = ?");
+            $stmt->execute([json_encode($updated), $eventId]);
+
+            $_SESSION['flash_message'] = $processed > 0
+                ? "$processed logo sponsor berhasil dirapikan dan disamakan ukurannya."
+                : "Tidak ada logo sponsor yang perlu diproses.";
+            $_SESSION['flash_type'] = "success";
+        }
+        header("Location: " . getenv('APP_URL') . "/roll/admin/events/profile?id=" . $eventId);
+        exit;
+    }
+
+    /**
+     * Crop manual + opsional auto-trim/normalisasi logo sponsor via modal interaktif di Profil Event.
+     */
+    public function crop_sponsor() {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Metode tidak valid.']);
+            exit;
+        }
+
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_POST['event_id'] ?? 0);
+        $sponsorFile = trim((string)($_POST['file'] ?? ''));
+        $uid = (int)($_SESSION['roll_user_id'] ?? 0);
+
+        $stmtCek = $db->prepare("SELECT id, sponsor_logos FROM roll_events WHERE id = ? AND user_id = ?");
+        $stmtCek->execute([$eventId, $uid]);
+        $evt = $stmtCek->fetch(PDO::FETCH_ASSOC);
+
+        if (!$evt || empty($evt['sponsor_logos'])) {
+            echo json_encode(['success' => false, 'message' => 'Event atau sponsor tidak ditemukan.']);
+            exit;
+        }
+
+        $sponsors = json_decode($evt['sponsor_logos'], true) ?: [];
+        $foundIdx = array_search($sponsorFile, $sponsors, true);
+        if ($foundIdx === false) {
+            echo json_encode(['success' => false, 'message' => 'Logo sponsor tidak terdaftar pada event ini.']);
+            exit;
+        }
+
+        $rel = ltrim(str_replace('public/', '', $sponsorFile), '/');
+        if (strpos($rel, 'uploads/sponsors/') !== 0) {
+            echo json_encode(['success' => false, 'message' => 'Path file tidak diizinkan.']);
+            exit;
+        }
+
+        $publicRoot = realpath(__DIR__ . '/../../../../public') ?: (__DIR__ . '/../../../../public');
+        $srcPath = $publicRoot . '/' . $rel;
+        if (!is_file($srcPath)) {
+            echo json_encode(['success' => false, 'message' => 'File fisik sponsor tidak ditemukan.']);
+            exit;
+        }
+
+        $cropRect = [
+            'x' => (int)($_POST['crop_x'] ?? 0),
+            'y' => (int)($_POST['crop_y'] ?? 0),
+            'w' => (int)($_POST['crop_w'] ?? 0),
+            'h' => (int)($_POST['crop_h'] ?? 0),
+        ];
+        $fitCanvas = !empty($_POST['fit_canvas']);
+        $autoTrim = !empty($_POST['auto_trim']);
+
+        $newRel = 'uploads/sponsors/' . pathinfo($rel, PATHINFO_FILENAME) . '_crop_' . time() . '.png';
+        $ok = UploadService::normalizeSponsorLogo($srcPath, $publicRoot . '/' . $newRel, 400, 160, $cropRect, $autoTrim, $fitCanvas);
+        if (!$ok) {
+            echo json_encode(['success' => false, 'message' => 'Gagal memproses crop gambar.']);
+            exit;
+        }
+
+        if ($srcPath !== ($publicRoot . '/' . $newRel)) {
+            @unlink($srcPath);
+        }
+        $sponsors[$foundIdx] = $newRel;
+        $stmtUpd = $db->prepare("UPDATE roll_events SET sponsor_logos = ? WHERE id = ?");
+        $stmtUpd->execute([json_encode(array_values($sponsors)), $eventId]);
+
+        echo json_encode([
+            'success' => true,
+            'file'    => $newRel,
+            'url'     => rtrim((string)getenv('APP_URL'), '/') . '/' . $newRel,
+        ]);
         exit;
     }
 

@@ -334,19 +334,39 @@
                     </div>
 
                         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-                            <h4 class="text-sm font-bold text-slate-800 uppercase tracking-widest mb-2">Logo Sponsor</h4>
-                            
-                            <?php 
-                            $sponsorsArray = !empty($row['sponsor_logos']) ? json_decode($row['sponsor_logos'], true) : [];
-                            if (!empty($sponsorsArray)): 
-                            ?>
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                <h4 class="text-sm font-bold text-slate-800 uppercase tracking-widest">Logo Sponsor</h4>
+                                <?php
+                                $sponsorsArray = !empty($row['sponsor_logos']) ? json_decode($row['sponsor_logos'], true) : [];
+                                if (!empty($sponsorsArray)):
+                                ?>
+                                    <a href="<?= getenv('APP_URL') ?>/roll/admin/events/normalize_sponsors?id=<?= $row['id'] ?>"
+                                       onclick="return confirm('Rapikan & samakan ukuran seluruh logo sponsor ke standar 400x160?');"
+                                       class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black uppercase tracking-wider transition">
+                                        ✨ Samakan Semua Ukuran
+                                    </a>
+                                <?php endif; ?>
+                            </div>
+
+                            <?php if (!empty($sponsorsArray)): ?>
                                 <div class="mb-3">
-                                    <p class="text-[10px] text-slate-500 mb-2 uppercase font-bold tracking-wider">Sponsor Saat Ini:</p>
-                                    <div class="flex flex-wrap gap-2 items-center">
-                                        <?php foreach($sponsorsArray as $sponsorFile): ?>
-                                            <div class="relative group">
-                                                <img src="<?= rtrim(getenv('APP_URL'), '/') ?>/<?= ltrim(str_replace('public/', '', $sponsorFile), '/') ?>" class="h-12 rounded bg-slate-100 border border-slate-200 object-contain p-1" alt="Sponsor">
-                                                <a href="<?= getenv('APP_URL') ?>/roll/admin/events/delete_sponsor?id=<?= $row['id'] ?>&file=<?= urlencode($sponsorFile) ?>" onclick="return confirm('Hapus logo sponsor ini?');" class="absolute -top-2 -right-2 hidden group-hover:flex bg-red-500 text-white rounded-full w-5 h-5 items-center justify-center text-xs shadow-md hover:bg-red-600">&times;</a>
+                                    <p class="text-[10px] text-slate-500 mb-2 uppercase font-bold tracking-wider">Sponsor Saat Ini (Klik ✂️ untuk Crop):</p>
+                                    <div class="flex flex-wrap gap-3 items-center">
+                                        <?php foreach($sponsorsArray as $sponsorFile):
+                                            $spUrl = rtrim(getenv('APP_URL'), '/') . '/' . ltrim(str_replace('public/', '', $sponsorFile), '/');
+                                        ?>
+                                            <div class="relative group flex flex-col items-center gap-1 p-1.5 rounded-lg bg-slate-50 border border-slate-200">
+                                                <img src="<?= htmlspecialchars($spUrl) ?>" class="w-28 h-11 rounded bg-white border border-slate-200 object-contain object-center p-1" alt="Sponsor">
+                                                <div class="flex items-center gap-1 w-full justify-center">
+                                                    <button type="button"
+                                                            onclick="openSponsorCropModal(<?= htmlspecialchars(json_encode($sponsorFile)) ?>, <?= htmlspecialchars(json_encode($spUrl)) ?>)"
+                                                            class="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-[9px] font-black uppercase transition cursor-pointer">
+                                                        ✂️ Crop
+                                                    </button>
+                                                    <a href="<?= getenv('APP_URL') ?>/roll/admin/events/delete_sponsor?id=<?= $row['id'] ?>&file=<?= urlencode($sponsorFile) ?>" onclick="return confirm('Hapus logo sponsor ini?');" class="px-2 py-0.5 rounded bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 text-[9px] font-black uppercase transition">
+                                                        Hapus
+                                                    </a>
+                                                </div>
                                             </div>
                                         <?php endforeach; ?>
                                     </div>
@@ -354,7 +374,7 @@
                             <?php endif; ?>
 
                             <input type="file" name="sponsors[]" multiple accept="image/*" class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-800 hover:file:bg-slate-200">
-                            <p class="text-[10px] text-slate-500 mt-2">Pilih lebih dari satu gambar (JPG/PNG).</p>
+                            <p class="text-[10px] text-slate-500 mt-2">Pilih satu/banyak gambar (JPG/PNG). Otomatis dirapikan ke ukuran standar footer cetak (400×160).</p>
                         </div>
 
                         <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm md:col-span-2 lg:col-span-3">
@@ -551,4 +571,217 @@ function openLandingModal() {
 function closeLandingModal() {
     document.getElementById('landingModal').classList.add('hidden');
 }
+</script>
+
+<!-- MODAL CROP LOGO SPONSOR -->
+<div id="sponsorCropModal" class="fixed inset-0 z-[10000] hidden flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-slate-900/70 backdrop-blur-sm" onclick="closeSponsorCropModal()"></div>
+    <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200">
+        <div class="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+            <div>
+                <h3 class="text-sm font-black uppercase tracking-widest">✂️ Crop & Samakan Ukuran Sponsor</h3>
+                <p class="text-[10px] text-slate-300 font-bold mt-0.5">Tarik (drag) pada gambar untuk memilih area logo yang ingin disimpan</p>
+            </div>
+            <button type="button" onclick="closeSponsorCropModal()" class="text-slate-300 hover:text-white text-2xl leading-none">&times;</button>
+        </div>
+
+        <div class="p-6 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[10px] font-black uppercase tracking-wider text-slate-500">Rasio:</span>
+                    <button type="button" onclick="setCropRatio('free')" id="ratioBtn_free" class="crop-ratio-btn px-2.5 py-1 rounded-lg text-[10px] font-black uppercase bg-blue-600 text-white">Bebas</button>
+                    <button type="button" onclick="setCropRatio(2.5)" id="ratioBtn_2.5" class="crop-ratio-btn px-2.5 py-1 rounded-lg text-[10px] font-black uppercase bg-white border border-slate-200 text-slate-600">Standar Footer (5:2)</button>
+                    <button type="button" onclick="setCropRatio(1)" id="ratioBtn_1" class="crop-ratio-btn px-2.5 py-1 rounded-lg text-[10px] font-black uppercase bg-white border border-slate-200 text-slate-600">Kotak (1:1)</button>
+                </div>
+                <button type="button" onclick="resetCropBox()" class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase bg-slate-200 hover:bg-slate-300 text-slate-700">Reset Area</button>
+            </div>
+
+            <div class="bg-slate-100 border border-slate-200 rounded-xl p-3 flex items-center justify-center overflow-hidden">
+                <canvas id="sponsorCropCanvas" class="max-w-full max-h-[360px] cursor-crosshair bg-white shadow-inner rounded"></canvas>
+            </div>
+
+            <div class="flex flex-wrap gap-4 text-xs font-bold text-slate-700">
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="cropAutoTrim" checked class="rounded text-blue-600">
+                    <span>Auto-trim pinggir putih/transparan</span>
+                </label>
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="cropFitCanvas" checked class="rounded text-blue-600">
+                    <span>Samakan ukuran kanvas standar footer (400×160)</span>
+                </label>
+            </div>
+        </div>
+
+        <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+            <button type="button" onclick="closeSponsorCropModal()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-200">Batal</button>
+            <button type="button" id="btnSaveSponsorCrop" onclick="saveSponsorCrop()" class="px-6 py-2 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 hover:bg-blue-700 text-white shadow-md">
+                Simpan Crop
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    const eventIdForCrop = <?= (int)($row['id'] ?? 0) ?>;
+    let cropFileRel = '';
+    let cropImg = null;
+    let cropRatio = 'free';
+    let sel = { x: 0, y: 0, w: 0, h: 0 };
+    let dragging = false;
+    let startPt = { x: 0, y: 0 };
+
+    function getCanvas() { return document.getElementById('sponsorCropCanvas'); }
+
+    function drawCropCanvas() {
+        const canvas = getCanvas();
+        if (!canvas || !cropImg) return;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Checkerboard latar transparan
+        const sz = 10;
+        for (let y = 0; y < canvas.height; y += sz) {
+            for (let x = 0; x < canvas.width; x += sz) {
+                ctx.fillStyle = ((x / sz + y / sz) % 2 === 0) ? '#f8fafc' : '#e2e8f0';
+                ctx.fillRect(x, y, sz, sz);
+            }
+        }
+        ctx.drawImage(cropImg, 0, 0, canvas.width, canvas.height);
+
+        if (sel.w > 2 && sel.h > 2) {
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+            ctx.fillRect(0, 0, canvas.width, sel.y);
+            ctx.fillRect(0, sel.y + sel.h, canvas.width, canvas.height - (sel.y + sel.h));
+            ctx.fillRect(0, sel.y, sel.x, sel.h);
+            ctx.fillRect(sel.x + sel.w, sel.y, canvas.width - (sel.x + sel.w), sel.h);
+
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(sel.x, sel.y, sel.w, sel.h);
+        }
+    }
+
+    window.openSponsorCropModal = function(fileRel, url) {
+        cropFileRel = fileRel;
+        cropImg = new Image();
+        cropImg.onload = function() {
+            const canvas = getCanvas();
+            const maxW = 580, maxH = 340;
+            const sc = Math.min(maxW / cropImg.naturalWidth, maxH / cropImg.naturalHeight, 1);
+            canvas.width = Math.max(120, Math.round(cropImg.naturalWidth * sc));
+            canvas.height = Math.max(80, Math.round(cropImg.naturalHeight * sc));
+            resetCropBox();
+            document.getElementById('sponsorCropModal').classList.remove('hidden');
+        };
+        cropImg.src = url + (url.indexOf('?') === -1 ? '?v=' : '&v=') + Date.now();
+    };
+
+    window.closeSponsorCropModal = function() {
+        document.getElementById('sponsorCropModal').classList.add('hidden');
+    };
+
+    window.resetCropBox = function() {
+        const canvas = getCanvas();
+        if (!canvas) return;
+        sel = { x: 0, y: 0, w: canvas.width, h: canvas.height };
+        if (cropRatio !== 'free') {
+            const r = parseFloat(cropRatio);
+            if (canvas.width / canvas.height > r) {
+                sel.w = Math.round(canvas.height * r);
+                sel.x = Math.round((canvas.width - sel.w) / 2);
+            } else {
+                sel.h = Math.round(canvas.width / r);
+                sel.y = Math.round((canvas.height - sel.h) / 2);
+            }
+        }
+        drawCropCanvas();
+    };
+
+    window.setCropRatio = function(r) {
+        cropRatio = r;
+        document.querySelectorAll('.crop-ratio-btn').forEach(btn => {
+            btn.className = 'crop-ratio-btn px-2.5 py-1 rounded-lg text-[10px] font-black uppercase bg-white border border-slate-200 text-slate-600';
+        });
+        const activeBtn = document.getElementById('ratioBtn_' + r);
+        if (activeBtn) activeBtn.className = 'crop-ratio-btn px-2.5 py-1 rounded-lg text-[10px] font-black uppercase bg-blue-600 text-white';
+        resetCropBox();
+    };
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const canvas = getCanvas();
+        if (!canvas) return;
+        function pt(e) {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: Math.max(0, Math.min(canvas.width, (e.clientX - rect.left) * (canvas.width / rect.width))),
+                y: Math.max(0, Math.min(canvas.height, (e.clientY - rect.top) * (canvas.height / rect.height)))
+            };
+        }
+        canvas.addEventListener('mousedown', function(e) {
+            dragging = true;
+            startPt = pt(e);
+            sel = { x: startPt.x, y: startPt.y, w: 0, h: 0 };
+        });
+        window.addEventListener('mousemove', function(e) {
+            if (!dragging) return;
+            const cur = pt(e);
+            let x = Math.min(startPt.x, cur.x);
+            let y = Math.min(startPt.y, cur.y);
+            let w = Math.abs(cur.x - startPt.x);
+            let h = Math.abs(cur.y - startPt.y);
+            if (cropRatio !== 'free' && w > 0) {
+                h = w / parseFloat(cropRatio);
+                if (y + h > canvas.height) {
+                    h = canvas.height - y;
+                    w = h * parseFloat(cropRatio);
+                }
+            }
+            sel = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+            drawCropCanvas();
+        });
+        window.addEventListener('mouseup', function() {
+            if (!dragging) return;
+            dragging = false;
+            if (sel.w < 8 || sel.h < 8) resetCropBox();
+        });
+    });
+
+    window.saveSponsorCrop = function() {
+        const canvas = getCanvas();
+        if (!canvas || !cropImg || !cropFileRel) return;
+        const scaleX = cropImg.naturalWidth / canvas.width;
+        const scaleY = cropImg.naturalHeight / canvas.height;
+        const btn = document.getElementById('btnSaveSponsorCrop');
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan...';
+
+        const fd = new FormData();
+        fd.append('event_id', String(eventIdForCrop));
+        fd.append('file', cropFileRel);
+        fd.append('crop_x', String(Math.round(sel.x * scaleX)));
+        fd.append('crop_y', String(Math.round(sel.y * scaleY)));
+        fd.append('crop_w', String(Math.max(10, Math.round(sel.w * scaleX))));
+        fd.append('crop_h', String(Math.max(10, Math.round(sel.h * scaleY))));
+        fd.append('auto_trim', document.getElementById('cropAutoTrim').checked ? '1' : '0');
+        fd.append('fit_canvas', document.getElementById('cropFitCanvas').checked ? '1' : '0');
+
+        fetch('<?= getenv('APP_URL') ?>/roll/admin/events/crop_sponsor', { method: 'POST', body: fd })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    window.location.reload();
+                } else {
+                    alert(data.message || 'Gagal menyimpan crop.');
+                    btn.disabled = false;
+                    btn.textContent = 'Simpan Crop';
+                }
+            })
+            .catch(() => {
+                alert('Terjadi kesalahan jaringan.');
+                btn.disabled = false;
+                btn.textContent = 'Simpan Crop';
+            });
+    };
+})();
 </script>

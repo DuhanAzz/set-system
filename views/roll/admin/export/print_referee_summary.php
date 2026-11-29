@@ -73,7 +73,7 @@ $sponsors = !empty($event['sponsor_logos']) ? json_decode($event['sponsor_logos'
         .sign-col { width: 38%; text-align: center; font-size: 8.5pt; }
         .sign-space { height: 52px; }
         .sponsors { margin-top: 16px; border-top: 1px dashed #cbd5e1; padding-top: 8px; text-align: center; }
-        .sponsors img { height: 28px; margin: 0 8px; object-fit: contain; }
+        .sponsors img { width: 90px; height: 34px; max-width: 90px; max-height: 34px; object-fit: contain; object-position: center; margin: 2px 6px; vertical-align: middle; }
 
         @media print {
             @page { size: A4 portrait; margin: 8mm; }
@@ -169,7 +169,7 @@ $sponsors = !empty($event['sponsor_logos']) ? json_decode($event['sponsor_logos'
 
         <?php if (!empty($sponsors)): ?>
             <div class="sponsors">
-                <?php foreach ($sponsors as $sp): ?><img src="<?= getenv('APP_URL') ?>/uploads/sponsors/<?= htmlspecialchars($sp) ?>"><?php endforeach; ?>
+                <?php foreach ($sponsors as $sp): ?><img src="<?= getenv('APP_URL') ?>/<?= ltrim(str_replace('public/', '', htmlspecialchars((string)$sp)), '/') ?>" alt="Sponsor"><?php endforeach; ?>
             </div>
         <?php endif; ?>
     </div>

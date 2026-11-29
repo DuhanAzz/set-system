@@ -37,7 +37,7 @@ if (isset($rawHeader[0]) && !is_array($rawHeader[0])) {
         /* FOOTER (SPONSOR) */
         .footer-wrapper { padding: 0 5mm 5mm 5mm; }
         .sponsor-footer { text-align: center; border-top: 1px dashed #ccc; padding-top: 10px; width: 100%; margin-top: 20px; }
-        .sponsor-footer img { height: 35px; width: auto; object-fit: contain; margin: 0 10px; }
+        .sponsor-footer img { width: 90px; height: 34px; max-width: 90px; max-height: 34px; object-fit: contain; object-position: center; margin: 2px 6px; vertical-align: middle; }
         
         /* TABEL STYLE */
         .table-title { font-size: 14pt; font-weight: 900; margin-bottom: 10px; text-transform: uppercase; font-family: 'Arial Narrow', sans-serif; text-align: center; margin-top: 10px; page-break-after: avoid; }

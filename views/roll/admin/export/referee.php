@@ -31,9 +31,13 @@ $queryBase = http_build_query([
                class="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-black text-[11px] uppercase tracking-widest shadow-sm transition flex items-center gap-1.5">
                 <span>🖨️</span> Cetak Rekap TM
             </a>
-            <a href="<?= getenv('APP_URL') ?>/roll/admin/export/export_referee_csv?<?= $queryBase ?>"
+            <a href="<?= getenv('APP_URL') ?>/roll/admin/export/export_referee_excel?<?= $queryBase ?>"
                class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black text-[11px] uppercase tracking-widest shadow-sm transition flex items-center gap-1.5">
-                <span>📊</span> Export CSV
+                <span>📊</span> Export Excel (.xls)
+            </a>
+            <a href="<?= getenv('APP_URL') ?>/roll/admin/export/export_referee_csv?<?= $queryBase ?>"
+               class="px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-black text-[11px] uppercase tracking-widest shadow-sm transition flex items-center gap-1.5">
+                <span>📄</span> Export CSV
             </a>
             <a href="<?= getenv('APP_URL') ?>/roll/admin/export/print_judge_sheets?mode=callroom&category=<?= urlencode($filters['category']) ?>" target="_blank"
                class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-[11px] uppercase tracking-widest shadow-sm transition flex items-center gap-1.5">
