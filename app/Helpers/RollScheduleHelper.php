@@ -122,11 +122,20 @@ class RollScheduleHelper {
      *
      * @param array $pelotonRounds ['Kualifikasi' => ['heats' => int, 'has_final_name' => bool], ...]
      */
+    /**
+     * Pemula jarak non-300m (50/100/200m) digabung sebagai blok timed Starting List,
+     * sedangkan Pemula 300m mengikuti aturan 300m (heat <=6 Final, >6 Kualifikasi) seperti kategori lain.
+     */
+    public static function isPemulaTimedBlock(string $rollerName, string $groupName, string $distanceName): bool {
+        $hasPemula = (stripos($rollerName, 'pemula') !== false || stripos($groupName, 'pemula') !== false);
+        return $hasPemula && stripos($distanceName, '300') === false;
+    }
+
     public static function projectRoundsForClass(array $classInfo, array $pelotonRounds, int $paidUnits, array $cfg): array {
         $dName = strtolower(trim((string)($classInfo['distance_name'] ?? '')));
         $rName = strtolower(trim((string)($classInfo['roller_name'] ?? '')));
         $groupName = strtolower(trim((string)($classInfo['group_name'] ?? '')));
-        $isPemula = (strpos($rName, 'pemula') !== false || strpos($groupName, 'pemula') !== false);
+        $isPemula = self::isPemulaTimedBlock($rName, $groupName, $dName);
 
         $qualData = $pelotonRounds['Kualifikasi'] ?? null;
         $actualQf = (int)($pelotonRounds['Perempat Final']['heats'] ?? 0);
@@ -326,7 +335,7 @@ class RollScheduleHelper {
                 $dName = (string)($c['distance_name'] ?? '');
                 $rName = (string)($c['roller_name'] ?? '');
                 $gName = (string)($c['group_name'] ?? '');
-                $isPemula = (stripos($rName, 'pemula') !== false || stripos($gName, 'pemula') !== false);
+                $isPemula = self::isPemulaTimedBlock($rName, $gName, $dName);
 
                 if ($isPemula && $pemulaDurationHours > 0) {
                     if (!$pemulaBlockAssigned) {

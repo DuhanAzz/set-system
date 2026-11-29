@@ -128,7 +128,7 @@ $scheduleByDay = [];
 
 // Organisasi Data
 foreach ($rawData as $row) {
-    $isPemula = (stripos($row['roller_name'] ?? '', 'Pemula') !== false);
+    $isPemula = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($row['roller_name'] ?? ''), (string)($row['group_name'] ?? ''), (string)($row['distance_name'] ?? ''));
     
     if ($isPemula) {
         $genderTitle = strtoupper($row['gender'] === 'pa' ? 'Putra' : ($row['gender'] === 'pi' ? 'Putri' : $row['gender']));
@@ -483,9 +483,7 @@ if ($cc['klub']) $activeColumnsCount++;
                                             };
                                             
                                             foreach($dayClasses as $c) {
-                                                $rName = strtolower($c['roller_name'] ?? '');
-                                                $groupName = strtolower($c['group_name'] ?? '');
-                                                $isPemula = (strpos($rName, 'pemula') !== false || strpos($groupName, 'pemula') !== false);
+                                                $isPemula = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($c['roller_name'] ?? ''), (string)($c['group_name'] ?? ''), (string)($c['distance_name'] ?? ''));
                                                 
                                                 if ($isPemula) {
                                                     $pemulaGroup[] = $c;

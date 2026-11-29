@@ -24,7 +24,8 @@ class RollPelotonController extends Controller {
      * @return array ['mechanism' => 'heat'|'starting_list', 'race_type' => 'sprint'|'endurance'|'time_trial']
      */
     public static function getMechanism(string $distanceName, string $rollerName = ''): array {
-        if (stripos($rollerName, 'Pemula') !== false) {
+        // Pemula 300m mengikuti sistem heat 300m sama seperti kategori lain; jarak Pemula lainnya (50/100/200m) starting list
+        if (stripos($rollerName, 'Pemula') !== false && stripos($distanceName, '300') === false) {
             return ['mechanism' => 'starting_list', 'race_type' => 'endurance'];
         }
         if (in_array($distanceName, self::$TIME_TRIAL_DISTANCES)) {

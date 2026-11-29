@@ -12,7 +12,7 @@ if (!empty($classData['custom_name'])) {
 }
 $isTeamRace = (stripos($judul, 'pair') !== false || stripos($judul, 'relay') !== false); 
 $teamSize = stripos($judul, 'pair') !== false ? 2 : (stripos($judul, 'relay') !== false ? 3 : 1);
-$isPemula = (stripos($classData['roller_name'] ?? '', 'Pemula') !== false);
+$isPemula = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($classData['roller_name'] ?? ''), (string)($classData['group_name'] ?? ''), (string)($classData['distance_name'] ?? ''));
 
 // Gabung data
 $startingListEntries = [];

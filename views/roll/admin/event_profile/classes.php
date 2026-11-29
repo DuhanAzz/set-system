@@ -465,9 +465,7 @@ ksort($scheduleByDay);
                         };
 
                         foreach ($dayClasses as $c) {
-                            $rName = strtolower($c['roller_name'] ?? '');
-                            $groupName = strtolower($c['group_name'] ?? '');
-                            $isPemula = (strpos($rName, 'pemula') !== false || strpos($groupName, 'pemula') !== false);
+                            $isPemula = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($c['roller_name'] ?? ''), (string)($c['group_name'] ?? ''), (string)($c['distance_name'] ?? $c['distance'] ?? ''));
 
                             if ($isPemula) {
                                 $pemulaGroup[] = $c;

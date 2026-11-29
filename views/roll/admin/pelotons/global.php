@@ -197,12 +197,11 @@
                         $raceNum = str_pad($rn, 3, '0', STR_PAD_LEFT);
                         $genderLabel = implode(' & ', $clsGroup['genders']);
                         
-                        // Deteksi default mekanisme
-                        // Jika kategori mengandung kata 'Pemula', maka paksa jadi starting_list
-                        if (stripos($clsGroup['category_name'], 'Pemula') !== false) {
+                        // Deteksi default mekanisme (Pemula 300m disamakan dengan 300m kategori lain)
+                        if (stripos($clsGroup['category_name'], 'Pemula') !== false && stripos($clsGroup['distance_name'], '300') === false) {
                             $defaultMech = 'starting_list';
                         } else {
-                            $defaultMech = \App\Roll\Controllers\Admin\RollPelotonController::getMechanism($clsGroup['distance_name'])['mechanism'];
+                            $defaultMech = \App\Roll\Controllers\Admin\RollPelotonController::getMechanism($clsGroup['distance_name'], $category)['mechanism'];
                         }
                         
                         $classIdsJson = htmlspecialchars(json_encode($clsGroup['classes']));
