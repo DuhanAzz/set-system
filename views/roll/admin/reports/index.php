@@ -5,8 +5,26 @@ $search           = $search ?? '';
 $totals           = $totals ?? ['paid' => 0, 'paid_klub' => 0, 'paid_token' => 0, 'pending' => 0, 'unpaid' => 0, 'rejected' => 0, 'potensi' => 0, 'count_paid' => 0, 'count_pending' => 0, 'count_unpaid' => 0, 'count_rejected' => 0];
 $categories       = $categories ?? [];
 $packageBreakdown = $packageBreakdown ?? [];
+$proofZipCount    = (int)($proofZipCount ?? 0);
 $exportQuery      = http_build_query(['status' => $statusFilter, 'type' => $typeFilter, 'search' => $search]);
 ?>
+
+<?php if (isset($_SESSION['flash_message'])): ?>
+    <?php
+    $flashType = $_SESSION['flash_type'] ?? 'info';
+    $flashClass = match ($flashType) {
+        'success' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        'warning' => 'bg-amber-50 text-amber-700 border-amber-200',
+        'error'   => 'bg-red-50 text-red-700 border-red-200',
+        default   => 'bg-blue-50 text-blue-700 border-blue-200',
+    };
+    ?>
+    <div class="max-w-[95%] mx-auto mb-4 p-4 rounded-xl border <?= $flashClass ?> flex items-center justify-between print:hidden">
+        <span class="font-bold text-sm"><?= htmlspecialchars((string)$_SESSION['flash_message']) ?></span>
+        <button type="button" onclick="this.parentElement.style.display='none'" class="opacity-50 hover:opacity-100 font-bold text-sm px-2 cursor-pointer">✕</button>
+    </div>
+    <?php unset($_SESSION['flash_message'], $_SESSION['flash_type']); ?>
+<?php endif; ?>
 
 <div class="max-w-[95%] mx-auto space-y-6 pb-12">
     <!-- Header -->
@@ -33,6 +51,19 @@ $exportQuery      = http_build_query(['status' => $statusFilter, 'type' => $type
                class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wide transition shadow-sm flex items-center gap-1.5">
                 <span>🧾</span> Detail Invoice Klub
             </a>
+            <?php if ($proofZipCount > 0): ?>
+                <a href="<?= getenv('APP_URL') ?>/roll/admin/reports/download_proofs_zip?<?= $exportQuery ?>"
+                   class="bg-cyan-600 hover:bg-cyan-700 text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wide transition shadow-sm flex items-center gap-1.5"
+                   title="Unduh semua file bukti transfer sesuai filter dalam format ZIP">
+                    <span>🗜️</span> ZIP Bukti TF (<?= $proofZipCount ?>)
+                </a>
+            <?php else: ?>
+                <button type="button" disabled
+                        class="bg-cyan-600 opacity-45 cursor-not-allowed text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wide shadow-sm flex items-center gap-1.5"
+                        title="Belum ada file bukti transfer untuk filter saat ini">
+                    <span>🗜️</span> ZIP Bukti TF (0)
+                </button>
+            <?php endif; ?>
             <a href="<?= getenv('APP_URL') ?>/roll/admin/reports/export_excel?<?= $exportQuery ?>" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wide transition shadow-sm flex items-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Export Excel / CSV

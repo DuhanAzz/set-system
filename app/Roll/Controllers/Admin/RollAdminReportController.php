@@ -96,6 +96,7 @@ class RollAdminReportController extends Controller {
         );
 
         $totals = $report['totals'];
+        $proofStats = self::buildProofZipItems($filteredTransactions, __DIR__ . '/../../../../public/uploads/payments');
 
         return $this->view('roll/admin/reports/index', [
             'event'            => $event,
@@ -107,6 +108,7 @@ class RollAdminReportController extends Controller {
             'statusFilter'     => $statusFilter,
             'typeFilter'       => $typeFilter,
             'search'           => $search,
+            'proofZipCount'    => count($proofStats['items']),
             'totalPendapatan'  => $totals['paid'],
             'totalKlub'        => $totals['paid_klub'],
             'totalToken'       => $totals['paid_token'],
@@ -193,6 +195,93 @@ class RollAdminReportController extends Controller {
         return $items;
     }
 
+    /**
+     * Siapkan daftar file bukti transfer yang tersedia di disk beserta manifest-nya untuk arsip ZIP.
+     */
+    public static function buildProofZipItems(array $transactions, string $uploadsDir): array {
+        $dir = rtrim($uploadsDir, '/\\');
+        $usedNames = [];
+        $items = [];
+        $missing = [];
+        $manifest = [];
+
+        foreach ($transactions as $t) {
+            $rawProof = trim((string)($t['payment_proof'] ?? ''));
+            if ($rawProof === '') {
+                continue;
+            }
+
+            // Ambil basename saja agar path traversal tidak mungkin terjadi
+            $proofFile = basename(str_replace('\\', '/', $rawProof));
+            if ($proofFile === '' || $proofFile === '.' || $proofFile === '..') {
+                continue;
+            }
+
+            $status     = (string)($t['status'] ?? 'Unpaid');
+            $typeLabel  = (($t['type'] ?? 'Klub') === 'Klub') ? 'Klub Reguler' : 'Token / Manual';
+            $clubName   = (string)($t['club_name'] ?? 'Klub');
+            $identifier = trim((string)($t['identifier'] ?? ''));
+            $amount     = (float)($t['payment_amount'] ?? 0);
+            $createdAt  = !empty($t['created_at']) ? date('d/m/Y H:i', strtotime((string)$t['created_at'])) : '-';
+
+            $sourcePath = $dir . DIRECTORY_SEPARATOR . $proofFile;
+            if (!is_file($sourcePath) || !is_readable($sourcePath)) {
+                $missingRow = [
+                    'status'        => $status,
+                    'type_label'    => $typeLabel,
+                    'club_name'     => $clubName,
+                    'identifier'    => $identifier !== '' ? $identifier : '-',
+                    'amount'        => $amount,
+                    'created_at'    => $createdAt,
+                    'zip_filename'  => '-',
+                    'payment_proof' => $proofFile,
+                    'note'          => 'File Tidak Ditemukan di Server',
+                ];
+                $missing[] = $missingRow;
+                $manifest[] = $missingRow;
+                continue;
+            }
+
+            $ext = strtolower((string)pathinfo($proofFile, PATHINFO_EXTENSION));
+            $extDot = $ext !== '' ? '.' . $ext : '';
+
+            $statusPart = self::sanitizeInvoiceFilenamePart($status, 'Status');
+            $clubPart   = self::sanitizeInvoiceFilenamePart($clubName, 'Klub');
+            $baseName   = $statusPart . ' - ' . $clubPart;
+            if ($identifier !== '') {
+                $baseName .= ' - ' . self::sanitizeInvoiceFilenamePart($identifier, 'TRX');
+            }
+
+            $candidate = $baseName . $extDot;
+            $suffix = 2;
+            while (isset($usedNames[strtolower($candidate)])) {
+                $candidate = $baseName . ' (' . $suffix++ . ')' . $extDot;
+            }
+            $usedNames[strtolower($candidate)] = true;
+
+            $itemRow = [
+                'source_path'   => $sourcePath,
+                'zip_filename'  => $candidate,
+                'payment_proof' => $proofFile,
+                'status'        => $status,
+                'type_label'    => $typeLabel,
+                'club_name'     => $clubName,
+                'identifier'    => $identifier !== '' ? $identifier : '-',
+                'amount'        => $amount,
+                'created_at'    => $createdAt,
+                'note'          => 'Ada',
+            ];
+            $items[] = $itemRow;
+            $manifest[] = $itemRow;
+        }
+
+        return [
+            'items'    => $items,
+            'missing'  => $missing,
+            'manifest' => $manifest,
+        ];
+    }
+
     public function invoices() {
         [$db, $eventId, $event] = $this->requireActiveEvent();
 
@@ -213,16 +302,19 @@ class RollAdminReportController extends Controller {
         }
         unset($t);
 
+        $proofStats = self::buildProofZipItems($filteredTransactions, __DIR__ . '/../../../../public/uploads/payments');
+
         return $this->view('roll/admin/reports/invoices', [
-            'event'        => $event,
-            'eventId'      => $eventId,
-            'transactions' => $filteredTransactions,
-            'zipItems'     => self::buildInvoiceZipItems($filteredTransactions),
-            'allCount'     => count($report['transactions']),
-            'totals'       => $report['totals'],
-            'statusFilter' => $statusFilter,
-            'typeFilter'   => $typeFilter,
-            'search'       => $search,
+            'event'         => $event,
+            'eventId'       => $eventId,
+            'transactions'  => $filteredTransactions,
+            'zipItems'      => self::buildInvoiceZipItems($filteredTransactions),
+            'proofZipCount' => count($proofStats['items']),
+            'allCount'      => count($report['transactions']),
+            'totals'        => $report['totals'],
+            'statusFilter'  => $statusFilter,
+            'typeFilter'    => $typeFilter,
+            'search'        => $search,
         ]);
     }
 
@@ -318,6 +410,138 @@ class RollAdminReportController extends Controller {
 
         fputcsv($out, ['', '', '', '', '', '', 'TOTAL (Filtered)', $sumNominal, '', '']);
         fclose($out);
+        exit;
+    }
+
+    /**
+     * Unduh seluruh file bukti transfer yang tersedia (mengikuti filter laporan) dalam satu arsip .zip.
+     */
+    public function download_proofs_zip() {
+        [$db, $eventId, $event] = $this->requireActiveEvent();
+
+        $statusFilter = $_GET['status'] ?? 'all';
+        $typeFilter   = $_GET['type'] ?? 'all';
+        $search       = $_GET['search'] ?? '';
+        $from         = ($_GET['from'] ?? '') === 'invoices' ? 'invoices' : 'reports';
+
+        $backPath = $from === 'invoices' ? '/roll/admin/reports/invoices' : '/roll/admin/reports';
+        $backQuery = http_build_query([
+            'status' => $statusFilter,
+            'type'   => $typeFilter,
+            'search' => $search,
+        ]);
+        $redirectBack = getenv('APP_URL') . $backPath . ($backQuery !== '' ? '?' . $backQuery : '');
+
+        if (!class_exists(\ZipArchive::class)) {
+            $_SESSION['flash_message'] = 'Ekstensi ZIP PHP tidak tersedia di server.';
+            $_SESSION['flash_type'] = 'error';
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+
+        $report = RollFinanceHelper::buildEventFinanceReport($db, $eventId);
+        $filteredTransactions = RollFinanceHelper::filterFinanceTransactions(
+            $report['transactions'],
+            $statusFilter,
+            $typeFilter,
+            $search
+        );
+
+        $uploadsDir = __DIR__ . '/../../../../public/uploads/payments';
+        $proofData = self::buildProofZipItems($filteredTransactions, $uploadsDir);
+
+        if (empty($proofData['items'])) {
+            $missingCount = count($proofData['missing']);
+            $_SESSION['flash_message'] = $missingCount > 0
+                ? "Tidak ada file fisik bukti transfer yang ditemukan di server ({$missingCount} data tercatat namun filenya hilang)."
+                : 'Belum ada file bukti transfer yang diunggah sesuai filter saat ini.';
+            $_SESSION['flash_type'] = 'warning';
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+
+        $tmpZipBase = tempnam(sys_get_temp_dir(), 'roll_proofs_');
+        if ($tmpZipBase === false) {
+            $_SESSION['flash_message'] = 'Gagal membuat file sementara untuk arsip ZIP bukti transfer.';
+            $_SESSION['flash_type'] = 'error';
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+        $tmpZipPath = $tmpZipBase . '.zip';
+        @unlink($tmpZipBase);
+
+        $zip = new \ZipArchive();
+        if ($zip->open($tmpZipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            $_SESSION['flash_message'] = 'Gagal membuka arsip ZIP untuk bukti transfer.';
+            $_SESSION['flash_type'] = 'error';
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+
+        foreach ($proofData['items'] as $item) {
+            $zip->addFile($item['source_path'], $item['zip_filename']);
+        }
+
+        // Sertakan CSV ringkasan agar bendahara mudah mencocokkan bukti TF dengan nominal & statusnya
+        $csvHandle = fopen('php://temp', 'r+');
+        if ($csvHandle !== false) {
+            fwrite($csvHandle, "\xEF\xBB\xBF");
+            fputcsv($csvHandle, [
+                'No',
+                'Status',
+                'Jalur Pendaftaran',
+                'Klub / Kontingen',
+                'Kode / Invoice',
+                'Nominal Tagihan (Rp)',
+                'Tanggal',
+                'Nama File di ZIP',
+                'Nama File Asli',
+                'Keterangan File',
+            ]);
+            $no = 1;
+            foreach ($proofData['manifest'] as $row) {
+                fputcsv($csvHandle, [
+                    $no++,
+                    $row['status'],
+                    $row['type_label'],
+                    $row['club_name'],
+                    $row['identifier'],
+                    $row['amount'],
+                    $row['created_at'],
+                    $row['zip_filename'],
+                    $row['payment_proof'],
+                    $row['note'],
+                ]);
+            }
+            rewind($csvHandle);
+            $csvContent = stream_get_contents($csvHandle);
+            fclose($csvHandle);
+            if ($csvContent !== false) {
+                $zip->addFromString('00_Daftar_Bukti_Transfer.csv', $csvContent);
+            }
+        }
+
+        $zip->close();
+
+        if (!is_file($tmpZipPath)) {
+            $_SESSION['flash_message'] = 'Arsip ZIP bukti transfer gagal dibuat.';
+            $_SESSION['flash_type'] = 'error';
+            header('Location: ' . $redirectBack);
+            exit;
+        }
+
+        $safeEventName = trim((string)preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)($event['event_name'] ?? 'Event')), '_');
+        $downloadName = 'Bukti_Transfer_' . ($safeEventName !== '' ? $safeEventName : 'Event') . '_' . date('Ymd_His') . '.zip';
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+        header('Content-Length: ' . filesize($tmpZipPath));
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        readfile($tmpZipPath);
+        @unlink($tmpZipPath);
         exit;
     }
 }

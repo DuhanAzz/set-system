@@ -7,6 +7,7 @@ $transactions = $transactions ?? [];
 $zipItems     = $zipItems ?? (class_exists(\App\Roll\Controllers\Admin\RollAdminReportController::class)
     ? \App\Roll\Controllers\Admin\RollAdminReportController::buildInvoiceZipItems($transactions)
     : []);
+$proofZipCount = (int)($proofZipCount ?? 0);
 $filterQuery  = http_build_query(['status' => $statusFilter, 'type' => $typeFilter, 'search' => $search]);
 $appBasePath  = rtrim((string)(parse_url((string)getenv('APP_URL'), PHP_URL_PATH) ?: ''), '/');
 $safeEventZip = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)($event['event_name'] ?? 'Event'));
@@ -19,6 +20,23 @@ foreach ($transactions as $tx) {
     $filteredSkaters += (int)($tx['skater_count'] ?? 0);
 }
 ?>
+
+<?php if (isset($_SESSION['flash_message'])): ?>
+    <?php
+    $flashType = $_SESSION['flash_type'] ?? 'info';
+    $flashClass = match ($flashType) {
+        'success' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        'warning' => 'bg-amber-50 text-amber-700 border-amber-200',
+        'error'   => 'bg-red-50 text-red-700 border-red-200',
+        default   => 'bg-blue-50 text-blue-700 border-blue-200',
+    };
+    ?>
+    <div class="max-w-[95%] mx-auto mb-4 p-4 rounded-xl border <?= $flashClass ?> flex items-center justify-between">
+        <span class="font-bold text-sm"><?= htmlspecialchars((string)$_SESSION['flash_message']) ?></span>
+        <button type="button" onclick="this.parentElement.style.display='none'" class="opacity-50 hover:opacity-100 font-bold text-sm px-2 cursor-pointer">✕</button>
+    </div>
+    <?php unset($_SESSION['flash_message'], $_SESSION['flash_type']); ?>
+<?php endif; ?>
 
 <div class="max-w-[95%] mx-auto space-y-6 pb-12">
     <!-- Header -->
@@ -48,6 +66,19 @@ foreach ($transactions as $tx) {
                     class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wide transition shadow-sm flex items-center gap-1.5 cursor-pointer">
                 <span>🗜️</span> Download ZIP Invoice (<?= count($zipItems) ?>)
             </button>
+            <?php if ($proofZipCount > 0): ?>
+                <a href="<?= getenv('APP_URL') ?>/roll/admin/reports/download_proofs_zip?from=invoices&<?= $filterQuery ?>"
+                   class="bg-cyan-600 hover:bg-cyan-700 text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wide transition shadow-sm flex items-center gap-1.5"
+                   title="Unduh semua file bukti transfer sesuai filter dalam format ZIP">
+                    <span>🗜️</span> ZIP Bukti TF (<?= $proofZipCount ?>)
+                </a>
+            <?php else: ?>
+                <button type="button" disabled
+                        class="bg-cyan-600 opacity-45 cursor-not-allowed text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wide shadow-sm flex items-center gap-1.5"
+                        title="Belum ada file bukti transfer untuk filter saat ini">
+                    <span>🗜️</span> ZIP Bukti TF (0)
+                </button>
+            <?php endif; ?>
             <a href="<?= getenv('APP_URL') ?>/roll/admin/entries"
                class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wide transition shadow-sm">
                 Verifikasi Pendaftaran
