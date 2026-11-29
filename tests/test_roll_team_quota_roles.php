@@ -66,10 +66,10 @@ RollTeamHelper::ensureColumns($mockDb);
 assert($mockDb->execCalls === 0, 'DDL must not run inside active transaction');
 $mockDb->inTx = false;
 RollTeamHelper::ensureColumns($mockDb);
-assert($mockDb->execCalls === 7, 'DDL should run for all 7 columns outside transaction');
+assert($mockDb->execCalls === 8, 'DDL should run for all 8 columns outside transaction');
 echo "✓ ensureColumns transaction guard [OK]\n";
 
-// 5. groupEntriesByTeam splits collided Pair/Relay teams accurately without allowing incomplete remainders
+// 5. groupEntriesByTeam preserves pure team_name, groups by team_group_id, and keeps cadangan attached to inti
 $pairSix = [];
 for ($i = 1; $i <= 6; $i++) {
     $pairSix[] = [
@@ -88,10 +88,8 @@ for ($i = 1; $i <= 6; $i++) {
 }
 $splitSix = RollTeamHelper::groupEntriesByTeam($pairSix, $custom);
 assert(count($splitSix) === 3, '6 athletes in Pair should split into 3 teams of 2');
-assert($splitSix[0]['display_name'] === 'Monastana (Tim 1)');
-assert($splitSix[1]['display_name'] === 'Monastana (Tim 2)');
-assert($splitSix[2]['display_name'] === 'Monastana (Tim 3)');
 foreach ($splitSix as $grp) {
+    assert($grp['display_name'] === 'Monastana', 'Team display name must stay pure without (Tim 1) suffix');
     assert(count($grp['members']) === 2);
     assert(RollTeamHelper::validateTeamCount('Team Sprint (Pair) 500m +D', count($grp['members']), $custom) === null);
 }
@@ -102,7 +100,7 @@ assert(count($splitFive) === 3);
 assert(count($splitFive[2]['members']) === 1);
 assert(RollTeamHelper::validateTeamCount('Team Sprint (Pair) 500m +D', count($splitFive[2]['members']), $custom) !== null);
 
-// Shuffled cadangan ordering from DB query (cadangan sorted last across two teams) still splits by entry_id
+// Shuffled cadangan ordering from DB query (cadangan sorted last across two teams) keeps cadangan attached to inti team
 $relayMixed = [
     ['entry_id' => 201, 'race_class_id' => 77, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_role' => 'inti', 'skater_name' => 'A1'],
     ['entry_id' => 202, 'race_class_id' => 77, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_role' => 'inti', 'skater_name' => 'A2'],
@@ -114,20 +112,35 @@ $relayMixed = [
 ];
 $splitRelay = RollTeamHelper::groupEntriesByTeam($relayMixed, $custom);
 assert(count($splitRelay) === 2);
-assert(count($splitRelay[0]['members']) === 4 && count($splitRelay[1]['members']) === 3);
-echo "✓ groupEntriesByTeam splits collided Pair/Relay groups by insertion order & role [OK]\n";
+assert(count($splitRelay[0]['members']) === 4 && $splitRelay[0]['members'][3]['skater_name'] === 'A4', 'Cadangan A4 must remain attached to Team A inti');
+assert(count($splitRelay[1]['members']) === 3);
 
-// 6. resolveUniqueTeamName auto-numbers colliding team names per (event_id, race_class_id)
-if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-    $memDb = new PDO('sqlite::memory:');
-    $memDb->exec("CREATE TABLE roll_entries (id INTEGER PRIMARY KEY, event_id INTEGER, race_class_id INTEGER, team_name TEXT)");
-    $memDb->exec("INSERT INTO roll_entries (event_id, race_class_id, team_name) VALUES (5, 55, 'Monastana'), (5, 55, 'monastana 2')");
-    assert(RollTeamHelper::resolveUniqueTeamName($memDb, 5, 55, 'Monastana') === 'Monastana 3');
-    assert(RollTeamHelper::resolveUniqueTeamName($memDb, 5, 56, 'Monastana') === 'Monastana');
-    echo "✓ resolveUniqueTeamName disambiguates colliding names per class [OK]\n";
+// Legacy 12 rows (3 Relay teams x [3 inti + 1 cadangan] without team_role) must NOT split cadangan into a 4th fake team
+$legacyTwelve = [];
+for ($i = 1; $i <= 12; $i++) {
+    $legacyTwelve[] = ['entry_id' => 300 + $i, 'race_class_id' => 88, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_role' => '', 'skater_name' => 'L' . $i];
 }
+$splitTwelve = RollTeamHelper::groupEntriesByTeam($legacyTwelve, $custom);
+assert(count($splitTwelve) === 3 && count($splitTwelve[0]['members']) === 4 && count($splitTwelve[2]['members']) === 4);
 
-// 7. User registration view uses '+ DAFTAR TIM' and separates collided Pair teams into distinct rows
+// team_group_id keeps pure identical names separate and keeps cadangan glued to its team even if out of ID order
+$tgEntries = [
+    ['entry_id' => 401, 'race_class_id' => 77, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_group_id' => 'tg_one', 'team_role' => 'inti', 'skater_name' => 'T1-1'],
+    ['entry_id' => 402, 'race_class_id' => 77, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_group_id' => 'tg_one', 'team_role' => 'inti', 'skater_name' => 'T1-2'],
+    ['entry_id' => 403, 'race_class_id' => 77, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_group_id' => 'tg_one', 'team_role' => 'inti', 'skater_name' => 'T1-3'],
+    ['entry_id' => 404, 'race_class_id' => 77, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_group_id' => 'tg_two', 'team_role' => 'inti', 'skater_name' => 'T2-1'],
+    ['entry_id' => 405, 'race_class_id' => 77, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_group_id' => 'tg_two', 'team_role' => 'inti', 'skater_name' => 'T2-2'],
+    ['entry_id' => 406, 'race_class_id' => 77, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_group_id' => 'tg_two', 'team_role' => 'inti', 'skater_name' => 'T2-3'],
+    ['entry_id' => 407, 'race_class_id' => 77, 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_group_id' => 'tg_one', 'team_role' => 'cadangan', 'skater_name' => 'T1-CAD'],
+];
+$splitTg = RollTeamHelper::groupEntriesByTeam($tgEntries, $custom);
+assert(count($splitTg) === 2);
+assert($splitTg[0]['display_name'] === 'Monastana' && $splitTg[1]['display_name'] === 'Monastana');
+assert(count($splitTg[0]['members']) === 4 && $splitTg[0]['members'][3]['skater_name'] === 'T1-CAD');
+assert(count($splitTg[1]['members']) === 3);
+echo "✓ groupEntriesByTeam keeps pure team name & keeps cadangan attached to inti team [OK]\n";
+
+// 6. User registration view uses '+ DAFTAR TIM' and separates collided Pair teams into distinct rows with pure team name
 require_once __DIR__ . '/../app/Helpers/DateHelper.php';
 putenv('APP_URL=https://setsystem.id');
 $event = ['id' => 5, 'event_name' => 'Test Event', 'status' => 'Open Registration', 'event_date_start' => '2026-12-04'];
@@ -145,9 +158,8 @@ include __DIR__ . '/../views/roll/user/entries/index.php';
 $regHtml = (string)ob_get_clean();
 assert(strpos($regHtml, '+ DAFTAR TIM') !== false, 'Button must say + DAFTAR TIM');
 assert(strpos($regHtml, '+ DAFTAR RELAY') === false, 'Old + DAFTAR RELAY text should be replaced');
-assert(strpos($regHtml, 'Monastana (Tim 1)') !== false);
-assert(strpos($regHtml, 'Monastana (Tim 2)') !== false);
-assert(strpos($regHtml, 'Monastana (Tim 3)') !== false);
-echo "✓ Registration view '+ DAFTAR TIM' & separated team rows verified [OK]\n";
+assert(substr_count($regHtml, 'Monastana') >= 3);
+assert(strpos($regHtml, '(Tim 1)') === false, 'Must not append (Tim 1) suffix');
+echo "✓ Registration view '+ DAFTAR TIM' & separated pure team rows verified [OK]\n";
 
 echo "--- ALL TEAM QUOTA & ROLE TESTS PASSED! ---\n";

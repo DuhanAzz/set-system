@@ -355,23 +355,55 @@ class RollFinanceHelper {
 
             // Minimal pembayaran (Fallback jika format penamaan kelas diluar ekspektasi atau hanya relay)
             if (!isset($cats['speed']) && !isset($cats['standar']) && !isset($cats['pemula'])) {
-                $breakdown['cat_group'] = 'Lainnya';
-                if (isset($cats['relay'])) {
-                    // Jika hanya ikut relay tanpa kelas individu
-                    $amount = isset($eventFees['fee_relay']) ? (float)$eventFees['fee_relay'] : 150000;
-                    $breakdown['category'] = 'Relay Saja';
-                    $breakdown['package_label'] = $hasRelayMix ? 'Relay Mix Saja' : 'Relay Saja';
-                    $breakdown['base_fee'] = $amount;
-                    $breakdown['total'] = $amount;
-                } else {
-                    $amount = (float)($eventFees['fee_eksebisi'] ?? 150000);
-                    $breakdown['category'] = 'Eksebisi / Lainnya';
-                    $breakdown['package_label'] = 'Eksebisi / Lainnya';
-                    $breakdown['base_fee'] = $amount;
-                    $breakdown['total'] = $amount;
+                $matchedRelayCat = null;
+                if (isset($cats['relay']) && !isset($eventFees['fee_relay'])) {
+                    $relayCatPriority = [
+                        'speed'   => ['label' => 'Speed',    'fee_key' => 'fee_speed',    'default' => 400000],
+                        'standar' => ['label' => 'Standart', 'fee_key' => 'fee_standart', 'default' => 350000],
+                        'pemula'  => ['label' => 'Pemula',   'fee_key' => 'fee_pemula',   'default' => 250000],
+                    ];
+                    foreach ($relayCatPriority as $needle => $cfg) {
+                        foreach ($cats['relay'] as $re) {
+                            $rc = strtolower($re['skate_class_name'] ?? $re['class_name'] ?? '');
+                            if (strpos($rc, $needle) !== false) {
+                                $matchedRelayCat = $cfg;
+                                break 2;
+                            }
+                        }
+                    }
                 }
-                $summary['Lainnya']['skaters']++;
-                $summary['Lainnya']['amount'] += $amount;
+
+                if ($matchedRelayCat !== null) {
+                    $lbl = $matchedRelayCat['label'];
+                    $amount = (float)($eventFees[$matchedRelayCat['fee_key']] ?? $matchedRelayCat['default']);
+                    $breakdown['category'] = $lbl;
+                    $breakdown['cat_group'] = $lbl;
+                    $breakdown['package_label'] = $lbl . ' (Nomor Tim / Relay)';
+                    $breakdown['base_fee'] = $amount;
+                    $breakdown['relay_included'] = true;
+                    $breakdown['total'] = $amount;
+                    $summary[$lbl]['skaters']++;
+                    $summary[$lbl]['base_amount'] += $amount;
+                    $summary[$lbl]['total'] += $amount;
+                } else {
+                    $breakdown['cat_group'] = 'Lainnya';
+                    if (isset($cats['relay'])) {
+                        // Override fee_relay khusus token atau kelas tim tanpa kategori Speed/Standart/Pemula
+                        $amount = isset($eventFees['fee_relay']) ? (float)$eventFees['fee_relay'] : (float)($eventFees['fee_eksebisi'] ?? 150000);
+                        $breakdown['category'] = 'Relay Saja';
+                        $breakdown['package_label'] = $hasRelayMix ? 'Relay Mix Saja' : 'Relay Saja';
+                        $breakdown['base_fee'] = $amount;
+                        $breakdown['total'] = $amount;
+                    } else {
+                        $amount = (float)($eventFees['fee_eksebisi'] ?? 150000);
+                        $breakdown['category'] = 'Eksebisi / Lainnya';
+                        $breakdown['package_label'] = 'Eksebisi / Lainnya';
+                        $breakdown['base_fee'] = $amount;
+                        $breakdown['total'] = $amount;
+                    }
+                    $summary['Lainnya']['skaters']++;
+                    $summary['Lainnya']['amount'] += $amount;
+                }
             } else {
                 // Jika ikut kelas lain DAN ikut relay, cek apakah fee_relay disetting tambahan ekstra
                 if (isset($cats['relay']) && isset($eventFees['fee_relay']) && (float)$eventFees['fee_relay'] > 0) {

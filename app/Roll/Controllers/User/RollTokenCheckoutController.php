@@ -347,7 +347,7 @@ class RollTokenCheckoutController extends Controller {
             $teamQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, $event_id);
             $stmtRelayCheck = $db->prepare("
                 SELECT e.id, c.id as class_id, c.id as race_class_id, c.category_name, a.group_name as class_ag, d.distance_name,
-                       s.birth_date, s.skater_name, e.team_name, e.team_role
+                       s.birth_date, s.skater_name, e.team_name, e.team_role, e.team_group_id, e.created_at
                 FROM roll_entries e
                 JOIN roll_event_details c ON e.race_class_id = c.id
                 JOIN roll_ref_distances d ON c.distance_id = d.id

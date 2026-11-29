@@ -480,7 +480,7 @@ class RollEntryController extends Controller {
         $stmtPay->execute([$eventId, $targetClubId]);
         $payData = $stmtPay->fetch(PDO::FETCH_ASSOC);
 
-        $sqlEntries = "SELECT e.id as entry_id, s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, c.club_name
+        $sqlEntries = "SELECT e.id as entry_id, s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, e.team_group_id, e.created_at, c.club_name
                        FROM roll_entries e
                        JOIN roll_skaters s ON e.skater_id = s.id
                        LEFT JOIN roll_clubs c ON s.club_id = c.id
@@ -616,6 +616,8 @@ class RollEntryController extends Controller {
             $manualEntriesInserted = [];
             $eksebisiEntriesInserted = [];
 
+            \App\Helpers\RollTeamHelper::ensureColumns($db);
+            $teamGroupIdManual = null;
             if ($entry_type === 'team') {
                 $team_name = trim($_POST['team_name'] ?? '');
                 $skater_ids = array_filter($_POST['skater_id'] ?? []);
@@ -637,7 +639,7 @@ class RollEntryController extends Controller {
                 if (!$team_name) {
                     $team_name = "Team " . rand(1000, 9999);
                 }
-                $team_name = \App\Helpers\RollTeamHelper::resolveUniqueTeamName($db, (int)$targetEventId, (int)($race_class_ids[0] ?? 0), $team_name);
+                $teamGroupIdManual = \App\Helpers\RollTeamHelper::generateTeamGroupId();
             } else {
                 // individu
                 $skater_id = $_POST['skater_id'] ?? null;
@@ -714,8 +716,8 @@ class RollEntryController extends Controller {
                     $invCode = $isEksebisi ? $invoice_code_eks : ($entry_type === 'team' ? $invoice_code : null);
 
                     if ($entry_type === 'team') {
-                        $stmtInsert = $db->prepare("INSERT INTO roll_entries (event_id, skater_id, race_class_id, distance_id, team_name, club_id, is_manual, manual_invoice_code) VALUES (?, ?, ?, ?, ?, ?, 1, ?)");
-                        $res = $stmtInsert->execute([$targetEventId, $skater_id, $race_class_id, $distance_id, $team_name, $firstSkaterClubId, $invCode]);
+                        $stmtInsert = $db->prepare("INSERT INTO roll_entries (event_id, skater_id, race_class_id, distance_id, team_name, team_group_id, club_id, is_manual, manual_invoice_code) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)");
+                        $res = $stmtInsert->execute([$targetEventId, $skater_id, $race_class_id, $distance_id, $team_name, $teamGroupIdManual, $firstSkaterClubId, $invCode]);
                     } else {
                         // Individu: is_manual = 1
                         $stmtInsert = $db->prepare("INSERT INTO roll_entries (event_id, skater_id, race_class_id, distance_id, club_id, is_manual, manual_invoice_code) VALUES (?, ?, ?, ?, ?, 1, ?)");
@@ -1150,7 +1152,7 @@ class RollEntryController extends Controller {
         $payData = $this->getManualPaymentOrDraft($db, $eventId, $invoiceCode);
         if (!$payData) die("Invoice tidak ditemukan");
         
-        $sqlEntries = "SELECT e.id as entry_id, s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, c.club_name
+        $sqlEntries = "SELECT e.id as entry_id, s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, e.team_group_id, e.created_at, c.club_name
                        FROM roll_entries e
                        JOIN roll_skaters s ON e.skater_id = s.id
                        LEFT JOIN roll_clubs c ON s.club_id = c.id

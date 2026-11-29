@@ -426,8 +426,7 @@
             <div class="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50">
                 <div class="mb-4">
                     <label class="block text-[10px] font-bold text-slate-700 mb-1.5 uppercase tracking-widest">Masukan Nama Tim <span class="text-red-500">*</span></label>
-                    <input type="text" name="team_name" required placeholder="Contoh: Nama Klub A" class="w-full text-xs font-bold bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none transition-shadow">
-                    <p class="text-[10px] text-slate-400 font-semibold mt-1">Jika mendaftarkan lebih dari 1 tim pada nomor lomba yang sama, beri nama berbeda (atau sistem akan memberi penomoran otomatis).</p>
+                    <input type="text" name="team_name" required placeholder="Contoh: Nama Tim / Klub" class="w-full text-xs font-bold bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none transition-shadow">
                 </div>
                 <div class="mb-4">
                     <label class="block text-[10px] font-bold text-slate-700 mb-1.5 uppercase tracking-widest">Pilih Kategori Atlet <span class="text-red-500">*</span></label>

@@ -83,5 +83,26 @@ $resCustom = RollFinanceHelper::calculateTotalTagihan($customEntries, $customFee
 assert($resCustom['skater_fees'][10] === 600000.0, "Custom 1-basic quota must charge 600.000 for 2 races");
 echo "✓ Custom Quota Flexibility (Speed Basic = 1, takes 2 races): Rp " . number_format($resCustom['skater_fees'][10], 0, ',', '.') . " [OK]\n";
 
+// Test 3: Reserve / Relay-only athlete must follow the class fee (Speed=400k, Standart=350k, Pemula=250k), NOT hardcoded 150k
+$relayOnlyEntries = [
+    ['skater_id' => 20, 'skate_class_name' => 'Speed', 'distance_name' => 'Relay 3000m', 'team_name' => 'Monastana', 'team_role' => 'cadangan', 'race_class_id' => 101],
+    ['skater_id' => 21, 'skate_class_name' => 'Standart', 'distance_name' => 'Relay 1800m', 'team_name' => 'Monastana', 'team_role' => 'cadangan', 'race_class_id' => 102],
+    ['skater_id' => 22, 'skate_class_name' => 'Pemula', 'distance_name' => 'Team Relay', 'team_name' => 'Monastana', 'team_role' => 'inti', 'race_class_id' => 103],
+];
+$resRelayOnly = RollFinanceHelper::calculateTotalTagihan($relayOnlyEntries, $eventFees);
+assert($resRelayOnly['skater_fees'][20] === 400000.0, "Speed cadangan/relay-only must be 400.000");
+assert($resRelayOnly['skater_fees'][21] === 350000.0, "Standart cadangan/relay-only must be 350.000");
+assert($resRelayOnly['skater_fees'][22] === 250000.0, "Pemula relay-only must be 250.000");
+assert($resRelayOnly['summary']['Speed']['skaters'] === 1 && $resRelayOnly['summary']['Speed']['total'] === 400000.0);
+assert($resRelayOnly['summary']['Standart']['skaters'] === 1 && $resRelayOnly['summary']['Standart']['total'] === 350000.0);
+assert($resRelayOnly['summary']['Pemula']['skaters'] === 1 && $resRelayOnly['summary']['Pemula']['total'] === 250000.0);
+
+// Explicit token custom fee_relay still overrides when provided
+$tokenFees = $eventFees;
+$tokenFees['fee_relay'] = 175000;
+$resTokenRelay = RollFinanceHelper::calculateTotalTagihan([$relayOnlyEntries[0]], $tokenFees);
+assert($resTokenRelay['skater_fees'][20] === 175000.0, "Explicit token fee_relay must override");
+echo "✓ Relay-only / Cadangan fees match class fee (Speed=400k, Standart=350k, Pemula=250k) & token override [OK]\n";
+
 echo "--- ALL TESTS PASSED SUCCESSFULLY! ---\n";
 

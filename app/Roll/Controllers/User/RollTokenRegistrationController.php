@@ -75,7 +75,7 @@ class RollTokenRegistrationController extends Controller {
 
         // Fetch registered entries for THIS event and club
         $stmtEntries = $db->prepare("
-            SELECT e.id as entry_id, e.race_class_id, e.team_name, e.team_role, e.skater_id, skc.id as class_cat_id, c.age_group_id,
+            SELECT e.id as entry_id, e.race_class_id, e.team_name, e.team_role, e.team_group_id, e.created_at, e.skater_id, skc.id as class_cat_id, c.age_group_id,
                    s.skater_name, s.gender, s.club_id as athlete_club_id,
                    a.group_name, c.category_name, skc.class_name as skate_class,
                    d.distance_name, c.race_number, c.gender as class_gender,
@@ -318,10 +318,11 @@ class RollTokenRegistrationController extends Controller {
 
         \App\Helpers\RollTeamHelper::ensureColumns($db);
         $teamQuota = null;
+        $teamGroupId = null;
         if ($is_team_reg) {
             $skater_ids = array_values(array_unique(array_filter(array_map('intval', $skater_ids))));
             $teamRaceClassId = (int)($race_class_ids[0] ?? 0);
-            $team_name = \App\Helpers\RollTeamHelper::resolveUniqueTeamName($db, $event_id, $teamRaceClassId, $team_name);
+            $teamGroupId = \App\Helpers\RollTeamHelper::generateTeamGroupId();
             $stmtTeamDist = $db->prepare("SELECT d.distance_name FROM roll_event_details c LEFT JOIN roll_ref_distances d ON c.distance_id = d.id WHERE c.id = ? AND c.event_id = ?");
             $stmtTeamDist->execute([$teamRaceClassId, $event_id]);
             $teamDistName = (string)($stmtTeamDist->fetchColumn() ?: '');
@@ -537,8 +538,8 @@ class RollTokenRegistrationController extends Controller {
 
                 // Save
                 $teamRole = ($is_team_reg && $teamQuota) ? ($skaterIdx < $teamQuota['inti'] ? 'inti' : 'cadangan') : null;
-                $stmtInsert = $db->prepare("INSERT INTO roll_entries (club_id, event_id, skater_id, race_class_id, distance_id, team_name, team_role, is_manual, manual_invoice_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, NOW())");
-                if ($stmtInsert->execute([$club_id, $event_id, $skater_id, $race_class_id, $distance_id, $team_name, $teamRole, $active_invoice])) {
+                $stmtInsert = $db->prepare("INSERT INTO roll_entries (club_id, event_id, skater_id, race_class_id, distance_id, team_name, team_role, team_group_id, is_manual, manual_invoice_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NOW())");
+                if ($stmtInsert->execute([$club_id, $event_id, $skater_id, $race_class_id, $distance_id, $team_name, $teamRole, $teamGroupId, $active_invoice])) {
                     $successCount++;
                     if ($targetGroup) {
                         if ($is_team_reg) { $currTeamCounts[$targetGroup]++; } else { $currIndvCounts[$targetGroup]++; }
@@ -620,9 +621,10 @@ class RollTokenRegistrationController extends Controller {
         $club_id = (int)($_SESSION['roll_club_id'] ?? 0);
         $event_id = (int)($_POST['event_id'] ?? 0);
         $team_name = $_POST['team_name'] ?? '';
+        $team_group_id = trim((string)($_POST['team_group_id'] ?? ''));
         $race_class_id = (int)($_POST['race_class_id'] ?? 0);
 
-        if (!$event_id || !$team_name || !$race_class_id) {
+        if (!$event_id || (!$team_group_id && (!$team_name || !$race_class_id))) {
             $_SESSION['flash_message'] = "Data tidak valid.";
             $_SESSION['flash_type'] = "error";
             header("Location: " . getenv('APP_URL') . "/roll/user/explore");
@@ -633,13 +635,23 @@ class RollTokenRegistrationController extends Controller {
         $active_invoice = $_SESSION['active_manual_invoice_' . $event_id] ?? null;
 
         // Pastikan tim milik klub ini dan masih di invoice aktif
-        $stmt = $db->prepare("
-            SELECT e.id
-            FROM roll_entries e
-            WHERE e.team_name = ? AND e.race_class_id = ? AND e.event_id = ? AND e.club_id = ? 
-              AND e.manual_invoice_code = ?
-        ");
-        $stmt->execute([$team_name, $race_class_id, $event_id, $club_id, $active_invoice]);
+        if ($team_group_id !== '') {
+            $stmt = $db->prepare("
+                SELECT e.id
+                FROM roll_entries e
+                WHERE e.team_group_id = ? AND e.event_id = ? AND e.club_id = ?
+                  AND e.manual_invoice_code = ?
+            ");
+            $stmt->execute([$team_group_id, $event_id, $club_id, $active_invoice]);
+        } else {
+            $stmt = $db->prepare("
+                SELECT e.id
+                FROM roll_entries e
+                WHERE e.team_name = ? AND e.race_class_id = ? AND e.event_id = ? AND e.club_id = ? 
+                  AND e.manual_invoice_code = ?
+            ");
+            $stmt->execute([$team_name, $race_class_id, $event_id, $club_id, $active_invoice]);
+        }
         $entries = $stmt->fetchAll(\PDO::FETCH_ASSOC);
 
         if (count($entries) > 0) {
