@@ -86,6 +86,23 @@ $raceNumStr = str_pad($classData['race_number'], 3, '0', STR_PAD_LEFT);
     </button>
 </div>
 
+<?php
+// Tentukan babak aktif lebih dulu agar label header mengikuti jumlah heat & babak sesungguhnya
+$hasAnyHeat = false;
+$activeRound = null;
+foreach (['Kualifikasi', 'Perempat Final', 'Semi Final', 'Final'] as $rnd) {
+    if (!empty($heatsByRound[$rnd])) {
+        $hasAnyHeat = true;
+        $activeRound = $rnd;
+        break;
+    }
+}
+$activeHeats = $activeRound ? ($heatsByRound[$activeRound] ?? []) : [];
+$roundMeta = $isStartingList
+    ? ['label' => 'FINAL', 'is_direct_final' => true]
+    : \App\Helpers\RollScheduleHelper::resolveRaceBookRoundMeta((string)($activeRound ?: 'Kualifikasi'), $activeHeats, ['race_type' => $raceType ?? '']);
+?>
+
 <!-- KERTAS A4 PREVIEW -->
 <div class="full-page-container w-full max-w-[210mm] min-h-[297mm] bg-white mx-auto shadow-2xl p-[10mm] sm:p-[15mm] text-black">
     
@@ -94,26 +111,13 @@ $raceNumStr = str_pad($classData['race_number'], 3, '0', STR_PAD_LEFT);
             <div class="eh-number">RACE <?= $raceNumStr ?></div>
         </div>
         <div class="eh-center"><div class="eh-title"><?= htmlspecialchars($judul) ?></div></div>
-        <div class="eh-right"><?= $isHeat ? 'PENYISIHAN' : 'FINAL' ?></div>
+        <div class="eh-right"><?= htmlspecialchars($roundMeta['label']) ?></div>
     </div>
 
     <?php if($isHeat): ?>
     <!-- ============================================================ -->
     <!-- KONTEN HEAT -->
     <!-- ============================================================ -->
-    <?php 
-        // Hanya tampilkan babak PALING AWAL yang tersedia (jangan dicampur dengan babak berikutnya)
-        $hasAnyHeat = false;
-        $activeRound = null;
-        foreach(['Kualifikasi', 'Perempat Final', 'Semi Final', 'Final'] as $rnd) {
-            if (!empty($heatsByRound[$rnd])) {
-                $hasAnyHeat = true;
-                $activeRound = $rnd;
-                break;
-            }
-        }
-    ?>
-    
     <?php if(!$hasAnyHeat): ?>
         <div style="text-align:center; padding: 50px; font-weight:bold; color: #888;">BELUM ADA HEAT PADA KELAS INI</div>
     <?php else: ?>
@@ -126,8 +130,12 @@ $raceNumStr = str_pad($classData['race_number'], 3, '0', STR_PAD_LEFT);
                 <div class="round-title">BABAK <?= htmlspecialchars($rnd) ?></div>
             <?php endif; ?>
             
-            <?php foreach($roundHeats as $heatName => $members): ?>
-                <div class="heat-title"><?= htmlspecialchars($heatName) ?> <span style="font-size: 8pt; color: #666; font-weight: normal; margin-left: 10px;">(<?= count($members) ?> Atlet)</span></div>
+            <?php foreach($roundHeats as $heatName => $members):
+                $displayHeatTitle = ($roundMeta['is_direct_final'] && count($roundHeats) === 1 && stripos((string)$heatName, 'heat') === 0)
+                    ? 'Final'
+                    : $heatName;
+            ?>
+                <div class="heat-title"><?= htmlspecialchars($displayHeatTitle) ?> <span style="font-size: 8pt; color: #666; font-weight: normal; margin-left: 10px;">(<?= count($members) ?> Atlet)</span></div>
                 
                 <table class="data-table">
                     <thead>

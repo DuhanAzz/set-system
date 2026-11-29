@@ -415,4 +415,31 @@ class RollScheduleHelper {
             'by_day'  => $byDay,
         ];
     }
+
+    /**
+     * Tentukan label babak pada header Race Book / Peloton berdasarkan babak aktif,
+     * jumlah heat (peserta muat 1 seri -> langsung FINAL), dan jenis lomba.
+     */
+    public static function resolveRaceBookRoundMeta(string $roundName, array $heatsInRound, array $meta = []): array {
+        $rndLower = strtolower(trim($roundName));
+        if ($rndLower === 'final') {
+            return ['label' => 'FINAL', 'is_direct_final' => true];
+        }
+        if ($rndLower === 'semi final') {
+            return ['label' => 'SEMI FINAL', 'is_direct_final' => false];
+        }
+        if ($rndLower === 'perempat final') {
+            return ['label' => 'PEREMPAT FINAL', 'is_direct_final' => false];
+        }
+
+        if (isset($heatsInRound['Final']) || isset($heatsInRound['Starting List']) || count($heatsInRound) <= 1) {
+            return ['label' => 'FINAL', 'is_direct_final' => true];
+        }
+
+        if (($meta['race_type'] ?? '') === 'time_trial') {
+            return ['label' => 'FINAL', 'is_direct_final' => false];
+        }
+
+        return ['label' => 'PENYISIHAN', 'is_direct_final' => false];
+    }
 }

@@ -524,27 +524,7 @@ if ($cc['klub']) $activeColumnsCount++;
                     <?php else: ?>
                         <?php foreach($dayFullBook as $cid => $data): 
                             $meta = $data['meta'];
-                            
-                            $isHeat = true;
-                            if (isset($data['rounds']['Kualifikasi']['Final']) || isset($data['rounds']['Kualifikasi']['Starting List'])) {
-                                $isHeat = false;
-                            } elseif (!isset($data['rounds']['Kualifikasi']) && isset($data['rounds']['Final'])) {
-                                $isHeat = false;
-                            }
-                            
-                            $isTimeTrial = ($meta['race_type'] === 'time_trial');
-                            $raceNumStr = str_pad($meta['nomor'], 3, '0', STR_PAD_LEFT);
-                        ?>
-                            <div class="event-header">
-                                <div class="eh-left-group">
-                                    <div class="eh-number">RACE <?= $raceNumStr ?></div>
-                                    <?php if($pc['show_date']): ?><div class="eh-date"><?= $meta['jadwal'] ?> <span style="margin-left: 5px; font-weight: normal;">(<?= substr($meta['waktu'], 0, 5) ?>)</span></div><?php endif; ?>
-                                </div>
-                                <div class="eh-center"><div class="eh-title"><?= $meta['judul'] ?></div></div>
-                                <div class="eh-right"><?= $isHeat ? 'PENYISIHAN' : 'FINAL' ?></div>
-                            </div>
 
-                            <?php 
                             // Only print the earliest available round for this race
                             $logicalOrder = ['Kualifikasi', 'Perempat Final', 'Semi Final', 'Final'];
                             $earliestRound = [];
@@ -559,7 +539,22 @@ if ($cc['klub']) $activeColumnsCount++;
                                 $earliestRound[$firstKey] = $data['rounds'][$firstKey];
                             }
                             $data['rounds'] = $earliestRound;
-                            ?>
+
+                            $activeRoundName = (string)(array_key_first($data['rounds']) ?: 'Kualifikasi');
+                            $activeHeats = $data['rounds'][$activeRoundName] ?? [];
+                            $roundMeta = \App\Helpers\RollScheduleHelper::resolveRaceBookRoundMeta($activeRoundName, $activeHeats, $meta);
+                            $isHeat = !$roundMeta['is_direct_final'];
+                            $raceNumStr = str_pad($meta['nomor'], 3, '0', STR_PAD_LEFT);
+                        ?>
+                            <div class="event-header">
+                                <div class="eh-left-group">
+                                    <div class="eh-number">RACE <?= $raceNumStr ?></div>
+                                    <?php if($pc['show_date']): ?><div class="eh-date"><?= $meta['jadwal'] ?> <span style="margin-left: 5px; font-weight: normal;">(<?= substr($meta['waktu'], 0, 5) ?>)</span></div><?php endif; ?>
+                                </div>
+                                <div class="eh-center"><div class="eh-title"><?= $meta['judul'] ?></div></div>
+                                <div class="eh-right"><?= htmlspecialchars($roundMeta['label']) ?></div>
+                            </div>
+
                             <?php foreach($data['rounds'] as $rndName => $heats): ?>
                                 
                                 <?php if($isHeat && count($data['rounds']) > 1): ?>
