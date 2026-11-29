@@ -137,6 +137,7 @@ class RollScheduleHelper {
         $hasFinalNameInQual = !empty($qualData['has_final_name']);
 
         $isSingleRoundDistance = $isPemula
+            || strpos($dName, 'relay') !== false
             || strpos($dName, 'eliminasi') !== false
             || strpos($dName, 'ptp') !== false
             || strpos($dName, 'point') !== false
@@ -439,7 +440,8 @@ class RollScheduleHelper {
         }
 
         $raceType = strtolower((string)($meta['race_type'] ?? ''));
-        if (!empty($meta['is_pemula']) || $raceType === 'time_trial' || $raceType === 'endurance') {
+        $distLabel = strtolower((string)($meta['distance_name'] ?? $meta['judul'] ?? ''));
+        if (!empty($meta['is_pemula']) || $raceType === 'time_trial' || $raceType === 'endurance' || strpos($distLabel, 'relay') !== false) {
             return ['label' => 'FINAL', 'is_direct_final' => false];
         }
 

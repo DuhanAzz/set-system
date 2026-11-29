@@ -149,10 +149,11 @@ foreach ($rawData as $row) {
         
         $fullBook[$cid] = [
             'meta' => [
-                'nomor'       => $row['race_number'],
-                'judul'       => empty($judulParts) ? "RACE " . $row['race_number'] : implode(" - ", $judulParts),
-                'mechanism'   => $mechData['mechanism'],
-                'race_type'   => $mechData['race_type'],
+                'nomor'         => $row['race_number'],
+                'judul'         => empty($judulParts) ? "RACE " . $row['race_number'] : implode(" - ", $judulParts),
+                'distance_name' => $row['distance_name'] ?? '',
+                'mechanism'     => $mechData['mechanism'],
+                'race_type'     => $mechData['race_type'],
                 'jadwal'      => $dateRange,
                 'waktu'       => $row['race_time'] ?? '00:00',
                 'is_pemula'   => $isPemula,

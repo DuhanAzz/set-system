@@ -30,7 +30,7 @@ class RollPelotonController extends Controller {
         if (in_array($distanceName, self::$TIME_TRIAL_DISTANCES)) {
             return ['mechanism' => 'starting_list', 'race_type' => 'time_trial'];
         }
-        if (in_array($distanceName, self::$STARTING_LIST_DISTANCES)) {
+        if (in_array($distanceName, self::$STARTING_LIST_DISTANCES) || stripos($distanceName, 'relay') !== false) {
             return ['mechanism' => 'starting_list', 'race_type' => 'endurance'];
         }
         return ['mechanism' => 'heat', 'race_type' => 'sprint'];
