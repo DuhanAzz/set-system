@@ -201,10 +201,12 @@ class RollRefereeHelper {
                     $tmStatusLabel = ($isRelayDist && $estimatedHeats > 1)
                         ? ($estimatedHeats . ' Seri Final')
                         : 'Langsung Final';
-                } elseif ($isDttDist) {
+                } elseif ($isDttDist || $isRelayDist) {
                     $tmStatus = 'heat';
-                    $dttCfgRow = RollScheduleHelper::resolveDttConfig($cls, $eventSchedConfig);
-                    $tmStatusLabel = $estimatedHeats . ' Pair Kualifikasi → Final (Top ' . (int)$dttCfgRow['final_quota'] . ')';
+                    $roundCfgRow = RollScheduleHelper::resolveRoundModeConfig($cls, $eventSchedConfig);
+                    $tmStatusLabel = $isDttDist
+                        ? ($estimatedHeats . ' Pair Kualifikasi → Final (Top ' . (int)$roundCfgRow['final_quota'] . ')')
+                        : ($estimatedHeats . ' Seri Kualifikasi → Final (Top ' . (int)$roundCfgRow['final_quota'] . ' Tim)');
                 } else {
                     $tmStatus = 'heat';
                     $tmStatusLabel = $estimatedHeats . ' Seri Heat';

@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../app/Core/Controller.php';
 require_once __DIR__ . '/../app/Core/Database.php';
+require_once __DIR__ . '/../app/Helpers/RollTeamHelper.php';
 require_once __DIR__ . '/../app/Helpers/RollScheduleHelper.php';
 require_once __DIR__ . '/../app/Roll/Controllers/Admin/RollPelotonController.php';
 
@@ -125,5 +126,75 @@ $check($tsMeta3['label'] === 'KUALIFIKASI' && $tsMeta3['is_direct_final'] === fa
 
 $tsProj = RollScheduleHelper::projectRoundsForClass(['distance_name' => 'Team Sprint (Pair) 500m +D', 'roller_name' => 'Speed', 'max_lanes' => 4], [], 12, $cfgDirect);
 $check($tsProj['qual_heats'] === 3 && $tsProj['qf_heats'] === 0 && $tsProj['sf_heats'] === 0 && $tsProj['final_heats'] === 1, 'Team Sprint Pair 12 teams projects 3 Kualifikasi -> 1 Final without QF/SF');
+
+// 7. Relay 3000m configurable mode (direct_final vs preliminary_final, per-class override, team-count aware)
+$cfgRelayPrelim = RollScheduleHelper::sanitizeConfig(['relay_mode' => 'preliminary_final', 'relay_final_quota' => 4]);
+$check($cfgRelayPrelim['relay_mode'] === 'preliminary_final' && $cfgRelayPrelim['relay_final_quota'] === 4, 'Default sanitized relay config works');
+
+$mechRelayPrelim = RollPelotonController::getMechanism('Relay 3000m', 'Speed', [
+    'class_info' => ['dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 4],
+    'event_cfg' => $cfgDirect,
+    'paid_units' => 6,
+]);
+$check($mechRelayPrelim['mechanism'] === 'heat' && $mechRelayPrelim['race_type'] === 'endurance', 'Relay preliminary (6 teams > 4) yields heat');
+
+$mechRelaySmall = RollPelotonController::getMechanism('Relay 3000m', 'Speed', [
+    'class_info' => ['dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 4],
+    'event_cfg' => $cfgDirect,
+    'paid_units' => 4,
+]);
+$check($mechRelaySmall['mechanism'] === 'starting_list', 'Relay (4 teams <= quota 4) stays direct Final');
+
+$relaySched = RollScheduleHelper::calculateSchedule(
+    [
+        [
+            'id' => 201,
+            'race_number' => '201',
+            'distance_name' => 'Relay 3000m',
+            'group_name' => 'KU D',
+            'roller_name' => 'Speed',
+            'gender' => 'Putra',
+            'max_lanes' => 4,
+            'dtt_mode' => 'preliminary_final',
+            'dtt_final_quota' => 4,
+        ],
+    ],
+    [],
+    [201 => 7], // 7 teams
+    ['start_times' => [2 => '08:00']],
+    $cfgDirect
+);
+$relayItems = $relaySched['by_day'][2]['items'] ?? [];
+$check(count($relayItems) === 2, 'Relay 7 teams (preliminary_final Top 4) generates 2 timeline items (Kualifikasi & Final)');
+$check($relayItems[0]['round_name'] === 'Kualifikasi' && $relayItems[0]['heats'] === 2, 'Relay Qualifikasi has ceil(7/4)=2 heats');
+$check($relayItems[1]['round_name'] === 'Final' && $relayItems[1]['heats'] === 1, 'Relay Final Top 4 has ceil(4/4)=1 heat');
+
+// Ensure RaceBook counts Relay TEAMS (not 24 athletes) when resolving KUALIFIKASI vs FINAL
+$relayMembers4Teams = [];
+for ($t = 1; $t <= 4; $t++) {
+    for ($m = 1; $m <= 4; $m++) {
+        $relayMembers4Teams[] = ['skater_id' => $t * 10 + $m, 'team_name' => "Tim {$t}", 'team_group_id' => "tg_{$t}"];
+    }
+}
+$rbRelay4Teams = RollScheduleHelper::resolveRaceBookRoundMeta('Kualifikasi', [
+    'Heat 1' => array_slice($relayMembers4Teams, 0, 8),
+    'Heat 2' => array_slice($relayMembers4Teams, 8, 8),
+], ['distance_name' => 'Relay 3000m', 'roller_name' => 'Speed', 'dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 4]);
+$check($rbRelay4Teams['label'] === 'FINAL', 'Relay with 4 teams (16 athletes) <= quota 4 resolves FINAL, not KUALIFIKASI');
+
+$relayMembers6Teams = $relayMembers4Teams;
+for ($t = 5; $t <= 6; $t++) {
+    for ($m = 1; $m <= 4; $m++) {
+        $relayMembers6Teams[] = ['skater_id' => $t * 10 + $m, 'team_name' => "Tim {$t}", 'team_group_id' => "tg_{$t}"];
+    }
+}
+$rbRelay6Teams = RollScheduleHelper::resolveRaceBookRoundMeta('Kualifikasi', [
+    'Heat 1' => array_slice($relayMembers6Teams, 0, 12),
+    'Heat 2' => array_slice($relayMembers6Teams, 12, 12),
+], ['distance_name' => 'Relay 3000m', 'roller_name' => 'Speed', 'dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 4]);
+$check($rbRelay6Teams['label'] === 'KUALIFIKASI' && $rbRelay6Teams['is_direct_final'] === false, 'Relay with 6 teams > quota 4 resolves KUALIFIKASI');
+
+$advRelay = RollScheduleHelper::resolveDefaultAdvancement('Kualifikasi', 'Relay 3000m', [], ['dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 4], $cfgDirect);
+$check($advRelay['next_round'] === 'Final' && $advRelay['count'] === 4 && $advRelay['rule'] === 'overall', 'Relay advancement defaults to Final Top 4 overall');
 
 echo "ALL CHECKS PASSED ({$passed} assertions)\n";

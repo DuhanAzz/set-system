@@ -204,19 +204,26 @@
                         
                         // Deteksi default mekanisme (Pemula 300m disamakan dengan 300m kategori lain)
                         $isPemulaNon300 = (stripos($clsGroup['category_name'], 'Pemula') !== false && stripos($clsGroup['distance_name'], '300') === false);
-                        $isDttRow = !$isPemulaNon300 && \App\Helpers\RollScheduleHelper::isDttClass((string)($clsGroup['distance_name'] ?? ''));
+                        $distNameRow = (string)($clsGroup['distance_name'] ?? '');
+                        $isConfigurableRound = !$isPemulaNon300 && \App\Helpers\RollScheduleHelper::isConfigurableRoundClass($distNameRow);
+                        $isRelayRow = $isConfigurableRound && \App\Helpers\RollScheduleHelper::isRelayClass($distNameRow);
                         $evCfg = $eventSchedConfig ?? \App\Helpers\RollScheduleHelper::defaultConfig();
-                        $resolvedDtt = $isDttRow ? \App\Helpers\RollScheduleHelper::resolveDttConfig($clsGroup, $evCfg) : null;
+                        $evRoundMode = $isRelayRow ? ($evCfg['relay_mode'] ?? 'direct_final') : ($evCfg['dtt_mode'] ?? 'direct_final');
+                        $evRoundQuota = $isRelayRow ? (int)($evCfg['relay_final_quota'] ?? 4) : (int)($evCfg['dtt_final_quota'] ?? 8);
+                        $rowPaidUnits = $isRelayRow ? (int)($clsGroup['total_teams'] ?? 0) : (int)$clsGroup['total_entries'];
+                        $rowDefaultLanes = $isRelayRow ? 4 : 2;
+                        $rowUnitLabel = $isRelayRow ? 'Tim' : 'atlet';
+                        $resolvedRoundCfg = $isConfigurableRound ? \App\Helpers\RollScheduleHelper::resolveRoundModeConfig($clsGroup, $evCfg) : null;
                         if ($isPemulaNon300) {
                             $defaultMech = 'starting_list';
                         } else {
                             $defaultMech = \App\Roll\Controllers\Admin\RollPelotonController::getMechanism(
-                                (string)$clsGroup['distance_name'],
+                                $distNameRow,
                                 (string)$category,
                                 [
                                     'class_info' => $clsGroup,
                                     'event_cfg'  => $evCfg,
-                                    'paid_units' => (int)$clsGroup['total_entries'],
+                                    'paid_units' => $rowPaidUnits,
                                 ]
                             )['mechanism'];
                         }
@@ -239,10 +246,13 @@
                                             <?php if((int)$clsGroup['total_pa'] > 0 || (int)$clsGroup['total_pi'] > 0): ?>
                                                 (Pa: <?= (int)$clsGroup['total_pa'] ?>, Pi: <?= (int)$clsGroup['total_pi'] ?>)
                                             <?php endif; ?>
+                                            <?php if($isRelayRow && $rowPaidUnits > 0): ?>
+                                                • <?= $rowPaidUnits ?> Tim
+                                            <?php endif; ?>
                                         </span>
-                                        <?php if ($isDttRow): ?>
+                                        <?php if ($isConfigurableRound): ?>
                                             <span class="dtt-status-badge px-1.5 py-0.5 rounded <?= ($defaultMech === 'heat') ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700' ?>">
-                                                <?= ($defaultMech === 'heat') ? '🔥 Penyisihan → Final (Top ' . (int)$resolvedDtt['final_quota'] . ')' : '🏁 Langsung Final' ?>
+                                                <?= ($defaultMech === 'heat') ? '🔥 Penyisihan → Final (Top ' . (int)$resolvedRoundCfg['final_quota'] . ($isRelayRow ? ' Tim' : '') . ')' : '🏁 Langsung Final' ?>
                                             </span>
                                         <?php endif; ?>
                                     </div>
@@ -251,27 +261,29 @@
                             
                             <form class="flex flex-wrap items-center gap-2 form-generate-single"
                                   data-class-ids="<?= $classIdsJson ?>"
-                                  data-is-dtt="<?= $isDttRow ? '1' : '0' ?>"
-                                  data-paid-entries="<?= (int)$clsGroup['total_entries'] ?>"
-                                  data-ev-dtt-mode="<?= htmlspecialchars((string)($evCfg['dtt_mode'] ?? 'direct_final')) ?>"
-                                  data-ev-dtt-quota="<?= (int)($evCfg['dtt_final_quota'] ?? 8) ?>">
-                                <?php if ($isDttRow):
+                                  data-is-dtt="<?= $isConfigurableRound ? '1' : '0' ?>"
+                                  data-paid-entries="<?= $rowPaidUnits ?>"
+                                  data-default-lanes="<?= $rowDefaultLanes ?>"
+                                  data-unit-label="<?= $isRelayRow ? ' Tim' : '' ?>"
+                                  data-ev-dtt-mode="<?= htmlspecialchars((string)$evRoundMode) ?>"
+                                  data-ev-dtt-quota="<?= $evRoundQuota ?>">
+                                <?php if ($isConfigurableRound):
                                     $clsDttMode = (string)($clsGroup['dtt_mode'] ?? '');
                                     $clsDttQuota = (int)($clsGroup['dtt_final_quota'] ?? 0);
-                                    $showQuotaInput = ($resolvedDtt['mode'] === 'preliminary_final');
+                                    $showQuotaInput = ($resolvedRoundCfg['mode'] === 'preliminary_final');
                                 ?>
                                 <div class="flex items-center gap-1.5 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
-                                    <select name="dtt_mode" class="dtt-mode-select bg-transparent border-0 text-[11px] font-black text-amber-900 py-0.5 pl-0 pr-5 focus:ring-0" title="Mode DTT 200m untuk kelas ini">
-                                        <option value="" <?= $clsDttMode === '' ? 'selected' : '' ?>>⚙️ Ikut Event (<?= ($evCfg['dtt_mode'] ?? 'direct_final') === 'preliminary_final' ? 'Penyisihan' : 'Final' ?>)</option>
+                                    <select name="dtt_mode" class="dtt-mode-select bg-transparent border-0 text-[11px] font-black text-amber-900 py-0.5 pl-0 pr-5 focus:ring-0" title="Mode babak untuk kelas ini">
+                                        <option value="" <?= $clsDttMode === '' ? 'selected' : '' ?>>⚙️ Ikut Event (<?= $evRoundMode === 'preliminary_final' ? 'Penyisihan' : 'Final' ?>)</option>
                                         <option value="direct_final" <?= $clsDttMode === 'direct_final' ? 'selected' : '' ?>>🏁 Langsung Final</option>
                                         <option value="preliminary_final" <?= $clsDttMode === 'preliminary_final' ? 'selected' : '' ?>>🔥 Ada Penyisihan → Final</option>
                                     </select>
                                     <div class="dtt-quota-wrap flex items-center gap-1 <?= $showQuotaInput ? '' : 'hidden' ?>">
                                         <span class="text-[10px] font-bold text-amber-800">Top</span>
-                                        <input type="number" name="dtt_final_quota" min="2" max="32"
-                                               value="<?= $clsDttQuota > 0 ? $clsDttQuota : (int)($evCfg['dtt_final_quota'] ?? 8) ?>"
+                                        <input type="number" name="dtt_final_quota" min="2" max="<?= $isRelayRow ? 16 : 32 ?>"
+                                               value="<?= $clsDttQuota > 0 ? $clsDttQuota : $evRoundQuota ?>"
                                                class="dtt-quota-input w-12 border-amber-300 rounded text-[11px] font-black text-amber-900 py-0.5 px-1 text-center focus:ring-amber-500"
-                                               title="Jumlah atlet lolos ke Final DTT 200m">
+                                               title="Jumlah <?= $rowUnitLabel ?> lolos ke Final">
                                     </div>
                                 </div>
                                 <?php endif; ?>
@@ -359,13 +371,15 @@ document.addEventListener('DOMContentLoaded', function() {
         const dttSelect = form.querySelector('.dtt-mode-select');
         const dttQuotaInput = form.querySelector('.dtt-quota-input');
         const dttQuotaWrap = form.querySelector('.dtt-quota-wrap');
+        const defaultLanes = form.getAttribute('data-default-lanes') || '2';
+        const unitLabel = form.getAttribute('data-unit-label') || '';
         const badge = form.closest('.flex-col, .sm\\:flex-row')?.parentElement?.querySelector('.dtt-status-badge')
             || form.parentElement?.querySelector('.dtt-status-badge');
 
         if (isDtt) {
-            // Untuk DTT, DB/config event menjadi sumber kebenaran agar Generate All selaras
+            // Untuk DTT/Relay, DB/config event menjadi sumber kebenaran agar Generate All selaras
             localStorage.setItem('roll_mech_' + classIds, mechSelect.value);
-            localStorage.setItem('roll_lanes_' + classIds, lanesInput.value || '2');
+            localStorage.setItem('roll_lanes_' + classIds, lanesInput.value || defaultLanes);
         } else {
             // Restore state non-DTT
             const savedMech = localStorage.getItem('roll_mech_' + classIds);
@@ -383,7 +397,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const syncDttSetting = async () => {
                 const rawMode = dttSelect.value;
                 const effMode = rawMode || (form.getAttribute('data-ev-dtt-mode') || 'direct_final');
-                const quotaVal = Math.max(2, Math.min(32, parseInt(dttQuotaInput?.value || form.getAttribute('data-ev-dtt-quota') || '8', 10) || 8));
+                const maxCap = parseInt(dttQuotaInput?.max || '32', 10) || 32;
+                const quotaVal = Math.max(2, Math.min(maxCap, parseInt(dttQuotaInput?.value || form.getAttribute('data-ev-dtt-quota') || '8', 10) || 8));
                 const paidEntries = parseInt(form.getAttribute('data-paid-entries') || '0', 10) || 0;
                 const willBePrelim = (effMode === 'preliminary_final') && (paidEntries === 0 || paidEntries > quotaVal);
 
@@ -392,18 +407,18 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
                 mechSelect.value = willBePrelim ? 'heat' : 'starting_list';
                 if (willBePrelim) {
-                    lanesInput.value = '2';
+                    lanesInput.value = defaultLanes;
                 }
                 mechSelect.dispatchEvent(new Event('change'));
                 localStorage.setItem('roll_mech_' + classIds, mechSelect.value);
-                localStorage.setItem('roll_lanes_' + classIds, lanesInput.value || '2');
+                localStorage.setItem('roll_lanes_' + classIds, lanesInput.value || defaultLanes);
 
                 if (badge) {
                     badge.className = 'dtt-status-badge px-1.5 py-0.5 rounded ' + (willBePrelim ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700');
                     badge.textContent = willBePrelim
-                        ? `🔥 Penyisihan → Final (Top ${quotaVal})`
+                        ? `🔥 Penyisihan → Final (Top ${quotaVal}${unitLabel})`
                         : (effMode === 'preliminary_final' && paidEntries > 0 && paidEntries <= quotaVal
-                            ? `🏁 Langsung Final (≤ ${quotaVal} atlet)`
+                            ? `🏁 Langsung Final (≤ ${quotaVal}${unitLabel || ' atlet'})`
                             : '🏁 Langsung Final');
                 }
 

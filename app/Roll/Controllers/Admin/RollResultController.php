@@ -170,10 +170,10 @@ class RollResultController extends Controller {
                 $stmtRes = $db->prepare("
                     SELECT r.id as result_id, p.skater_id, s.skater_name, c.club_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi, p.start_grid, e.bib_number,
                            r.time, r.rank, r.point, COALESCE(r.status, 'OK') as status, COALESCE(r.is_official, 0) as is_official,
-                           p.heat_name, e.team_name, p.race_class_id, r.print_round_name
+                           p.heat_name, e.id as entry_id, e.team_name, e.team_group_id, e.team_role, e.created_at, p.race_class_id, r.print_round_name
                     FROM roll_pelotons p
                     JOIN roll_skaters s ON p.skater_id = s.id
-                    LEFT JOIN roll_clubs c ON s.club_id = c.id
+                    LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
                     LEFT JOIN roll_event_results r ON p.skater_id = r.skater_id AND p.race_class_id = r.race_class_id AND p.event_id = r.event_id AND p.heat_name = r.heat_name AND p.round = r.round
                     LEFT JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
                     WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
@@ -1491,6 +1491,30 @@ class RollResultController extends Controller {
                     $rawResults = $stmtTimes->fetchAll(PDO::FETCH_ASSOC);
 
                     // Group results (By Team for Relay, By Skater for Individual)
+                    $skaterToTeamIds = [];
+                    if ($isRelay) {
+                        $stmtTeamFull = $db->prepare("
+                            SELECT e.id as entry_id, p.race_class_id, p.skater_id, e.team_name, e.team_group_id, e.team_role, e.created_at
+                            FROM roll_pelotons p
+                            JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                            WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
+                            ORDER BY p.start_grid ASC, e.id ASC
+                        ");
+                        $stmtTeamFull->execute([$eventId, $classId, $current_round_name]);
+                        $pelTeamRows = $stmtTeamFull->fetchAll(PDO::FETCH_ASSOC);
+                        foreach ($pelTeamRows as &$ptr) {
+                            $ptr['distance_name'] = $distName;
+                        }
+                        unset($ptr);
+                        $teamQuotasAdv = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId);
+                        foreach (\App\Helpers\RollTeamHelper::groupEntriesByTeam($pelTeamRows, $teamQuotasAdv) as $tg) {
+                            $mIds = array_values(array_unique(array_filter(array_map('intval', array_column($tg['members'], 'skater_id')))));
+                            foreach ($mIds as $mId) {
+                                $skaterToTeamIds[$mId] = $mIds;
+                            }
+                        }
+                    }
+
                     $groupedResults = [];
                     foreach ($rawResults as $r) {
                         if ($isRelay) {
@@ -1501,9 +1525,13 @@ class RollResultController extends Controller {
                         
                         if (!isset($groupedResults[$teamKey])) {
                             $groupedResults[$teamKey] = $r;
-                            $groupedResults[$teamKey]['group_skater_ids'] = [];
+                            $groupedResults[$teamKey]['group_skater_ids'] = $isRelay && !empty($skaterToTeamIds[(int)$r['skater_id']])
+                                ? $skaterToTeamIds[(int)$r['skater_id']]
+                                : [];
                         }
-                        $groupedResults[$teamKey]['group_skater_ids'][] = $r['skater_id'];
+                        if (!in_array((int)$r['skater_id'], array_map('intval', $groupedResults[$teamKey]['group_skater_ids']), true)) {
+                            $groupedResults[$teamKey]['group_skater_ids'][] = $r['skater_id'];
+                        }
                     }
                     $results = array_values($groupedResults);
 
@@ -1666,10 +1694,11 @@ class RollResultController extends Controller {
                     $stmtMax->execute([$classId]);
                     $maxPerHeat = (int)$stmtMax->fetchColumn();
                     $isDttFinalPairing = \App\Helpers\RollScheduleHelper::isDttClass((string)$distName);
+                    $isRelayClassAdv = \App\Helpers\RollScheduleHelper::isRelayClass((string)$distName);
                     if ($isDttFinalPairing && ($maxPerHeat <= 0 || $maxPerHeat > 2)) {
                         $maxPerHeat = 2;
                     } elseif ($maxPerHeat <= 0) {
-                        $maxPerHeat = 6;
+                        $maxPerHeat = $isRelayClassAdv ? 4 : 6;
                     }
 
                     $totalGroups = count($passed_groups);

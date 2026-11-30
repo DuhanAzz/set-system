@@ -133,7 +133,7 @@ $eventDateStart = $row['event_date_start'] ?? '';
                         </div>
                     </div>
 
-                    <!-- Pengaturan Default DTT 200m -->
+                    <!-- Pengaturan Default DTT 200m & Relay -->
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs pt-2 border-t border-indigo-200/70">
                         <div class="sm:col-span-2">
                             <label class="block text-[10px] font-bold text-indigo-900 mb-1">Mode Default DTT 200m (Bisa Diatur Berbeda Per Kelas/KU):</label>
@@ -143,8 +143,21 @@ $eventDateStart = $row['event_date_start'] ?? '';
                             </select>
                         </div>
                         <div>
-                            <label class="block text-[10px] font-bold text-indigo-900 mb-1">Kuota Final DTT</label>
+                            <label class="block text-[10px] font-bold text-indigo-900 mb-1">Kuota Final DTT (Atlet)</label>
                             <input type="number" min="2" max="32" name="dtt_final_quota" value="<?= (int)($schedSaved['dtt_final_quota'] ?? 8) ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jumlah atlet tercepat dari penyisihan yang lolos ke Final DTT (tetap berjalan pair 2 atlet/heat)">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs pt-2 border-t border-indigo-200/70">
+                        <div class="sm:col-span-2">
+                            <label class="block text-[10px] font-bold text-indigo-900 mb-1">Mode Default Relay (Bisa Diatur Berbeda Per Kelas/KU):</label>
+                            <select name="relay_mode" class="w-full rounded-lg border-slate-300 text-xs font-bold text-slate-700">
+                                <option value="direct_final" <?= ($schedSaved['relay_mode'] ?? 'direct_final') === 'direct_final' ? 'selected' : '' ?>>🏁 Langsung Final (Timed Final)</option>
+                                <option value="preliminary_final" <?= ($schedSaved['relay_mode'] ?? 'direct_final') === 'preliminary_final' ? 'selected' : '' ?>>🔥 Ada Babak Penyisihan → Final</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-indigo-900 mb-1">Kuota Final Relay (Tim)</label>
+                            <input type="number" min="2" max="16" name="relay_final_quota" value="<?= (int)($schedSaved['relay_final_quota'] ?? 4) ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jumlah tim tercepat dari penyisihan yang lolos ke Final Relay">
                         </div>
                     </div>
 

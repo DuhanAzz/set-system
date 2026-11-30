@@ -29,19 +29,21 @@ class RollPelotonController extends Controller {
         if (stripos($rollerName, 'Pemula') !== false && stripos($distanceName, '300') === false) {
             return ['mechanism' => 'starting_list', 'race_type' => 'endurance'];
         }
-        if (in_array($distanceName, self::$TIME_TRIAL_DISTANCES) || \App\Helpers\RollScheduleHelper::isDttClass($distanceName)) {
+        $isDtt = in_array($distanceName, self::$TIME_TRIAL_DISTANCES) || \App\Helpers\RollScheduleHelper::isDttClass($distanceName);
+        $isRelay = \App\Helpers\RollScheduleHelper::isRelayClass($distanceName);
+        if ($isDtt || $isRelay) {
             $classInfo = is_array($dttOpts['class_info'] ?? null) ? $dttOpts['class_info'] : [];
             $classInfo['distance_name'] = $classInfo['distance_name'] ?? $distanceName;
             $classInfo['roller_name'] = $classInfo['roller_name'] ?? $rollerName;
             $eventCfg = is_array($dttOpts['event_cfg'] ?? null) ? $dttOpts['event_cfg'] : [];
             $paidUnits = (int)($dttOpts['paid_units'] ?? 0);
 
-            if (\App\Helpers\RollScheduleHelper::shouldDttHavePreliminary($classInfo, $paidUnits, $eventCfg)) {
-                return ['mechanism' => 'heat', 'race_type' => 'time_trial'];
-            }
-            return ['mechanism' => 'starting_list', 'race_type' => 'time_trial'];
+            $mech = \App\Helpers\RollScheduleHelper::shouldHavePreliminary($classInfo, $paidUnits, $eventCfg)
+                ? 'heat'
+                : 'starting_list';
+            return ['mechanism' => $mech, 'race_type' => $isDtt ? 'time_trial' : 'endurance'];
         }
-        if (in_array($distanceName, self::$STARTING_LIST_DISTANCES) || stripos($distanceName, 'relay') !== false) {
+        if (in_array($distanceName, self::$STARTING_LIST_DISTANCES)) {
             return ['mechanism' => 'starting_list', 'race_type' => 'endurance'];
         }
         return ['mechanism' => 'heat', 'race_type' => 'sprint'];
@@ -134,6 +136,35 @@ class RollPelotonController extends Controller {
         $stmtClasses->execute([$eventId]);
         $allClasses = $stmtClasses->fetchAll(\PDO::FETCH_ASSOC);
 
+        // Hitung jumlah tim lunas akurat per kelas untuk kelas beregu (Relay/Pair/TTT)
+        $teamCountByClass = [];
+        try {
+            \App\Helpers\RollTeamHelper::ensureColumns($db);
+            $teamQuotasGlobal = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId);
+            $stmtTeamsAll = $db->prepare("
+                SELECT e.id as entry_id, e.race_class_id, e.skater_id, e.team_name, e.team_group_id, e.team_role, e.created_at, d.distance_name
+                FROM roll_entries e
+                JOIN roll_event_details ed ON e.race_class_id = ed.id
+                LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+                JOIN roll_skaters s ON e.skater_id = s.id
+                LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+                WHERE e.event_id = ?
+                  AND (LOWER(COALESCE(d.distance_name, '')) LIKE '%relay%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%pair%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%ttt%')
+                  AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+                ORDER BY e.id ASC
+            ");
+            $stmtTeamsAll->execute([$eventId]);
+            $teamRowsByClass = [];
+            foreach ($stmtTeamsAll->fetchAll(PDO::FETCH_ASSOC) as $tr) {
+                $teamRowsByClass[(int)$tr['race_class_id']][] = $tr;
+            }
+            foreach ($teamRowsByClass as $rcId => $rows) {
+                $teamCountByClass[$rcId] = count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($rows, $teamQuotasGlobal));
+            }
+        } catch (\Throwable $e) {}
+
         $groupedClasses = [];
         foreach ($allClasses as $cls) {
             $cat = $cls['roller_name'] ?: 'Lainnya';
@@ -152,6 +183,7 @@ class RollPelotonController extends Controller {
                     'dtt_mode' => $cls['dtt_mode'] ?? null,
                     'dtt_final_quota' => !empty($cls['dtt_final_quota']) ? (int)$cls['dtt_final_quota'] : null,
                     'total_entries' => 0,
+                    'total_teams' => 0,
                     'total_pa' => 0,
                     'total_pi' => 0,
                     'classes' => [],
@@ -162,6 +194,7 @@ class RollPelotonController extends Controller {
             $entries = (int)$cls['total_entries'];
             $groupedClasses[$cat][$groupKey]['classes'][] = $cls['class_id'];
             $groupedClasses[$cat][$groupKey]['total_entries'] += $entries;
+            $groupedClasses[$cat][$groupKey]['total_teams'] += (int)($teamCountByClass[(int)$cls['class_id']] ?? 0);
             
             $groupedClasses[$cat][$groupKey]['total_pa'] += (int)$cls['total_pa_entries'];
             $groupedClasses[$cat][$groupKey]['total_pi'] += (int)$cls['total_pi_entries'];
@@ -608,19 +641,32 @@ class RollPelotonController extends Controller {
             $stmtEvCfg->execute([$eventId]);
             $eventCfg = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($stmtEvCfg->fetchColumn() ?: null);
 
+            $distName = (string)($info['distance_name'] ?? '');
+            $isTeamDistance = (\App\Helpers\RollTeamHelper::classifyDistance($distName) !== null);
+            $teamQuotas = $isTeamDistance ? \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId) : [];
+            $groupedTeams = [];
+            if ($isTeamDistance && $totalAthletes > 0) {
+                foreach ($athletes as &$aPre) {
+                    $aPre['distance_name'] = $distName;
+                }
+                unset($aPre);
+                $groupedTeams = \App\Helpers\RollTeamHelper::groupEntriesByTeam($athletes, $teamQuotas);
+            }
+            $paidUnitsCount = $isTeamDistance ? count($groupedTeams) : $totalAthletes;
+
             $mechanism = $overrideMechanism;
             if (empty($mechanism)) {
-                $mechResult = self::getMechanism($info['distance_name'] ?? '', $info['roller_name'] ?? '', [
+                $mechResult = self::getMechanism($distName, $info['roller_name'] ?? '', [
                     'class_info' => $info,
                     'event_cfg'  => $eventCfg,
-                    'paid_units' => $totalAthletes,
+                    'paid_units' => $paidUnitsCount,
                 ]);
                 $mechanism = $mechResult['mechanism'];
                 
                 if ($maxLanesParam > 0) {
                     $maxLanes = $maxLanesParam;
                 } else {
-                    $maxLanes = self::getDefaultMaxLanes($info['distance_name'] ?? '', $info['roller_name'] ?? '');
+                    $maxLanes = self::getDefaultMaxLanes($distName, $info['roller_name'] ?? '');
                 }
             } else {
                 $maxLanes = $maxLanesParam;
@@ -634,22 +680,13 @@ class RollPelotonController extends Controller {
                 $stmtUpdate->execute([$maxLanes, $classId]);
             }
             
-            $distName = (string)($info['distance_name'] ?? '');
-            $isTeamDistance = (\App\Helpers\RollTeamHelper::classifyDistance($distName) !== null);
             $teamSize = $isTeamDistance ? 2 : 1; // >1 flag untuk skip shuffle anggota regu di bawah
-            $teamQuotas = $isTeamDistance ? \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId) : [];
 
             if ($totalAthletes > 0) {
                 $flatTeams = [];
                 $clubTeams = [];
 
                 if ($isTeamDistance) {
-                    foreach ($athletes as &$aRef) {
-                        $aRef['distance_name'] = $distName;
-                    }
-                    unset($aRef);
-
-                    $groupedTeams = \App\Helpers\RollTeamHelper::groupEntriesByTeam($athletes, $teamQuotas);
                     if ($algorithm === 'random') {
                         shuffle($groupedTeams);
                         foreach ($groupedTeams as $tg) {

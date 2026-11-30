@@ -104,27 +104,38 @@
             $is_official = 0;
             $isDTT = false;
             $isSprint = false;
-            $isDttClass = \App\Helpers\RollScheduleHelper::isDttClass((string)($raceInfo['distance_name'] ?? ''));
-            $dttClassCfg = $isDttClass
-                ? \App\Helpers\RollScheduleHelper::resolveDttConfig(is_array($raceInfo) ? $raceInfo : [], $eventSchedConfig ?? [])
+            $distNameRes = (string)($raceInfo['distance_name'] ?? '');
+            $isConfigurableRound = \App\Helpers\RollScheduleHelper::isConfigurableRoundClass($distNameRes);
+            $isRelayConfig = \App\Helpers\RollScheduleHelper::isRelayClass($distNameRes);
+            $roundUnitCount = count($raw_results ?? []);
+            if ($isRelayConfig && !empty($raw_results)) {
+                $resRowsForCount = $raw_results;
+                foreach ($resRowsForCount as &$rc) {
+                    $rc['distance_name'] = $distNameRes;
+                }
+                unset($rc);
+                $roundUnitCount = count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($resRowsForCount));
+            }
+            $dttClassCfg = $isConfigurableRound
+                ? \App\Helpers\RollScheduleHelper::resolveRoundModeConfig(is_array($raceInfo) ? $raceInfo : [], $eventSchedConfig ?? [])
                 : null;
-            $dttHasPrelim = $isDttClass && \App\Helpers\RollScheduleHelper::shouldDttHavePreliminary(
+            $dttHasPrelim = $isConfigurableRound && \App\Helpers\RollScheduleHelper::shouldHavePreliminary(
                 [
-                    'distance_name'   => $raceInfo['distance_name'] ?? '',
+                    'distance_name'   => $distNameRes,
                     'roller_name'     => $raceInfo['skate_class_name'] ?? '',
                     'group_name'      => $raceInfo['group_name'] ?? '',
                     'dtt_mode'        => $raceInfo['dtt_mode'] ?? null,
                     'dtt_final_quota' => $raceInfo['dtt_final_quota'] ?? null,
                 ],
-                count($raw_results ?? []),
+                $roundUnitCount,
                 $eventSchedConfig ?? []
             );
             if(!empty($heatsData)): 
                 $firstHeat = !empty($heatsData) ? array_key_first($heatsData) : null;
                 $is_official = (!empty($firstHeat) && !empty($heatsData[$firstHeat][0])) ? ($heatsData[$firstHeat][0]['is_official'] ?? 0) : 0; 
                 
-                if ($isDttClass) {
-                    // Jika mode DTT Langsung Final atau peloton sudah bertanda 'Final', panel saring babak tidak ditampilkan
+                if ($isConfigurableRound) {
+                    // Jika mode Langsung Final atau peloton sudah bertanda 'Final', panel saring babak tidak ditampilkan
                     $isDTT = (!$dttHasPrelim || isset($heatsData['Final']));
                     $isSprint = !$isDTT;
                 } else {
@@ -159,9 +170,9 @@
                         <?php if (($raceInfo['category_name'] ?? '') === 'EKSEBISI'): ?>
                             <span class="text-red-400 bg-red-400/10 px-2 py-0.5 rounded border border-red-400/30 ml-2">🚨 EKSEBISI</span>
                         <?php endif; ?>
-                        <?php if (!empty($isDttClass) && !empty($dttClassCfg)): ?>
+                        <?php if (!empty($isConfigurableRound) && !empty($dttClassCfg)): ?>
                             <span class="<?= $dttHasPrelim ? 'text-amber-300 bg-amber-400/10 border-amber-400/30' : 'text-sky-300 bg-sky-400/10 border-sky-400/30' ?> px-2 py-0.5 rounded border text-[10px]">
-                                <?= $dttHasPrelim ? '🔥 Penyisihan → Final (Top ' . (int)$dttClassCfg['final_quota'] . ')' : '🏁 Langsung Final' ?>
+                                <?= $dttHasPrelim ? '🔥 Penyisihan → Final (Top ' . (int)$dttClassCfg['final_quota'] . (!empty($isRelayConfig) ? ' Tim' : '') . ')' : '🏁 Langsung Final' ?>
                             </span>
                         <?php endif; ?>
                     </div>

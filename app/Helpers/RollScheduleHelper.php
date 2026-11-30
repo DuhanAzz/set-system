@@ -32,6 +32,8 @@ class RollScheduleHelper {
             'qf_min_qual_heats'    => 7,
             'dtt_mode'             => 'direct_final',
             'dtt_final_quota'      => 8,
+            'relay_mode'           => 'direct_final',
+            'relay_final_quota'    => 4,
         ];
     }
 
@@ -58,6 +60,7 @@ class RollScheduleHelper {
             'sf_min_qual_heats' => [2, 30],
             'qf_min_qual_heats' => [4, 50],
             'dtt_final_quota' => [2, 32],
+            'relay_final_quota' => [2, 16],
         ];
         foreach ($intKeys as $k => [$minV, $maxV]) {
             if (isset($input[$k]) && $input[$k] !== '') {
@@ -80,6 +83,9 @@ class RollScheduleHelper {
         }
         if (isset($input['dtt_mode']) && in_array($input['dtt_mode'], ['direct_final', 'preliminary_final'], true)) {
             $def['dtt_mode'] = $input['dtt_mode'];
+        }
+        if (isset($input['relay_mode']) && in_array($input['relay_mode'], ['direct_final', 'preliminary_final'], true)) {
+            $def['relay_mode'] = $input['relay_mode'];
         }
 
         return $def;
@@ -119,20 +125,35 @@ class RollScheduleHelper {
         return strpos(strtolower(trim($distanceName)), 'dtt') !== false;
     }
 
+    public static function isRelayClass(string $distanceName): bool {
+        return strpos(strtolower(trim($distanceName)), 'relay') !== false;
+    }
+
+    public static function isConfigurableRoundClass(string $distanceName): bool {
+        return self::isDttClass($distanceName) || self::isRelayClass($distanceName);
+    }
+
     /**
-     * Tentukan mode & kuota Final efektif untuk kelas DTT 200m (override per kelas > config event > default).
+     * Tentukan mode & kuota Final efektif untuk kelas yang memiliki 2 opsi (DTT 200m atau Relay):
+     * override per kelas > config event > default.
      */
-    public static function resolveDttConfig(array $classInfo, array $eventCfg = []): array {
+    public static function resolveRoundModeConfig(array $classInfo, array $eventCfg = []): array {
         $base = !empty($eventCfg) ? self::sanitizeConfig($eventCfg) : self::defaultConfig();
+        $dName = (string)($classInfo['distance_name'] ?? '');
+        $isRelay = self::isRelayClass($dName);
+        $modeKey = $isRelay ? 'relay_mode' : 'dtt_mode';
+        $quotaKey = $isRelay ? 'relay_final_quota' : 'dtt_final_quota';
+        $maxCap = $isRelay ? 16 : 32;
+
         $classMode = strtolower(trim((string)($classInfo['dtt_mode'] ?? '')));
         $mode = in_array($classMode, ['direct_final', 'preliminary_final'], true)
             ? $classMode
-            : $base['dtt_mode'];
+            : $base[$modeKey];
 
         $classQuota = (int)($classInfo['dtt_final_quota'] ?? 0);
         $quota = $classQuota > 0
-            ? max(2, min(32, $classQuota))
-            : (int)$base['dtt_final_quota'];
+            ? max(2, min($maxCap, $classQuota))
+            : (int)$base[$quotaKey];
 
         return [
             'mode'        => $mode,
@@ -140,22 +161,29 @@ class RollScheduleHelper {
         ];
     }
 
+    public static function resolveDttConfig(array $classInfo, array $eventCfg = []): array {
+        return self::resolveRoundModeConfig($classInfo, $eventCfg);
+    }
+
     /**
-     * Cek apakah kelas DTT 200m benar-benar menggunakan babak penyisihan (bukan langsung Final).
+     * Cek apakah kelas DTT 200m / Relay benar-benar memakai babak penyisihan (bukan langsung Final).
      */
-    public static function shouldDttHavePreliminary(array $classInfo, int $paidUnits = 0, array $eventCfg = []): bool {
+    public static function shouldHavePreliminary(array $classInfo, int $paidUnits = 0, array $eventCfg = []): bool {
         $dName = (string)($classInfo['distance_name'] ?? '');
         $rName = (string)($classInfo['roller_name'] ?? '');
         $gName = (string)($classInfo['group_name'] ?? '');
-        if (!self::isDttClass($dName) || self::isPemulaTimedBlock($rName, $gName, $dName)) {
+        if (!self::isConfigurableRoundClass($dName) || self::isPemulaTimedBlock($rName, $gName, $dName)) {
             return false;
         }
-        $dttCfg = self::resolveDttConfig($classInfo, $eventCfg);
-        if ($dttCfg['mode'] !== 'preliminary_final') {
+        $cfg = self::resolveRoundModeConfig($classInfo, $eventCfg);
+        if ($cfg['mode'] !== 'preliminary_final') {
             return false;
         }
-        // Jika jumlah peserta lunas sudah <= kuota Final, tidak perlu penyisihan
-        return ($paidUnits <= 0 || $paidUnits > $dttCfg['final_quota']);
+        return ($paidUnits <= 0 || $paidUnits > $cfg['final_quota']);
+    }
+
+    public static function shouldDttHavePreliminary(array $classInfo, int $paidUnits = 0, array $eventCfg = []): bool {
+        return self::shouldHavePreliminary($classInfo, $paidUnits, $eventCfg);
     }
 
     public static function resolveMinutesPerHeat(string $distanceName, string $rollerName, bool $isPemula, array $cfg): float {
@@ -225,15 +253,15 @@ class RollScheduleHelper {
         $hasFinalNameInQual = !empty($qualData['has_final_name']);
 
         $isDttClass = self::isDttClass($dName);
-        $dttCfg = $isDttClass ? self::resolveDttConfig($classInfo, $cfg) : null;
-        $dttHasPrelim = self::shouldDttHavePreliminary($classInfo, $paidUnits, $cfg);
+        $isRelayClass = self::isRelayClass($dName);
+        $roundCfg = ($isDttClass || $isRelayClass) ? self::resolveRoundModeConfig($classInfo, $cfg) : null;
+        $hasConfigurablePrelim = self::shouldHavePreliminary($classInfo, $paidUnits, $cfg);
 
         $isSingleRoundDistance = $isPemula
-            || strpos($dName, 'relay') !== false
             || strpos($dName, 'eliminasi') !== false
             || strpos($dName, 'ptp') !== false
             || strpos($dName, 'point') !== false
-            || ($isDttClass && !$dttHasPrelim)
+            || (($isDttClass || $isRelayClass) && !$hasConfigurablePrelim)
             || strpos($dName, '100m') !== false
             || (!$isDttClass && strpos($dName, '200m') !== false);
 
@@ -303,10 +331,13 @@ class RollScheduleHelper {
             }
             $source = ($finalHeats > 0) ? 'peloton_actual' : 'peloton_projected';
         } elseif ($isKnockout && !empty($cfg['include_next_rounds'])) {
-            if ($isDttClass && $dttHasPrelim) {
-                // DTT 200m mode Penyisihan -> Final (tetap berpasangan 2 atlet per start di Final)
-                $finalUnits = $paidUnits > 0 ? min($paidUnits, (int)$dttCfg['final_quota']) : (int)$dttCfg['final_quota'];
-                $finalHeats = max(1, (int)ceil($finalUnits / 2));
+            if (($isDttClass || $isRelayClass) && $hasConfigurablePrelim) {
+                // DTT 200m (2 atlet/pair) & Relay (max_lanes tim/race) mode Penyisihan -> Final
+                $perHeatCap = $isDttClass
+                    ? 2
+                    : max(1, (int)($classInfo['max_lanes'] ?? 4) ?: 4);
+                $finalUnits = $paidUnits > 0 ? min($paidUnits, (int)$roundCfg['final_quota']) : (int)$roundCfg['final_quota'];
+                $finalHeats = max(1, (int)ceil($finalUnits / $perHeatCap));
             } elseif ($is1000m || $is300m || $isTeamPair) {
                 // 1000m (>8), 300m (>6), & Team Sprint (Pair): dari Kualifikasi langsung Final (tanpa Semi Final / Perempat Final)
                 if ($qualHeats >= 2) {
@@ -562,6 +593,7 @@ class RollScheduleHelper {
                             'group_name'         => $gName,
                             'is_pemula'          => $isPemula,
                             'total_participants' => $paidUnits,
+                            'total_units'        => $paidUnits,
                             'dtt_mode'           => $c['dtt_mode'] ?? null,
                             'dtt_final_quota'    => $c['dtt_final_quota'] ?? null,
                             'schedule_config'    => $cfg,
@@ -759,16 +791,37 @@ class RollScheduleHelper {
         $raceType = strtolower((string)($meta['race_type'] ?? ''));
         $distLabel = strtolower((string)($meta['distance_name'] ?? $meta['judul'] ?? ''));
         $isDttMeta = self::isDttClass($distLabel) || $raceType === 'time_trial';
-        if ($isDttMeta && empty($meta['is_pemula'])) {
-            $dttInfo = [
+        $isRelayMeta = self::isRelayClass($distLabel);
+        if (($isDttMeta || $isRelayMeta) && empty($meta['is_pemula'])) {
+            $unitCount = $totalParticipants;
+            if ($isRelayMeta) {
+                if (isset($meta['total_units'])) {
+                    $unitCount = (int)$meta['total_units'];
+                } elseif (!empty($heatsInRound) && class_exists('\App\Helpers\RollTeamHelper')) {
+                    $flatMembers = [];
+                    foreach ($heatsInRound as $members) {
+                        if (!is_array($members)) continue;
+                        foreach ($members as $m) {
+                            if (is_array($m)) {
+                                if (empty($m['distance_name'])) $m['distance_name'] = $meta['distance_name'] ?? $meta['judul'] ?? 'Relay';
+                                $flatMembers[] = $m;
+                            }
+                        }
+                    }
+                    if (!empty($flatMembers)) {
+                        $unitCount = count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($flatMembers));
+                    }
+                }
+            }
+            $roundInfo = [
                 'distance_name'   => $meta['distance_name'] ?? $meta['judul'] ?? '',
                 'roller_name'     => $meta['roller_name'] ?? '',
                 'group_name'      => $meta['group_name'] ?? '',
                 'dtt_mode'        => $meta['dtt_mode'] ?? null,
                 'dtt_final_quota' => $meta['dtt_final_quota'] ?? null,
             ];
-            $dttEventCfg = is_array($meta['schedule_config'] ?? null) ? $meta['schedule_config'] : [];
-            if (self::shouldDttHavePreliminary($dttInfo, $totalParticipants, $dttEventCfg)) {
+            $roundEventCfg = is_array($meta['schedule_config'] ?? null) ? $meta['schedule_config'] : [];
+            if (self::shouldHavePreliminary($roundInfo, $unitCount, $roundEventCfg)) {
                 return ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
             }
             return ['label' => 'FINAL', 'is_direct_final' => ($heatCount <= 1)];
@@ -866,11 +919,11 @@ class RollScheduleHelper {
         $is500Solo = (strpos($dist, '500') !== false && strpos($dist, 'pair') === false && strpos($dist, 'team sprint') === false && strpos($dist, 'relay') === false);
         $isTeamPair = (strpos($dist, 'pair') !== false || strpos($dist, 'team sprint') !== false);
 
-        if (self::isDttClass($distanceName) && $rndLower === 'kualifikasi') {
-            $dttCfg = self::resolveDttConfig($classInfo, $eventCfg);
+        if (self::isConfigurableRoundClass($distanceName) && $rndLower === 'kualifikasi') {
+            $roundCfg = self::resolveRoundModeConfig($classInfo, $eventCfg);
             return [
                 'next_round' => 'Final',
-                'count'      => (int)$dttCfg['final_quota'],
+                'count'      => (int)$roundCfg['final_quota'],
                 'rule'       => 'overall',
             ];
         }
