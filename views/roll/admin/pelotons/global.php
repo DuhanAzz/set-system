@@ -132,9 +132,12 @@
                                 </button>
                             </div>
                             <input type="file" name="schedule_image" accept="image/*" class="w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
-                            <label class="flex items-center gap-2 mt-3 cursor-pointer">
-                                <input type="checkbox" name="show_schedule_auto" checked class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
-                                <span class="text-xs font-bold text-slate-600">Gunakan Tabel Rekap Jadwal Otomatis (Jika tidak upload gambar)</span>
+                            <label class="flex items-center gap-3 mt-3 cursor-pointer p-2.5 bg-slate-50 rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors">
+                                <input type="checkbox" name="show_schedule_auto" checked class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                                <div>
+                                    <span class="block text-sm font-bold text-slate-700">Tampilkan Susunan Acara (Order of Events)</span>
+                                    <span class="block text-[10px] font-medium text-slate-500">Hapus centang untuk menyembunyikan halaman Susunan Acara pada PDF</span>
+                                </div>
                             </label>
                         </div>
                     </div>

@@ -41,7 +41,7 @@ if ($usePost && !empty($_FILES['schedule_image']['tmp_name']) && $_FILES['schedu
     die("<div style='text-align:center; padding:50px; font-family:sans-serif;'><h2>Ukuran File Terlalu Besar</h2><p>Gambar Jadwal melebihi batas 2MB. Silakan perkecil ukuran file gambar.</p><button onclick='window.close()'>Tutup</button></div>");
 }
 
-$showScheduleAuto = ($isSubmitted ? isset($_REQUEST['show_schedule_auto']) : false) && empty($scheduleImage);
+$showScheduleAuto = ($isSubmitted ? isset($_REQUEST['show_schedule_auto']) : true) && empty($scheduleImage);
 
 $coverImage = null;
 if ($usePost && !empty($_FILES['cover_image']['tmp_name']) && $_FILES['cover_image']['error'] === UPLOAD_ERR_OK) {
