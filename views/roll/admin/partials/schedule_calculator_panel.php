@@ -7,6 +7,9 @@ if (empty($scheduleByDay) || !is_array($scheduleByDay)) {
     return;
 }
 $schedDefaults = \App\Helpers\RollScheduleHelper::defaultConfig();
+$schedSaved = !empty($row['schedule_timeline_json'])
+    ? \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($row['schedule_timeline_json'])
+    : $schedDefaults;
 $eventDateStart = $row['event_date_start'] ?? '';
 ?>
 
@@ -110,7 +113,7 @@ $eventDateStart = $row['event_date_start'] ?? '';
                     <div class="flex items-center justify-between gap-2">
                         <h4 class="text-xs font-black text-indigo-900 uppercase tracking-widest">🏁 Proyeksi Babak Lanjutan & Jeda</h4>
                         <label class="inline-flex items-center gap-2 cursor-pointer bg-white px-2.5 py-1 rounded-lg border border-indigo-200">
-                            <input type="checkbox" name="include_next_rounds" value="1" checked class="rounded text-indigo-600 focus:ring-indigo-500">
+                            <input type="checkbox" name="include_next_rounds" value="1" <?= !empty($schedSaved['include_next_rounds']) ? 'checked' : '' ?> class="rounded text-indigo-600 focus:ring-indigo-500">
                             <span class="text-[11px] font-black text-indigo-800">Hitung QF / SF / Final</span>
                         </label>
                     </div>
@@ -118,44 +121,59 @@ $eventDateStart = $row['event_date_start'] ?? '';
                     <div class="grid grid-cols-3 gap-2.5 text-xs">
                         <div>
                             <label class="block text-[10px] font-bold text-slate-600 mb-1">Semi Final (+1 F) ≥ Heat</label>
-                            <input type="number" min="2" max="20" name="final_min_qual_heats" value="<?= $schedDefaults['final_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika minimal 2 heat, tambah 1 heat Final">
+                            <input type="number" min="2" max="20" name="final_min_qual_heats" value="<?= $schedSaved['final_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika minimal 2 heat, tambah 1 heat Final">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-600 mb-1">SF (+2 SF + 1 F) ≥ Heat</label>
-                            <input type="number" min="2" max="30" name="sf_min_qual_heats" value="<?= $schedDefaults['sf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika minimal 3 heat, tambah 2 SF + 1 Final">
+                            <input type="number" min="2" max="30" name="sf_min_qual_heats" value="<?= $schedSaved['sf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika minimal 3 heat, tambah 2 SF + 1 Final">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-600 mb-1">QF (+4 QF+2 SF+1 F) ≥</label>
-                            <input type="number" min="4" max="50" name="qf_min_qual_heats" value="<?= $schedDefaults['qf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika >= 7 heat, tambah 4 QF + 2 SF + 1 Final">
+                            <input type="number" min="4" max="50" name="qf_min_qual_heats" value="<?= $schedSaved['qf_min_qual_heats'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jika >= 7 heat, tambah 4 QF + 2 SF + 1 Final">
+                        </div>
+                    </div>
+
+                    <!-- Pengaturan Default DTT 200m -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs pt-2 border-t border-indigo-200/70">
+                        <div class="sm:col-span-2">
+                            <label class="block text-[10px] font-bold text-indigo-900 mb-1">Mode Default DTT 200m (Bisa Diatur Berbeda Per Kelas/KU):</label>
+                            <select name="dtt_mode" class="w-full rounded-lg border-slate-300 text-xs font-bold text-slate-700">
+                                <option value="direct_final" <?= ($schedSaved['dtt_mode'] ?? 'direct_final') === 'direct_final' ? 'selected' : '' ?>>🏁 Langsung Final (Single Round / Time Trial)</option>
+                                <option value="preliminary_final" <?= ($schedSaved['dtt_mode'] ?? 'direct_final') === 'preliminary_final' ? 'selected' : '' ?>>🔥 Ada Babak Penyisihan → Final (Pair @2 Atlet)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold text-indigo-900 mb-1">Kuota Final DTT</label>
+                            <input type="number" min="2" max="32" name="dtt_final_quota" value="<?= (int)($schedSaved['dtt_final_quota'] ?? 8) ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold" title="Jumlah atlet tercepat dari penyisihan yang lolos ke Final DTT (tetap berjalan pair 2 atlet/heat)">
                         </div>
                     </div>
 
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs pt-2 border-t border-indigo-200/70">
                         <div>
                             <label class="block text-[10px] font-bold text-slate-600 mb-1">Ganti Putra (mnt)</label>
-                            <input type="number" min="0" max="30" name="buf_gender" value="<?= $schedDefaults['buf_gender'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" min="0" max="30" name="buf_gender" value="<?= $schedSaved['buf_gender'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-600 mb-1">Ganti KU (mnt)</label>
-                            <input type="number" min="0" max="30" name="buf_ku" value="<?= $schedDefaults['buf_ku'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" min="0" max="30" name="buf_ku" value="<?= $schedSaved['buf_ku'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-600 mb-1">Buffer Nomor (mnt)</label>
-                            <input type="number" min="0" max="60" name="buf_event" value="<?= $schedDefaults['buf_event'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" min="0" max="60" name="buf_event" value="<?= $schedSaved['buf_event'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-600 mb-1">Verifikasi (mnt)</label>
-                            <input type="number" min="0" max="30" name="verify_minutes" value="<?= $schedDefaults['verify_minutes'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" min="0" max="30" name="verify_minutes" value="<?= $schedSaved['verify_minutes'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                     </div>
 
                     <div>
                         <label class="block text-[10px] font-bold text-slate-600 mb-1">Aturan Waktu Verifikasi Hasil:</label>
                         <select name="verify_mode" class="w-full rounded-lg border-slate-300 text-xs font-bold text-slate-700">
-                            <option value="once_per_knockout" selected>1× Verifikasi (5 mnt) per Nomor yang Berlanjut — Disarankan</option>
-                            <option value="per_round_transition">5 mnt × Setiap Transisi Babak (QF / SF / Final)</option>
-                            <option value="per_class">Minimal 1× per Setiap Nomor Lomba</option>
-                            <option value="none">Nonaktifkan Tambahan Verifikasi Hasil</option>
+                            <option value="once_per_knockout" <?= ($schedSaved['verify_mode'] ?? '') === 'once_per_knockout' ? 'selected' : '' ?>>1× Verifikasi (5 mnt) per Nomor yang Berlanjut — Disarankan</option>
+                            <option value="per_round_transition" <?= ($schedSaved['verify_mode'] ?? '') === 'per_round_transition' ? 'selected' : '' ?>>5 mnt × Setiap Transisi Babak (QF / SF / Final)</option>
+                            <option value="per_class" <?= ($schedSaved['verify_mode'] ?? '') === 'per_class' ? 'selected' : '' ?>>Minimal 1× per Setiap Nomor Lomba</option>
+                            <option value="none" <?= ($schedSaved['verify_mode'] ?? '') === 'none' ? 'selected' : '' ?>>Nonaktifkan Tambahan Verifikasi Hasil</option>
                         </select>
                     </div>
                 </div>

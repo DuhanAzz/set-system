@@ -102,10 +102,12 @@ if (!empty($headerLogos['right'][0])) {
 $sponsors = !empty($eventInfo['sponsor_logos']) ? json_decode($eventInfo['sponsor_logos'], true) : [];
 
 $partType = $eventInfo['participation_type'] ?? 'club';
+$eventSchedConfig = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($eventInfo['schedule_timeline_json'] ?? null);
+\App\Helpers\RollScheduleHelper::ensureDttColumns($db);
 
 // Ambil seluruh data perlombaan & peloton yang berpartisipasi
 $sqlAll = "SELECT 
-            c.id as class_id, a.group_name, a.id as age_group_id, c.custom_name, sc.class_name as roller_name, d.distance_name, c.gender, c.race_number, c.race_time,
+            c.id as class_id, a.group_name, a.id as age_group_id, c.custom_name, sc.class_name as roller_name, d.distance_name, c.gender, c.race_number, c.race_time, c.dtt_mode, c.dtt_final_quota,
             p.round, p.heat_name, p.start_grid, 
             e.bib_number, s.skater_name, cl.club_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi, e.team_name
            FROM roll_event_details c
@@ -138,7 +140,10 @@ foreach ($rawData as $row) {
     }
     
     if (!isset($fullBook[$cid])) {
-        $mechData = RollPelotonController::getMechanism($row['distance_name'], $row['roller_name'] ?? '');
+        $mechData = RollPelotonController::getMechanism($row['distance_name'], $row['roller_name'] ?? '', [
+            'class_info' => $row,
+            'event_cfg'  => $eventSchedConfig,
+        ]);
         
         $judulParts = [];
         $groupNameDisplay = !empty($row['custom_name']) ? $row['custom_name'] : $row['group_name'];
@@ -149,17 +154,21 @@ foreach ($rawData as $row) {
         
         $fullBook[$cid] = [
             'meta' => [
-                'nomor'         => $row['race_number'],
-                'judul'         => empty($judulParts) ? "RACE " . $row['race_number'] : implode(" - ", $judulParts),
-                'distance_name' => $row['distance_name'] ?? '',
-                'roller_name'   => $row['roller_name'] ?? '',
-                'raw_gender'    => $row['gender'] ?? '',
-                'mechanism'     => $mechData['mechanism'],
-                'race_type'     => $mechData['race_type'],
-                'jadwal'      => $dateRange,
-                'waktu'       => $row['race_time'] ?? '00:00',
-                'is_pemula'   => $isPemula,
-                'groups'      => []
+                'nomor'           => $row['race_number'],
+                'judul'           => empty($judulParts) ? "RACE " . $row['race_number'] : implode(" - ", $judulParts),
+                'distance_name'   => $row['distance_name'] ?? '',
+                'roller_name'     => $row['roller_name'] ?? '',
+                'group_name'      => $row['group_name'] ?? '',
+                'raw_gender'      => $row['gender'] ?? '',
+                'mechanism'       => $mechData['mechanism'],
+                'race_type'       => $mechData['race_type'],
+                'dtt_mode'        => $row['dtt_mode'] ?? null,
+                'dtt_final_quota' => $row['dtt_final_quota'] ?? null,
+                'schedule_config' => $eventSchedConfig,
+                'jadwal'          => $dateRange,
+                'waktu'           => $row['race_time'] ?? '00:00',
+                'is_pemula'       => $isPemula,
+                'groups'          => []
             ],
             'rounds' => []
         ];

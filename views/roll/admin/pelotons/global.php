@@ -203,10 +203,22 @@
                         $genderLabel = implode(' & ', $clsGroup['genders']);
                         
                         // Deteksi default mekanisme (Pemula 300m disamakan dengan 300m kategori lain)
-                        if (stripos($clsGroup['category_name'], 'Pemula') !== false && stripos($clsGroup['distance_name'], '300') === false) {
+                        $isPemulaNon300 = (stripos($clsGroup['category_name'], 'Pemula') !== false && stripos($clsGroup['distance_name'], '300') === false);
+                        $isDttRow = !$isPemulaNon300 && \App\Helpers\RollScheduleHelper::isDttClass((string)($clsGroup['distance_name'] ?? ''));
+                        $evCfg = $eventSchedConfig ?? \App\Helpers\RollScheduleHelper::defaultConfig();
+                        $resolvedDtt = $isDttRow ? \App\Helpers\RollScheduleHelper::resolveDttConfig($clsGroup, $evCfg) : null;
+                        if ($isPemulaNon300) {
                             $defaultMech = 'starting_list';
                         } else {
-                            $defaultMech = \App\Roll\Controllers\Admin\RollPelotonController::getMechanism($clsGroup['distance_name'], $category)['mechanism'];
+                            $defaultMech = \App\Roll\Controllers\Admin\RollPelotonController::getMechanism(
+                                (string)$clsGroup['distance_name'],
+                                (string)$category,
+                                [
+                                    'class_info' => $clsGroup,
+                                    'event_cfg'  => $evCfg,
+                                    'paid_units' => (int)$clsGroup['total_entries'],
+                                ]
+                            )['mechanism'];
                         }
                         
                         $classIdsJson = htmlspecialchars(json_encode($clsGroup['classes']));
@@ -221,18 +233,48 @@
                                             <span class="ml-2 bg-red-100 text-red-600 px-2 py-0.5 rounded font-black text-[9px] uppercase tracking-widest border border-red-200">Eksebisi</span>
                                         <?php endif; ?>
                                     </div>
-                                    <div class="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5 flex items-center gap-2">
+                                    <div class="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5 flex flex-wrap items-center gap-2">
                                         <span class="bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded">
                                             Total: <?= (int)$clsGroup['total_entries'] ?> Atlet 
                                             <?php if((int)$clsGroup['total_pa'] > 0 || (int)$clsGroup['total_pi'] > 0): ?>
                                                 (Pa: <?= (int)$clsGroup['total_pa'] ?>, Pi: <?= (int)$clsGroup['total_pi'] ?>)
                                             <?php endif; ?>
                                         </span>
+                                        <?php if ($isDttRow): ?>
+                                            <span class="dtt-status-badge px-1.5 py-0.5 rounded <?= ($defaultMech === 'heat') ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700' ?>">
+                                                <?= ($defaultMech === 'heat') ? '🔥 Penyisihan → Final (Top ' . (int)$resolvedDtt['final_quota'] . ')' : '🏁 Langsung Final' ?>
+                                            </span>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
                             
-                            <form class="flex items-center gap-2 form-generate-single" data-class-ids="<?= $classIdsJson ?>">
+                            <form class="flex flex-wrap items-center gap-2 form-generate-single"
+                                  data-class-ids="<?= $classIdsJson ?>"
+                                  data-is-dtt="<?= $isDttRow ? '1' : '0' ?>"
+                                  data-paid-entries="<?= (int)$clsGroup['total_entries'] ?>"
+                                  data-ev-dtt-mode="<?= htmlspecialchars((string)($evCfg['dtt_mode'] ?? 'direct_final')) ?>"
+                                  data-ev-dtt-quota="<?= (int)($evCfg['dtt_final_quota'] ?? 8) ?>">
+                                <?php if ($isDttRow):
+                                    $clsDttMode = (string)($clsGroup['dtt_mode'] ?? '');
+                                    $clsDttQuota = (int)($clsGroup['dtt_final_quota'] ?? 0);
+                                    $showQuotaInput = ($resolvedDtt['mode'] === 'preliminary_final');
+                                ?>
+                                <div class="flex items-center gap-1.5 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                                    <select name="dtt_mode" class="dtt-mode-select bg-transparent border-0 text-[11px] font-black text-amber-900 py-0.5 pl-0 pr-5 focus:ring-0" title="Mode DTT 200m untuk kelas ini">
+                                        <option value="" <?= $clsDttMode === '' ? 'selected' : '' ?>>⚙️ Ikut Event (<?= ($evCfg['dtt_mode'] ?? 'direct_final') === 'preliminary_final' ? 'Penyisihan' : 'Final' ?>)</option>
+                                        <option value="direct_final" <?= $clsDttMode === 'direct_final' ? 'selected' : '' ?>>🏁 Langsung Final</option>
+                                        <option value="preliminary_final" <?= $clsDttMode === 'preliminary_final' ? 'selected' : '' ?>>🔥 Ada Penyisihan → Final</option>
+                                    </select>
+                                    <div class="dtt-quota-wrap flex items-center gap-1 <?= $showQuotaInput ? '' : 'hidden' ?>">
+                                        <span class="text-[10px] font-bold text-amber-800">Top</span>
+                                        <input type="number" name="dtt_final_quota" min="2" max="32"
+                                               value="<?= $clsDttQuota > 0 ? $clsDttQuota : (int)($evCfg['dtt_final_quota'] ?? 8) ?>"
+                                               class="dtt-quota-input w-12 border-amber-300 rounded text-[11px] font-black text-amber-900 py-0.5 px-1 text-center focus:ring-amber-500"
+                                               title="Jumlah atlet lolos ke Final DTT 200m">
+                                    </div>
+                                </div>
+                                <?php endif; ?>
                                 <div class="flex flex-col gap-1">
                                     <select name="override_mechanism" class="mech-select border-slate-300 rounded-lg text-xs font-bold text-slate-700 py-1.5 pl-2 pr-6 focus:ring-indigo-500">
                                         <option value="heat" <?= $defaultMech === 'heat' ? 'selected' : '' ?>>🔥 Heat</option>
@@ -311,20 +353,75 @@ document.addEventListener('DOMContentLoaded', function() {
     // Handle AJAX form submission for single class generation and State Preservation
     document.querySelectorAll('.form-generate-single').forEach(form => {
         const classIds = form.getAttribute('data-class-ids');
+        const isDtt = form.getAttribute('data-is-dtt') === '1';
         const mechSelect = form.querySelector('.mech-select');
         const lanesInput = form.querySelector('input[name="max_lanes"]');
-        
-        // Restore state
-        const savedMech = localStorage.getItem('roll_mech_' + classIds);
-        if (savedMech) {
-            mechSelect.value = savedMech;
-            // Trigger change to update UI (hide/show lanes)
-            mechSelect.dispatchEvent(new Event('change'));
+        const dttSelect = form.querySelector('.dtt-mode-select');
+        const dttQuotaInput = form.querySelector('.dtt-quota-input');
+        const dttQuotaWrap = form.querySelector('.dtt-quota-wrap');
+        const badge = form.closest('.flex-col, .sm\\:flex-row')?.parentElement?.querySelector('.dtt-status-badge')
+            || form.parentElement?.querySelector('.dtt-status-badge');
+
+        if (isDtt) {
+            // Untuk DTT, DB/config event menjadi sumber kebenaran agar Generate All selaras
+            localStorage.setItem('roll_mech_' + classIds, mechSelect.value);
+            localStorage.setItem('roll_lanes_' + classIds, lanesInput.value || '2');
+        } else {
+            // Restore state non-DTT
+            const savedMech = localStorage.getItem('roll_mech_' + classIds);
+            if (savedMech) {
+                mechSelect.value = savedMech;
+                mechSelect.dispatchEvent(new Event('change'));
+            }
+            const savedLanes = localStorage.getItem('roll_lanes_' + classIds);
+            if (savedLanes) {
+                lanesInput.value = savedLanes;
+            }
         }
-        
-        const savedLanes = localStorage.getItem('roll_lanes_' + classIds);
-        if (savedLanes) {
-            lanesInput.value = savedLanes;
+
+        if (dttSelect) {
+            const syncDttSetting = async () => {
+                const rawMode = dttSelect.value;
+                const effMode = rawMode || (form.getAttribute('data-ev-dtt-mode') || 'direct_final');
+                const quotaVal = Math.max(2, Math.min(32, parseInt(dttQuotaInput?.value || form.getAttribute('data-ev-dtt-quota') || '8', 10) || 8));
+                const paidEntries = parseInt(form.getAttribute('data-paid-entries') || '0', 10) || 0;
+                const willBePrelim = (effMode === 'preliminary_final') && (paidEntries === 0 || paidEntries > quotaVal);
+
+                if (dttQuotaWrap) {
+                    dttQuotaWrap.classList.toggle('hidden', effMode !== 'preliminary_final');
+                }
+                mechSelect.value = willBePrelim ? 'heat' : 'starting_list';
+                if (willBePrelim) {
+                    lanesInput.value = '2';
+                }
+                mechSelect.dispatchEvent(new Event('change'));
+                localStorage.setItem('roll_mech_' + classIds, mechSelect.value);
+                localStorage.setItem('roll_lanes_' + classIds, lanesInput.value || '2');
+
+                if (badge) {
+                    badge.className = 'dtt-status-badge px-1.5 py-0.5 rounded ' + (willBePrelim ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-700');
+                    badge.textContent = willBePrelim
+                        ? `🔥 Penyisihan → Final (Top ${quotaVal})`
+                        : (effMode === 'preliminary_final' && paidEntries > 0 && paidEntries <= quotaVal
+                            ? `🏁 Langsung Final (≤ ${quotaVal} atlet)`
+                            : '🏁 Langsung Final');
+                }
+
+                try {
+                    const fd = new FormData();
+                    fd.append('class_ids', classIds);
+                    fd.append('dtt_mode', rawMode);
+                    fd.append('dtt_final_quota', rawMode === 'direct_final' ? '' : String(quotaVal));
+                    await fetch('<?= getenv('APP_URL') ?>/roll/admin/pelotons/save_dtt_setting', { method: 'POST', body: fd });
+                } catch (err) {
+                    console.error('Gagal menyimpan pengaturan DTT:', err);
+                }
+            };
+
+            dttSelect.addEventListener('change', syncDttSetting);
+            if (dttQuotaInput) {
+                dttQuotaInput.addEventListener('change', syncDttSetting);
+            }
         }
         
         // Save state on change

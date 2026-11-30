@@ -102,6 +102,7 @@ class RollEventController extends Controller {
         try {
             $db->exec("ALTER TABLE roll_events ADD COLUMN is_speed_open TINYINT(1) DEFAULT 1, ADD COLUMN is_std_open TINYINT(1) DEFAULT 1, ADD COLUMN is_pemula_open TINYINT(1) DEFAULT 1");
         } catch (\Exception $e) {}
+        \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
 
         $uid = $_SESSION['roll_user_id'];
         
@@ -194,6 +195,7 @@ class RollEventController extends Controller {
         $cfg = \App\Helpers\RollScheduleHelper::sanitizeConfig($_POST);
 
         try {
+            \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
             $stmtCls = $db->prepare("
                 SELECT ed.*, d.distance_name, a.group_name, sc.class_name as roller_name
                 FROM roll_event_details ed 

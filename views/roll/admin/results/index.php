@@ -104,12 +104,33 @@
             $is_official = 0;
             $isDTT = false;
             $isSprint = false;
+            $isDttClass = \App\Helpers\RollScheduleHelper::isDttClass((string)($raceInfo['distance_name'] ?? ''));
+            $dttClassCfg = $isDttClass
+                ? \App\Helpers\RollScheduleHelper::resolveDttConfig(is_array($raceInfo) ? $raceInfo : [], $eventSchedConfig ?? [])
+                : null;
+            $dttHasPrelim = $isDttClass && \App\Helpers\RollScheduleHelper::shouldDttHavePreliminary(
+                [
+                    'distance_name'   => $raceInfo['distance_name'] ?? '',
+                    'roller_name'     => $raceInfo['skate_class_name'] ?? '',
+                    'group_name'      => $raceInfo['group_name'] ?? '',
+                    'dtt_mode'        => $raceInfo['dtt_mode'] ?? null,
+                    'dtt_final_quota' => $raceInfo['dtt_final_quota'] ?? null,
+                ],
+                count($raw_results ?? []),
+                $eventSchedConfig ?? []
+            );
             if(!empty($heatsData)): 
                 $firstHeat = !empty($heatsData) ? array_key_first($heatsData) : null;
                 $is_official = (!empty($firstHeat) && !empty($heatsData[$firstHeat][0])) ? ($heatsData[$firstHeat][0]['is_official'] ?? 0) : 0; 
                 
-                $isDTT = ($raceFormat !== 'PTP' && $raceFormat !== 'ELIMINASI' && count($heatsData) <= 1);
-                $isSprint = ($raceFormat !== 'PTP' && $raceFormat !== 'ELIMINASI' && count($heatsData) > 1);
+                if ($isDttClass) {
+                    // Jika mode DTT Langsung Final atau peloton sudah bertanda 'Final', panel saring babak tidak ditampilkan
+                    $isDTT = (!$dttHasPrelim || isset($heatsData['Final']));
+                    $isSprint = !$isDTT;
+                } else {
+                    $isDTT = ($raceFormat !== 'PTP' && $raceFormat !== 'ELIMINASI' && count($heatsData) <= 1);
+                    $isSprint = ($raceFormat !== 'PTP' && $raceFormat !== 'ELIMINASI' && count($heatsData) > 1);
+                }
             endif;
             
             $hdrRaceNum = str_pad($raceInfo['race_number'] ?? '', 3, '0', STR_PAD_LEFT);
@@ -137,6 +158,11 @@
                         <span class="truncate"><?= htmlspecialchars($raceInfo['distance_name'] ?? '') ?></span>
                         <?php if (($raceInfo['category_name'] ?? '') === 'EKSEBISI'): ?>
                             <span class="text-red-400 bg-red-400/10 px-2 py-0.5 rounded border border-red-400/30 ml-2">🚨 EKSEBISI</span>
+                        <?php endif; ?>
+                        <?php if (!empty($isDttClass) && !empty($dttClassCfg)): ?>
+                            <span class="<?= $dttHasPrelim ? 'text-amber-300 bg-amber-400/10 border-amber-400/30' : 'text-sky-300 bg-sky-400/10 border-sky-400/30' ?> px-2 py-0.5 rounded border text-[10px]">
+                                <?= $dttHasPrelim ? '🔥 Penyisihan → Final (Top ' . (int)$dttClassCfg['final_quota'] . ')' : '🏁 Langsung Final' ?>
+                            </span>
                         <?php endif; ?>
                     </div>
                     <div class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1 truncate">
@@ -447,9 +473,17 @@
                         <select name="next_round" class="h-10 px-4 text-sm font-black text-indigo-700 border-slate-300 rounded-xl shadow-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white">
                             <?php 
                             $defaultAdv = \App\Helpers\RollScheduleHelper::resolveDefaultAdvancement(
-                                (string)($current_round_name ?? 'Kualifikasi'),
+                                (string)($structural_round_name ?? $current_round_name ?? 'Kualifikasi'),
                                 (string)($raceInfo['distance_name'] ?? ''),
-                                is_array($heatsData ?? null) ? $heatsData : []
+                                is_array($heatsData ?? null) ? $heatsData : [],
+                                [
+                                    'distance_name'   => $raceInfo['distance_name'] ?? '',
+                                    'roller_name'     => $raceInfo['skate_class_name'] ?? '',
+                                    'group_name'      => $raceInfo['group_name'] ?? '',
+                                    'dtt_mode'        => $raceInfo['dtt_mode'] ?? null,
+                                    'dtt_final_quota' => $raceInfo['dtt_final_quota'] ?? null,
+                                ],
+                                $eventSchedConfig ?? []
                             );
                             $savedNext = $raceInfo['next_round'] ?? '';
                             if (empty($savedNext)) {

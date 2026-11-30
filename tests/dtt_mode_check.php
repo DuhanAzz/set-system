@@ -1,0 +1,118 @@
+<?php
+require_once __DIR__ . '/../app/Core/Controller.php';
+require_once __DIR__ . '/../app/Core/Database.php';
+require_once __DIR__ . '/../app/Helpers/RollScheduleHelper.php';
+require_once __DIR__ . '/../app/Roll/Controllers/Admin/RollPelotonController.php';
+
+use App\Helpers\RollScheduleHelper;
+use App\Roll\Controllers\Admin\RollPelotonController;
+
+assert_options(ASSERT_ACTIVE, 1);
+assert_options(ASSERT_BAIL, 1);
+
+$passed = 0;
+$check = function (bool $cond, string $label) use (&$passed) {
+    if (!$cond) {
+        fwrite(STDERR, "FAIL: {$label}\n");
+        exit(1);
+    }
+    $passed++;
+};
+
+// 1. Default event & per-class override resolution
+$cfgDirect = RollScheduleHelper::defaultConfig();
+$check($cfgDirect['dtt_mode'] === 'direct_final', 'Default event dtt_mode is direct_final');
+$check($cfgDirect['dtt_final_quota'] === 8, 'Default event dtt_final_quota is 8');
+
+$cfgPrelim = RollScheduleHelper::sanitizeConfig(['dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 6]);
+$check($cfgPrelim['dtt_mode'] === 'preliminary_final', 'Sanitized event dtt_mode is preliminary_final');
+$check($cfgPrelim['dtt_final_quota'] === 6, 'Sanitized event dtt_final_quota is 6');
+
+// Class override wins over event default
+$resOverride = RollScheduleHelper::resolveDttConfig(['dtt_mode' => 'direct_final', 'dtt_final_quota' => 10], $cfgPrelim);
+$check($resOverride['mode'] === 'direct_final', 'Per-class direct_final overrides event preliminary_final');
+$check($resOverride['final_quota'] === 10, 'Per-class quota overrides event quota');
+
+// 2. Participant threshold guard (<= quota skips preliminary)
+$check(
+    RollScheduleHelper::shouldDttHavePreliminary(['distance_name' => 'DTT 200m', 'roller_name' => 'Speed'], 12, $cfgPrelim) === true,
+    'DTT 12 skaters > quota 6 uses preliminary'
+);
+$check(
+    RollScheduleHelper::shouldDttHavePreliminary(['distance_name' => 'DTT 200m', 'roller_name' => 'Speed'], 6, $cfgPrelim) === false,
+    'DTT 6 skaters <= quota 6 stays direct final'
+);
+
+// 3. RollPelotonController::getMechanism respects class/event DTT mode
+$mechPrelim = RollPelotonController::getMechanism('DTT 200m', 'Speed', [
+    'class_info' => ['dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 8],
+    'event_cfg' => $cfgDirect,
+    'paid_units' => 15,
+]);
+$check($mechPrelim['mechanism'] === 'heat' && $mechPrelim['race_type'] === 'time_trial', 'DTT preliminary yields heat + time_trial');
+
+$mechDirect = RollPelotonController::getMechanism('DTT 200m', 'Speed', [
+    'class_info' => ['dtt_mode' => 'direct_final'],
+    'event_cfg' => $cfgPrelim,
+    'paid_units' => 15,
+]);
+$check($mechDirect['mechanism'] === 'starting_list' && $mechDirect['race_type'] === 'time_trial', 'DTT direct override yields starting_list + time_trial');
+
+// 4. Schedule calculation: KU Senior preliminary (14 athletes -> 7 pairs Qual + 4 pairs Final Top 8) vs KU Junior direct final (10 athletes -> 5 pairs Final only)
+$classes = [
+    [
+        'id' => 101,
+        'race_number' => '101',
+        'distance_name' => 'DTT 200m',
+        'group_name' => 'KU C',
+        'roller_name' => 'Speed',
+        'gender' => 'Putri',
+        'max_lanes' => 2,
+        'dtt_mode' => 'preliminary_final',
+        'dtt_final_quota' => 8,
+    ],
+    [
+        'id' => 102,
+        'race_number' => '102',
+        'distance_name' => 'DTT 200m',
+        'group_name' => 'KU A',
+        'roller_name' => 'Speed',
+        'gender' => 'Putri',
+        'max_lanes' => 2,
+        'dtt_mode' => 'direct_final',
+        'dtt_final_quota' => null,
+    ],
+];
+$sched = RollScheduleHelper::calculateSchedule(
+    $classes,
+    [],
+    [101 => 14, 102 => 10],
+    ['start_times' => [1 => '08:00']],
+    $cfgDirect
+);
+$dayItems = $sched['by_day'][1]['items'] ?? [];
+$check(count($dayItems) === 3, 'Expected 3 timeline items (R101 Kual, R101 Final, R102 Final), got ' . count($dayItems));
+$check($dayItems[0]['race_number'] === '101' && $dayItems[0]['round_name'] === 'Kualifikasi' && $dayItems[0]['heats'] === 7, 'Item 0 is R101 Kualifikasi with 7 pairs');
+$check($dayItems[1]['race_number'] === '101' && $dayItems[1]['round_name'] === 'Final' && $dayItems[1]['heats'] === 4, 'Item 1 is R101 Final with 4 pairs (Top 8)');
+$check($dayItems[2]['race_number'] === '102' && $dayItems[2]['round_name'] === 'Final' && $dayItems[2]['heats'] === 5, 'Item 2 is R102 Direct Final with 5 pairs');
+
+// 5. Race Book badge & advancement defaults
+$rbKual = RollScheduleHelper::resolveRaceBookRoundMeta('Kualifikasi', ['Heat 1' => [1, 2], 'Heat 2' => [3, 4], 'Heat 3' => [5, 6], 'Heat 4' => [7, 8], 'Heat 5' => [9, 10]], [
+    'distance_name' => 'DTT 200m',
+    'roller_name' => 'Speed',
+    'dtt_mode' => 'preliminary_final',
+    'dtt_final_quota' => 8,
+]);
+$check($rbKual['label'] === 'KUALIFIKASI' && $rbKual['is_direct_final'] === false, 'RaceBook labels preliminary DTT as KUALIFIKASI');
+
+$rbDirect = RollScheduleHelper::resolveRaceBookRoundMeta('Kualifikasi', ['Heat 1' => [1, 2], 'Heat 2' => [3, 4]], [
+    'distance_name' => 'DTT 200m',
+    'roller_name' => 'Speed',
+    'dtt_mode' => 'direct_final',
+]);
+$check($rbDirect['label'] === 'FINAL', 'RaceBook labels direct_final DTT pairs as FINAL');
+
+$adv = RollScheduleHelper::resolveDefaultAdvancement('Kualifikasi', 'DTT 200m', [], ['dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 6], $cfgDirect);
+$check($adv['next_round'] === 'Final' && $adv['count'] === 6 && $adv['rule'] === 'overall', 'Advancement defaults to Final Top 6 overall');
+
+echo "ALL CHECKS PASSED ({$passed} assertions)\n";

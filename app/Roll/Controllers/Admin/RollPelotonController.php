@@ -20,15 +20,25 @@ class RollPelotonController extends Controller {
     private static $TIME_TRIAL_DISTANCES = ['DTT 200m'];
 
     /**
-     * Menentukan mekanisme lomba berdasarkan distance_name.
+     * Menentukan mekanisme lomba berdasarkan distance_name & konfigurasi DTT 200m.
+     * @param array $dttOpts ['class_info' => array, 'event_cfg' => array, 'paid_units' => int]
      * @return array ['mechanism' => 'heat'|'starting_list', 'race_type' => 'sprint'|'endurance'|'time_trial']
      */
-    public static function getMechanism(string $distanceName, string $rollerName = ''): array {
+    public static function getMechanism(string $distanceName, string $rollerName = '', array $dttOpts = []): array {
         // Pemula 300m mengikuti sistem heat 300m sama seperti kategori lain; jarak Pemula lainnya (50/100/200m) starting list
         if (stripos($rollerName, 'Pemula') !== false && stripos($distanceName, '300') === false) {
             return ['mechanism' => 'starting_list', 'race_type' => 'endurance'];
         }
-        if (in_array($distanceName, self::$TIME_TRIAL_DISTANCES)) {
+        if (in_array($distanceName, self::$TIME_TRIAL_DISTANCES) || \App\Helpers\RollScheduleHelper::isDttClass($distanceName)) {
+            $classInfo = is_array($dttOpts['class_info'] ?? null) ? $dttOpts['class_info'] : [];
+            $classInfo['distance_name'] = $classInfo['distance_name'] ?? $distanceName;
+            $classInfo['roller_name'] = $classInfo['roller_name'] ?? $rollerName;
+            $eventCfg = is_array($dttOpts['event_cfg'] ?? null) ? $dttOpts['event_cfg'] : [];
+            $paidUnits = (int)($dttOpts['paid_units'] ?? 0);
+
+            if (\App\Helpers\RollScheduleHelper::shouldDttHavePreliminary($classInfo, $paidUnits, $eventCfg)) {
+                return ['mechanism' => 'heat', 'race_type' => 'time_trial'];
+            }
             return ['mechanism' => 'starting_list', 'race_type' => 'time_trial'];
         }
         if (in_array($distanceName, self::$STARTING_LIST_DISTANCES) || stripos($distanceName, 'relay') !== false) {
@@ -95,8 +105,10 @@ class RollPelotonController extends Controller {
         $hasGenerated = (int)$stmt3->fetchColumn() > 0;
 
         // Ambil daftar kelas untuk ditampilkan di bagian Generate Seri (dikelompokkan per kategori alat)
+        \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
         $stmtClasses = $db->prepare("
             SELECT ed.id as class_id, ed.race_number, ed.category_name, d.distance_name, a.group_name, ed.custom_name, sc.class_name as roller_name, ed.gender, ed.max_lanes,
+                   ed.dtt_mode, ed.dtt_final_quota,
             (SELECT COUNT(*) FROM roll_entries e 
              JOIN roll_skaters s ON e.skater_id = s.id
              LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
@@ -137,6 +149,8 @@ class RollPelotonController extends Controller {
                     'distance_name' => $cls['distance_name'],
                     'category_name' => $cls['category_name'],
                     'max_lanes' => $cls['max_lanes'] > 0 ? (int)$cls['max_lanes'] : self::getDefaultMaxLanes($cls['distance_name'], $cat),
+                    'dtt_mode' => $cls['dtt_mode'] ?? null,
+                    'dtt_final_quota' => !empty($cls['dtt_final_quota']) ? (int)$cls['dtt_final_quota'] : null,
                     'total_entries' => 0,
                     'total_pa' => 0,
                     'total_pi' => 0,
@@ -170,9 +184,10 @@ class RollPelotonController extends Controller {
             return $orderA <=> $orderB;
         });
 
-        $stmtEvtRow = $db->prepare("SELECT id, event_name, event_date_start, event_date_end FROM roll_events WHERE id = ? LIMIT 1");
+        $stmtEvtRow = $db->prepare("SELECT id, event_name, event_date_start, event_date_end, schedule_timeline_json FROM roll_events WHERE id = ? LIMIT 1");
         $stmtEvtRow->execute([$eventId]);
         $eventRow = $stmtEvtRow->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $eventSchedConfig = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($eventRow['schedule_timeline_json'] ?? null);
 
         $scheduleByDay = [];
         foreach ($allClasses as $cls) {
@@ -187,6 +202,7 @@ class RollPelotonController extends Controller {
         return $this->view('roll/admin/pelotons/global', [
             'eventId' => $eventId,
             'row' => $eventRow,
+            'eventSchedConfig' => $eventSchedConfig,
             'scheduleByDay' => $scheduleByDay,
             'totalPaidAthletes' => $totalPaidAthletes,
             'totalClasses' => $totalClasses,
@@ -194,6 +210,58 @@ class RollPelotonController extends Controller {
             'groupedClasses' => $groupedClasses,
             'allClasses' => $allClasses
         ]);
+    }
+
+    /**
+     * Simpan pengaturan mode & kuota Final DTT 200m per kelas/KU via AJAX.
+     */
+    public function save_dtt_setting() {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') exit;
+
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+        if ($eventId <= 0) {
+            echo json_encode(['success' => false, 'message' => 'Event aktif tidak valid.']);
+            exit;
+        }
+
+        $rawIds = $_POST['class_ids'] ?? [];
+        if (is_string($rawIds)) {
+            $rawIds = json_decode($rawIds, true) ?: [];
+        }
+        $classIds = array_values(array_unique(array_filter(array_map('intval', is_array($rawIds) ? $rawIds : []))));
+        if (empty($classIds)) {
+            echo json_encode(['success' => false, 'message' => 'Kelas tidak ditemukan.']);
+            exit;
+        }
+
+        $modeInput = strtolower(trim((string)($_POST['dtt_mode'] ?? '')));
+        $dttMode = in_array($modeInput, ['direct_final', 'preliminary_final'], true) ? $modeInput : null;
+        $quotaInput = (int)($_POST['dtt_final_quota'] ?? 0);
+        $dttQuota = ($dttMode === 'preliminary_final' || $quotaInput > 0)
+            ? max(2, min(32, $quotaInput > 0 ? $quotaInput : 8))
+            : null;
+        if ($dttMode === null && $quotaInput <= 0) {
+            $dttQuota = null;
+        }
+
+        try {
+            $db = Database::getInstance()->getConnection();
+            \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
+            $placeholders = implode(',', array_fill(0, count($classIds), '?'));
+            $stmt = $db->prepare("UPDATE roll_event_details SET dtt_mode = ?, dtt_final_quota = ? WHERE event_id = ? AND id IN ($placeholders)");
+            $params = array_merge([$dttMode, $dttQuota, $eventId], $classIds);
+            $stmt->execute($params);
+
+            echo json_encode([
+                'success' => true,
+                'dtt_mode' => $dttMode,
+                'dtt_final_quota' => $dttQuota,
+            ]);
+        } catch (\Throwable $e) {
+            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        }
+        exit;
     }
 
     public function merge_classes() {
@@ -401,6 +469,8 @@ class RollPelotonController extends Controller {
                     'category_name' => $cls['category_name'],
                     'roller_name' => $cat,
                     'max_lanes' => $cls['max_lanes'] > 0 ? (int)$cls['max_lanes'] : self::getDefaultMaxLanes($cls['distance_name'], $cat),
+                    'dtt_mode' => $cls['dtt_mode'] ?? null,
+                    'dtt_final_quota' => !empty($cls['dtt_final_quota']) ? (int)$cls['dtt_final_quota'] : null,
                     'total_entries' => 0,
                     'total_pa' => 0,
                     'total_pi' => 0,
@@ -503,21 +573,43 @@ class RollPelotonController extends Controller {
         $db = \App\Core\Database::getInstance()->getConnection();
 
         try {
+            \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
             $db->beginTransaction();
 
             // 1. Bersihkan data pelotons untuk KELAS INI dan BABAK INI
             $stmtDelete = $db->prepare("DELETE FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? AND round = ?");
             $stmtDelete->execute([$eventId, $classId, $roundName]);
 
-            // 2. Tentukan maxLanes dan Mekanisme
-            $stmtInfo = $db->prepare("SELECT d.distance_name, ed.max_lanes, sc.class_name as roller_name FROM roll_event_details ed LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id WHERE ed.id = ?");
+            // 2. Tarik atlet lunas lebih dulu agar jumlah peserta bisa menentukan mekanisme (mis. DTT Penyisihan vs Langsung Final)
+            $stmtAthletes = $db->prepare("
+                SELECT DISTINCT e.skater_id, s.club_id, e.team_name
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+                WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
+            ");
+            $stmtAthletes->execute([$eventId, $classId]);
+            $athletes = $stmtAthletes->fetchAll(PDO::FETCH_ASSOC);
+            $totalAthletes = count($athletes);
+
+            // 3. Tentukan maxLanes dan Mekanisme
+            $stmtInfo = $db->prepare("SELECT d.distance_name, ed.max_lanes, ed.dtt_mode, ed.dtt_final_quota, sc.class_name as roller_name FROM roll_event_details ed LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id WHERE ed.id = ?");
             $stmtInfo->execute([$classId]);
             $info = $stmtInfo->fetch(PDO::FETCH_ASSOC);
             if (!$info) throw new \Exception("Kelas tidak ditemukan");
 
+            $stmtEvCfg = $db->prepare("SELECT schedule_timeline_json FROM roll_events WHERE id = ? LIMIT 1");
+            $stmtEvCfg->execute([$eventId]);
+            $eventCfg = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($stmtEvCfg->fetchColumn() ?: null);
+
             $mechanism = $overrideMechanism;
             if (empty($mechanism)) {
-                $mechResult = self::getMechanism($info['distance_name'] ?? '', $info['roller_name'] ?? '');
+                $mechResult = self::getMechanism($info['distance_name'] ?? '', $info['roller_name'] ?? '', [
+                    'class_info' => $info,
+                    'event_cfg'  => $eventCfg,
+                    'paid_units' => $totalAthletes,
+                ]);
                 $mechanism = $mechResult['mechanism'];
                 
                 if ($maxLanesParam > 0) {
@@ -536,21 +628,6 @@ class RollPelotonController extends Controller {
                 $stmtUpdate = $db->prepare("UPDATE roll_event_details SET max_lanes = ? WHERE id = ?");
                 $stmtUpdate->execute([$maxLanes, $classId]);
             }
-
-            // 3. Tarik atlet 
-            // Untuk saat ini, asumsikan semua atlet Paid masuk (ke depannya jika babak = Final, filter berdasarkan hasil babak sebelumnya)
-            $stmtAthletes = $db->prepare("
-                SELECT DISTINCT e.skater_id, s.club_id, e.team_name
-                FROM roll_entries e
-                JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
-                WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
-            ");
-            $stmtAthletes->execute([$eventId, $classId]);
-            $athletes = $stmtAthletes->fetchAll(PDO::FETCH_ASSOC);
-
-            $totalAthletes = count($athletes);
             
             $distLower = strtolower($info['distance_name'] ?? '');
             $teamSize = 1;
@@ -771,8 +848,9 @@ class RollPelotonController extends Controller {
         }
 
         // Fetch class info
+        \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
         $stmtCls = $db->prepare("
-            SELECT ed.race_number, ed.category_name, d.distance_name, a.group_name, sc.class_name as roller_name, ed.gender, ed.custom_name
+            SELECT ed.race_number, ed.category_name, d.distance_name, a.group_name, sc.class_name as roller_name, ed.gender, ed.custom_name, ed.dtt_mode, ed.dtt_final_quota
             FROM roll_event_details ed 
             LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id 
             LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id 
@@ -784,8 +862,15 @@ class RollPelotonController extends Controller {
 
         if (!$classData) die("Kelas tidak ditemukan.");
 
+        $stmtEvCfg = $db->prepare("SELECT schedule_timeline_json FROM roll_events WHERE id = ? LIMIT 1");
+        $stmtEvCfg->execute([$eventId]);
+        $eventSchedConfig = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($stmtEvCfg->fetchColumn() ?: null);
+
         // Klasifikasi mekanisme
-        $mech = self::getMechanism($classData['distance_name'] ?? '', $classData['roller_name'] ?? '');
+        $mech = self::getMechanism($classData['distance_name'] ?? '', $classData['roller_name'] ?? '', [
+            'class_info' => $classData,
+            'event_cfg'  => $eventSchedConfig,
+        ]);
 
         // Fetch heats/entries
         $stmtEntries = $db->prepare("
@@ -854,7 +939,8 @@ class RollPelotonController extends Controller {
             'heatsByRound' => $heatsByRound,
             'unseeded' => $unseeded,
             'mechanism' => $mech['mechanism'],
-            'raceType' => $mech['race_type']
+            'raceType' => $mech['race_type'],
+            'eventSchedConfig' => $eventSchedConfig,
         ]);
     }
 

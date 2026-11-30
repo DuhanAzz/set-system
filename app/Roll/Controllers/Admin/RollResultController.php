@@ -62,8 +62,9 @@ class RollResultController extends Controller {
         $current_round_name = $_GET['round'] ?? null;
 
         // Fetch Classes (roll_event_details) for dropdown
+        \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
         try {
-            $stmtClasses = $db->prepare("SELECT ed.id, ed.race_number, d.distance_name, a.group_name, ed.custom_name, sc.class_name as skate_class_name, ed.gender, ed.advancement_count, ed.next_round, ed.auto_qualify_per_heat, ed.fastest_loser_count, ed.advancement_rule, ed.category_name
+            $stmtClasses = $db->prepare("SELECT ed.id, ed.race_number, d.distance_name, a.group_name, ed.custom_name, sc.class_name as skate_class_name, ed.gender, ed.advancement_count, ed.next_round, ed.auto_qualify_per_heat, ed.fastest_loser_count, ed.advancement_rule, ed.category_name, ed.dtt_mode, ed.dtt_final_quota
                                          FROM roll_event_details ed 
                                          LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id 
                                          LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id 
@@ -79,7 +80,7 @@ class RollResultController extends Controller {
             try { $db->exec("ALTER TABLE roll_event_details ADD COLUMN fastest_loser_count INT DEFAULT NULL"); } catch (\Exception $ex) {}
             try { $db->exec("ALTER TABLE roll_event_details ADD COLUMN advancement_rule VARCHAR(50) DEFAULT 'overall'"); } catch (\Exception $ex) {}
             
-            $stmtClasses = $db->prepare("SELECT ed.id, ed.race_number, d.distance_name, a.group_name, ed.custom_name, sc.class_name as skate_class_name, ed.gender, ed.advancement_count, ed.next_round, ed.auto_qualify_per_heat, ed.fastest_loser_count, ed.advancement_rule, ed.category_name
+            $stmtClasses = $db->prepare("SELECT ed.id, ed.race_number, d.distance_name, a.group_name, ed.custom_name, sc.class_name as skate_class_name, ed.gender, ed.advancement_count, ed.next_round, ed.auto_qualify_per_heat, ed.fastest_loser_count, ed.advancement_rule, ed.category_name, ed.dtt_mode, ed.dtt_final_quota
                                          FROM roll_event_details ed 
                                          LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id 
                                          LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id 
@@ -89,6 +90,13 @@ class RollResultController extends Controller {
             $stmtClasses->execute([$eventId]);
         }
         $classes = $stmtClasses->fetchAll(PDO::FETCH_ASSOC);
+
+        $eventSchedConfig = \App\Helpers\RollScheduleHelper::defaultConfig();
+        try {
+            $stmtEvCfg = $db->prepare("SELECT schedule_timeline_json FROM roll_events WHERE id = ? LIMIT 1");
+            $stmtEvCfg->execute([$eventId]);
+            $eventSchedConfig = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($stmtEvCfg->fetchColumn() ?: null);
+        } catch (\Throwable $e) {}
 
         $heatsData = [];
         $totalEliminatedByHeat = [];
@@ -280,7 +288,8 @@ class RollResultController extends Controller {
             'available_rounds' => $available_rounds ?? ['Kualifikasi'],
             'structural_round_name' => $current_round_name ?? 'Kualifikasi',
             'current_round_name' => $print_round_name,
-            'prevFSSkaters' => $prevFSSkaters
+            'prevFSSkaters' => $prevFSSkaters,
+            'eventSchedConfig' => $eventSchedConfig
         ]);
     }
 
@@ -1656,7 +1665,12 @@ class RollResultController extends Controller {
                     $stmtMax = $db->prepare("SELECT max_lanes FROM roll_event_details WHERE id = ?");
                     $stmtMax->execute([$classId]);
                     $maxPerHeat = (int)$stmtMax->fetchColumn();
-                    if ($maxPerHeat <= 0) $maxPerHeat = 6;
+                    $isDttFinalPairing = \App\Helpers\RollScheduleHelper::isDttClass((string)$distName);
+                    if ($isDttFinalPairing && ($maxPerHeat <= 0 || $maxPerHeat > 2)) {
+                        $maxPerHeat = 2;
+                    } elseif ($maxPerHeat <= 0) {
+                        $maxPerHeat = 6;
+                    }
 
                     $totalGroups = count($passed_groups);
                     $totalHeats = ceil($totalGroups / $maxPerHeat);
@@ -1687,7 +1701,7 @@ class RollResultController extends Controller {
                         }
                     }
                     
-                    // Pass 2: Remaining Groups (Fastest Losers or Overall Snake Seeding)
+                    // Pass 2: Remaining Groups (DTT: pair tercepat start terakhir; lainnya: Snake Seeding)
                     if (!empty($unassignedGroups)) {
                         usort($unassignedGroups, function($a, $b) {
                             $aTime = $a['time'] ? (int)str_replace(['.', ':'], '', $a['time']) : 9999999;
@@ -1697,22 +1711,35 @@ class RollResultController extends Controller {
                             $bRank = (int)$b['rank'] ?: 999;
                             return $aRank <=> $bRank;
                         });
-                        
-                        $snakePointer = 0;
-                        foreach ($unassignedGroups as $group) {
-                            $roundIdx = floor($snakePointer / $totalHeats);
-                            $rem = $snakePointer % $totalHeats;
-                            
-                            if ($roundIdx % 2 == 0) {
-                                $targetHeat = $rem + 1; // Maju
-                            } else {
-                                $targetHeat = $totalHeats - $rem; // Mundur
+
+                        if ($isDttFinalPairing && empty($passed_groups[0]['is_auto'])) {
+                            // DTT Final berjalan per pair (2 atlet): top qualifiers dipasangkan di heat paling akhir
+                            $dttChunks = array_reverse(array_chunk($unassignedGroups, $maxPerHeat));
+                            foreach ($dttChunks as $chunkIdx => $pairGroups) {
+                                $targetHeat = $chunkIdx + 1;
+                                foreach ($pairGroups as $group) {
+                                    foreach ($group['skater_ids'] as $skaterId) {
+                                        $heatsAssigned[$targetHeat][] = $skaterId;
+                                    }
+                                }
                             }
-                            
-                            foreach ($group['skater_ids'] as $skaterId) {
-                                $heatsAssigned[$targetHeat][] = $skaterId;
+                        } else {
+                            $snakePointer = 0;
+                            foreach ($unassignedGroups as $group) {
+                                $roundIdx = floor($snakePointer / $totalHeats);
+                                $rem = $snakePointer % $totalHeats;
+                                
+                                if ($roundIdx % 2 == 0) {
+                                    $targetHeat = $rem + 1; // Maju
+                                } else {
+                                    $targetHeat = $totalHeats - $rem; // Mundur
+                                }
+                                
+                                foreach ($group['skater_ids'] as $skaterId) {
+                                    $heatsAssigned[$targetHeat][] = $skaterId;
+                                }
+                                $snakePointer++;
                             }
-                            $snakePointer++;
                         }
                     }
 

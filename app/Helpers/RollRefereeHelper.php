@@ -23,10 +23,12 @@ class RollRefereeHelper {
         }
 
         $teamQuotas = RollTeamHelper::extractQuotas($event);
+        $eventSchedConfig = RollScheduleHelper::extractEventScheduleConfig($event['schedule_timeline_json'] ?? null);
+        RollScheduleHelper::ensureDttColumns($db);
 
         $stmtCls = $db->prepare("
             SELECT ed.id as class_id, ed.race_number, ed.race_time, ed.category_name, ed.custom_name,
-                   ed.gender, ed.max_lanes, ed.result_status,
+                   ed.gender, ed.max_lanes, ed.result_status, ed.dtt_mode, ed.dtt_final_quota,
                    d.distance_name, a.group_name, a.min_year,
                    sc.id as skate_class_id, sc.class_name as skate_class
             FROM roll_event_details ed
@@ -152,14 +154,24 @@ class RollRefereeHelper {
             $unpaidTeamsCount = $isTeam ? count(RollTeamHelper::groupEntriesByTeam($unpaidRows, $teamQuotas)) : 0;
             $totalTeamsCount = $paidTeamsCount + $unpaidTeamsCount;
 
-            $mechInfo = RollPelotonController::getMechanism($distName, $catLabel);
-            $maxLanes = ((int)$cls['max_lanes'] > 0)
-                ? (int)$cls['max_lanes']
-                : RollPelotonController::getDefaultMaxLanes($distName, $catLabel);
-
             $activeUnitCount = $isTeam
                 ? ($scope === 'all' ? $totalTeamsCount : $paidTeamsCount)
                 : ($scope === 'all' ? $totalCount : $paidCount);
+
+            $mechInfo = RollPelotonController::getMechanism($distName, $catLabel, [
+                'class_info' => [
+                    'distance_name'   => $distName,
+                    'roller_name'     => $catLabel,
+                    'group_name'      => $cls['group_name'] ?? '',
+                    'dtt_mode'        => $cls['dtt_mode'] ?? null,
+                    'dtt_final_quota' => $cls['dtt_final_quota'] ?? null,
+                ],
+                'event_cfg'  => $eventSchedConfig,
+                'paid_units' => $activeUnitCount,
+            ]);
+            $maxLanes = ((int)$cls['max_lanes'] > 0)
+                ? (int)$cls['max_lanes']
+                : RollPelotonController::getDefaultMaxLanes($distName, $catLabel);
 
             if ($activeUnitCount <= 0) {
                 $estimatedHeats = 0;
@@ -168,6 +180,7 @@ class RollRefereeHelper {
             } else {
                 $dLower = strtolower($distName);
                 $isRelayDist = (strpos($dLower, 'relay') !== false);
+                $isDttDist = RollScheduleHelper::isDttClass($distName);
                 $is500Solo = (strpos($dLower, '500') !== false && strpos($dLower, 'pair') === false && strpos($dLower, 'team sprint') === false && !$isRelayDist);
                 if ($isRelayDist) {
                     $estimatedHeats = (int)ceil($activeUnitCount / max(1, $maxLanes));
@@ -188,6 +201,10 @@ class RollRefereeHelper {
                     $tmStatusLabel = ($isRelayDist && $estimatedHeats > 1)
                         ? ($estimatedHeats . ' Seri Final')
                         : 'Langsung Final';
+                } elseif ($isDttDist) {
+                    $tmStatus = 'heat';
+                    $dttCfgRow = RollScheduleHelper::resolveDttConfig($cls, $eventSchedConfig);
+                    $tmStatusLabel = $estimatedHeats . ' Pair Kualifikasi → Final (Top ' . (int)$dttCfgRow['final_quota'] . ')';
                 } else {
                     $tmStatus = 'heat';
                     $tmStatusLabel = $estimatedHeats . ' Seri Heat';
