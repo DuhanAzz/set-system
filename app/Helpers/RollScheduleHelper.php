@@ -907,6 +907,25 @@ class RollScheduleHelper {
      * Tentukan default babak lanjutan, kuota lolos, dan aturan kelolosan pada halaman Input Hasil (results/index.php)
      * sesuai protokol TD (DTT 200m mode penyisihan -> top N ke Final, 300m -> 6, 500m -> 8 ke SF / win 1,2 ke final, 1000m -> 8).
      */
+    /**
+     * Susun pair Final DTT dari peringkat terlambat ke tercepat dalam urutan (8,7), (6,5), (4,3), (2,1).
+     * Input harus terurut tercepat lebih dulu [rank1, rank2, ..., rankN].
+     *
+     * @return array<int, array> Map nomor heat (1-based) => daftar item pair-nya
+     */
+    public static function orderDttKnockoutHeats(array $rankedGroups, int $perHeat = 2): array {
+        if (empty($rankedGroups)) {
+            return [];
+        }
+        $cap = max(1, $perHeat);
+        $chunks = array_reverse(array_map('array_reverse', array_chunk(array_values($rankedGroups), $cap)));
+        $heats = [];
+        foreach ($chunks as $idx => $pair) {
+            $heats[$idx + 1] = $pair;
+        }
+        return $heats;
+    }
+
     public static function resolveDefaultAdvancement(
         string $currentRound,
         string $distanceName,

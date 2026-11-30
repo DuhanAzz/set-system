@@ -197,4 +197,16 @@ $check($rbRelay6Teams['label'] === 'KUALIFIKASI' && $rbRelay6Teams['is_direct_fi
 $advRelay = RollScheduleHelper::resolveDefaultAdvancement('Kualifikasi', 'Relay 3000m', [], ['dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 4], $cfgDirect);
 $check($advRelay['next_round'] === 'Final' && $advRelay['count'] === 4 && $advRelay['rule'] === 'overall', 'Relay advancement defaults to Final Top 4 overall');
 
+// 8. DTT Final pair order: Heat 1 (8,7), Heat 2 (6,5), Heat 3 (4,3), Heat 4 (2,1)
+$dttHeats8 = RollScheduleHelper::orderDttKnockoutHeats([1, 2, 3, 4, 5, 6, 7, 8], 2);
+$check(
+    $dttHeats8 === [1 => [8, 7], 2 => [6, 5], 3 => [4, 3], 4 => [2, 1]],
+    'DTT 8 finalists paired as Heat 1 (8,7), Heat 2 (6,5), Heat 3 (4,3), Heat 4 (2,1)'
+);
+$dttHeats5 = RollScheduleHelper::orderDttKnockoutHeats([1, 2, 3, 4, 5], 2);
+$check(
+    $dttHeats5 === [1 => [5], 2 => [4, 3], 3 => [2, 1]],
+    'DTT 5 finalists paired as Heat 1 (5), Heat 2 (4,3), Heat 3 (2,1)'
+);
+
 echo "ALL CHECKS PASSED ({$passed} assertions)\n";

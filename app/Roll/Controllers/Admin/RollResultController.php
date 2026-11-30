@@ -1384,33 +1384,35 @@ class RollResultController extends Controller {
             }
             unset($res);
             
-            // Sort by heat_name ASC, then prev_time ASC (fastest first)
-            usort($results, function($a, $b) {
-                $heatA = (int) str_replace('Heat ', '', $a['heat_name']);
-                $heatB = (int) str_replace('Heat ', '', $b['heat_name']);
-                if ($heatA !== $heatB) return $heatA <=> $heatB;
+            // Sort non-DTT heats by prev_time ASC (fastest first); khusus DTT pertahankan urutan pair Heat 1 (8,7)..Heat 4 (2,1) sesuai start_grid
+            if (!\App\Helpers\RollScheduleHelper::isDttClass((string)($classInfo['distance_name'] ?? ''))) {
+                usort($results, function($a, $b) {
+                    $heatA = (int) str_replace('Heat ', '', $a['heat_name']);
+                    $heatB = (int) str_replace('Heat ', '', $b['heat_name']);
+                    if ($heatA !== $heatB) return $heatA <=> $heatB;
+                    
+                    $timeA = $a['prev_time'] ?: '99.99.999';
+                    $timeB = $b['prev_time'] ?: '99.99.999';
+                    
+                    // Format time string to allow clean string comparison
+                    $timeA = str_pad(str_replace([':', '.'], '', $timeA), 8, '0', STR_PAD_RIGHT);
+                    $timeB = str_pad(str_replace([':', '.'], '', $timeB), 8, '0', STR_PAD_RIGHT);
+                    
+                    return strcmp($timeA, $timeB);
+                });
                 
-                $timeA = $a['prev_time'] ?: '99.99.999';
-                $timeB = $b['prev_time'] ?: '99.99.999';
-                
-                // Format time string to allow clean string comparison
-                $timeA = str_pad(str_replace([':', '.'], '', $timeA), 8, '0', STR_PAD_RIGHT);
-                $timeB = str_pad(str_replace([':', '.'], '', $timeB), 8, '0', STR_PAD_RIGHT);
-                
-                return strcmp($timeA, $timeB);
-            });
-            
-            // Reassign start_grid sequentially per heat based on the new speed order
-            $currentHeat = null;
-            $grid = 1;
-            foreach ($results as &$res) {
-                if ($res['heat_name'] !== $currentHeat) {
-                    $currentHeat = $res['heat_name'];
-                    $grid = 1;
+                // Reassign start_grid sequentially per heat based on the new speed order
+                $currentHeat = null;
+                $grid = 1;
+                foreach ($results as &$res) {
+                    if ($res['heat_name'] !== $currentHeat) {
+                        $currentHeat = $res['heat_name'];
+                        $grid = 1;
+                    }
+                    $res['start_grid'] = $grid++;
                 }
-                $res['start_grid'] = $grid++;
+                unset($res);
             }
-            unset($res);
         } else {
             $stmtCheckFS = $db->prepare("SELECT COUNT(*) FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND status IN ('FS 1', 'FS')");
             foreach ($results as &$res) {
@@ -1741,11 +1743,10 @@ class RollResultController extends Controller {
                             return $aRank <=> $bRank;
                         });
 
-                        if ($isDttFinalPairing && empty($passed_groups[0]['is_auto'])) {
-                            // DTT Final berjalan per pair (2 atlet): top qualifiers dipasangkan di heat paling akhir
-                            $dttChunks = array_reverse(array_chunk($unassignedGroups, $maxPerHeat));
-                            foreach ($dttChunks as $chunkIdx => $pairGroups) {
-                                $targetHeat = $chunkIdx + 1;
+                        if ($isDttFinalPairing && !$useBracket) {
+                            // DTT Final: Heat 1 (8,7), Heat 2 (6,5), Heat 3 (4,3), Heat 4 (2,1)
+                            $orderedDttHeats = \App\Helpers\RollScheduleHelper::orderDttKnockoutHeats($unassignedGroups, $maxPerHeat);
+                            foreach ($orderedDttHeats as $targetHeat => $pairGroups) {
                                 foreach ($pairGroups as $group) {
                                     foreach ($group['skater_ids'] as $skaterId) {
                                         $heatsAssigned[$targetHeat][] = $skaterId;
