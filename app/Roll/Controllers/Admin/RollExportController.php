@@ -43,16 +43,328 @@ class RollExportController extends Controller {
         ]);
     }
 
-    public function generate_master_reference() {
-        $db = Database::getInstance()->getConnection();
-        $eventId = $_SESSION['roll_admin_active_event_id'] ?? 0;
+    /**
+     * Format label babak uppercase ke bentuk slug nama file (mis. 'Semi Final' -> 'Semi_Final').
+     */
+    private static function formatRoundSlug(string $roundUpper): string {
+        return str_replace(' ', '_', ucwords(strtolower(trim($roundUpper))));
+    }
 
-        if ($eventId == 0) {
-            die("Event not selected.");
+    private static function normalizeExportGender(string $gender): string {
+        $g = strtolower(trim($gender));
+        if (in_array($g, ['pa', 'putra', 'm', 'male', 'l', 'man'], true)) return 'Putra';
+        if (in_array($g, ['pi', 'putri', 'f', 'female', 'p', 'woman'], true)) return 'Putri';
+        return $gender !== '' ? ucwords(strtolower($gender)) : 'Campuran';
+    }
+
+    /**
+     * Susun dataset ekspor CSV hardware & Master Reference agar 100% sinkron dengan Race Book,
+     * afiliasi user (antar provinsi), cadangan tim, Pemula blok, dan mode DTT/Relay.
+     *
+     * @return array<int, array{
+     *   race_number: string,
+     *   round_display: string,
+     *   round_upper: string,
+     *   filename: string,
+     *   info_title: string,
+     *   has_peloton: bool,
+     *   rows: array<int, array{bib: string, time: string, heat: string, name: string, club: string}>
+     * }>
+     */
+    public static function assembleHardwareUnitsFromRaw(
+        array $classes,
+        array $pelotonRows,
+        array $paidTeamEntriesByClass,
+        array $paidUnitsByClass,
+        array $eventCtx
+    ): array {
+        $partType = (string)($eventCtx['participation_type'] ?? 'club');
+        $eventCfg = is_array($eventCtx['schedule_config'] ?? null)
+            ? $eventCtx['schedule_config']
+            : \App\Helpers\RollScheduleHelper::defaultConfig();
+        $teamQuotas = is_array($eventCtx['team_quotas'] ?? null)
+            ? $eventCtx['team_quotas']
+            : \App\Helpers\RollTeamHelper::getDefaultQuotas();
+
+        // Kelompokkan peloton per class_id -> round -> heat
+        $pelByClass = [];
+        foreach ($pelotonRows as $pr) {
+            $cid = (int)($pr['race_class_id'] ?? 0);
+            if ($cid <= 0) continue;
+            $rnd = trim((string)($pr['round'] ?? '')) ?: 'Kualifikasi';
+            $heat = trim((string)($pr['heat_name'] ?? '')) ?: 'Starting List';
+            $pelByClass[$cid][$rnd][$heat][] = $pr;
         }
 
+        // Kelompokkan unit ekspor (Pemula non-300m digabung per hari + jarak + gender seperti Race Book)
+        $units = [];
+        foreach ($classes as $cls) {
+            $cid = (int)($cls['id'] ?? 0);
+            if ($cid <= 0) continue;
+            $distName = (string)($cls['distance_name'] ?? '');
+            $rollerName = (string)($cls['class_name'] ?? $cls['roller_name'] ?? '');
+            $groupRaw = !empty($cls['custom_name']) ? (string)$cls['custom_name'] : (string)($cls['group_name'] ?? '');
+            $genderDisplay = self::normalizeExportGender((string)($cls['gender'] ?? ''));
+            $raceNum = trim((string)($cls['race_number'] ?? ''));
+            $dayDigit = (int)substr($raceNum, 0, 1);
+            if ($dayDigit <= 0) $dayDigit = 1;
+            $isPemulaBlock = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock($rollerName, $groupRaw, $distName);
+
+            $unitKey = $isPemulaBlock
+                ? ($dayDigit . '_PEMULA_' . strtolower(trim($distName)) . '_' . strtoupper($genderDisplay))
+                : ('CLS_' . $cid);
+
+            if (!isset($units[$unitKey])) {
+                $units[$unitKey] = [
+                    'day_digit'      => $dayDigit,
+                    'is_pemula'      => $isPemulaBlock,
+                    'distance_name'  => $distName,
+                    'roller_name'    => $rollerName ?: 'Umum',
+                    'gender_raw'     => (string)($cls['gender'] ?? ''),
+                    'gender_display' => $genderDisplay,
+                    'is_eksebisi'    => (($cls['category_name'] ?? '') === 'EKSEBISI'),
+                    'dtt_mode'       => $cls['dtt_mode'] ?? null,
+                    'dtt_final_quota'=> $cls['dtt_final_quota'] ?? null,
+                    'first_class'    => $cls,
+                    'class_ids'      => [],
+                    'race_numbers'   => [],
+                    'group_names'    => [],
+                    'paid_units'     => 0,
+                ];
+            }
+
+            $units[$unitKey]['class_ids'][] = $cid;
+            if ($raceNum !== '' && !in_array($raceNum, $units[$unitKey]['race_numbers'], true)) {
+                $units[$unitKey]['race_numbers'][] = $raceNum;
+            }
+            if ($groupRaw !== '' && !in_array($groupRaw, $units[$unitKey]['group_names'], true)) {
+                $units[$unitKey]['group_names'][] = $groupRaw;
+            }
+            $units[$unitKey]['paid_units'] += (int)($paidUnitsByClass[$cid] ?? 0);
+        }
+
+        $roundOrder = ['Kualifikasi' => 1, 'Perempat Final' => 2, 'Semi Final' => 3, 'Final' => 4];
+        $phaseRankMap = ['KUALIFIKASI' => 1, 'PEREMPAT FINAL' => 2, 'SEMI FINAL' => 3, 'FINAL' => 4];
+        $blockOrder = [];
+        $items = [];
+        $usedFilenames = [];
+
+        foreach ($units as $unit) {
+            $distName = $unit['distance_name'];
+            $rollerName = $unit['roller_name'];
+            $isTeamRace = (\App\Helpers\RollTeamHelper::classifyDistance($distName) !== null);
+            $teamQuota = $isTeamRace
+                ? \App\Helpers\RollTeamHelper::getQuotaForDistance($distName, $teamQuotas)
+                : ['inti' => 1, 'cadangan' => 0, 'max' => 1];
+
+            $paddedRaces = array_map(
+                static fn($rn) => 'R' . str_pad((string)$rn, 3, '0', STR_PAD_LEFT),
+                $unit['race_numbers'] ?: ['000']
+            );
+            $firstRaceNo = (string)($unit['race_numbers'][0] ?? '');
+            $raceNoCol = !empty($unit['race_numbers']) ? implode(', ', $unit['race_numbers']) : '-';
+            $raceHeaderPrefix = $unit['is_pemula'] && count($unit['race_numbers']) > 1
+                ? ('R' . implode('_', $unit['race_numbers']))
+                : $paddedRaces[0];
+            $raceTitlePrefix = implode(', ', $paddedRaces);
+            $groupsStr = implode(', ', $unit['group_names']);
+
+            // Kumpulkan peloton per round untuk seluruh class_id dalam unit ini
+            $roundsHeats = [];
+            foreach ($unit['class_ids'] as $cid) {
+                if (empty($pelByClass[$cid])) continue;
+                foreach ($pelByClass[$cid] as $rnd => $heats) {
+                    foreach ($heats as $hName => $members) {
+                        foreach ($members as $m) {
+                            $m['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($m, $partType);
+                            $roundsHeats[$rnd][$hName][] = $m;
+                        }
+                    }
+                }
+            }
+
+            $hasPeloton = !empty($roundsHeats);
+            if ($hasPeloton) {
+                uksort($roundsHeats, static function ($a, $b) use ($roundOrder) {
+                    $oa = $roundOrder[$a] ?? 9;
+                    $ob = $roundOrder[$b] ?? 9;
+                    return $oa <=> $ob;
+                });
+            } else {
+                // Belum digenerate peloton -> proyeksikan babak dari config sistem (untuk Master Reference Sheet 1)
+                $proj = \App\Helpers\RollScheduleHelper::projectRoundsForClass(
+                    $unit['first_class'],
+                    [],
+                    $unit['paid_units'],
+                    $eventCfg
+                );
+                if (!empty($proj['is_knockout'])) {
+                    $roundsHeats['Kualifikasi'] = [];
+                    if ((int)($proj['qf_heats'] ?? 0) > 0) $roundsHeats['Perempat Final'] = [];
+                    if ((int)($proj['sf_heats'] ?? 0) > 0) $roundsHeats['Semi Final'] = [];
+                    if ((int)($proj['final_heats'] ?? 0) > 0) $roundsHeats['Final'] = [];
+                } else {
+                    $roundsHeats['Final'] = [];
+                }
+            }
+
+            $blockKey = $unit['day_digit'] . '||' . ($unit['is_pemula']
+                ? '__PEMULA_BLOCK__'
+                : (strtolower(trim($distName)) . '||' . strtolower(trim($rollerName))));
+            if (!isset($blockOrder[$blockKey]) || strnatcmp($firstRaceNo, $blockOrder[$blockKey]) < 0) {
+                $blockOrder[$blockKey] = $firstRaceNo;
+            }
+
+            $fullRaceTitle = $raceTitlePrefix
+                . ' - ' . $distName
+                . ($groupsStr !== '' ? ' - ' . $groupsStr : '')
+                . ' - ' . $unit['gender_display']
+                . ' | Kategori: ' . $rollerName;
+
+            foreach ($roundsHeats as $structRound => $heatsMap) {
+                if ($hasPeloton && $isTeamRace) {
+                    foreach ($unit['class_ids'] as $cid) {
+                        $paidList = $paidTeamEntriesByClass[$cid] ?? [];
+                        if (!empty($paidList)) {
+                            $heatsMap = \App\Helpers\RollTeamHelper::attachMissingReservesToHeats($heatsMap, $paidList, $teamQuotas);
+                        }
+                    }
+                }
+
+                $roundMeta = \App\Helpers\RollScheduleHelper::resolveRaceBookRoundMeta($structRound, $heatsMap, [
+                    'distance_name'      => $distName,
+                    'roller_name'        => $rollerName,
+                    'group_name'         => $groupsStr,
+                    'is_pemula'          => $unit['is_pemula'],
+                    'dtt_mode'           => $unit['dtt_mode'],
+                    'dtt_final_quota'    => $unit['dtt_final_quota'],
+                    'schedule_config'    => $eventCfg,
+                    'total_participants' => $unit['paid_units'],
+                    'total_units'        => $unit['paid_units'],
+                ]);
+                $roundUpper = $roundMeta['label'];
+                $roundSlug = self::formatRoundSlug($roundUpper);
+                $roundDisplay = ucwords(strtolower($roundUpper));
+
+                // Susun nama file aman & sinkron antara ZIP CSV dan Sheet 1 Master Reference
+                $labelParts = [$raceHeaderPrefix, $rollerName, $distName];
+                if (!$unit['is_pemula'] && $groupsStr !== '') {
+                    $labelParts[] = $groupsStr;
+                }
+                $labelParts[] = $unit['gender_display'];
+                if ($unit['is_eksebisi']) {
+                    $labelParts[] = 'Eksebisi';
+                }
+                $labelParts[] = $roundSlug;
+
+                $rawFilename = preg_replace('/[^A-Za-z0-9]+/', '_', implode('_', $labelParts));
+                $baseName = trim((string)$rawFilename, '_');
+                $safeFilename = $baseName . '.csv';
+                if (isset($usedFilenames[$safeFilename])) {
+                    $safeFilename = $baseName . '_' . trim((string)preg_replace('/[^A-Za-z0-9]+/', '_', $structRound), '_') . '.csv';
+                }
+                $usedFilenames[$safeFilename] = true;
+
+                // Susun baris atlet (termasuk seluruh anggota tim & [CADANGAN])
+                $exportRows = [];
+                if ($hasPeloton) {
+                    foreach ($heatsMap as $heatName => $members) {
+                        if ($isTeamRace) {
+                            $teamGroups = \App\Helpers\RollTeamHelper::groupEntriesByTeam($members, $teamQuotas);
+                            foreach ($teamGroups as $tg) {
+                                $tNameDisplay = (!empty($tg['display_name']) && $tg['display_name'] !== 'Tanpa Tim' && $tg['display_name'] !== '-')
+                                    ? $tg['display_name']
+                                    : '';
+                                foreach ($tg['members'] as $mIdx => $m) {
+                                    $isReserve = \App\Helpers\RollTeamHelper::isReserveMember($m, $mIdx, $teamQuota);
+                                    $athleteName = trim((string)($m['skater_name'] ?? ''));
+                                    if ($tNameDisplay !== '') {
+                                        $athleteName .= ' (' . $tNameDisplay . ')';
+                                    }
+                                    if ($isReserve) {
+                                        $athleteName .= ' [CADANGAN]';
+                                    }
+                                    $bibRaw = trim((string)($m['bib_number'] ?? ''));
+                                    $exportRows[] = [
+                                        'bib'  => $bibRaw !== '' ? str_pad($bibRaw, 3, '0', STR_PAD_LEFT) : '',
+                                        'time' => !empty($m['time']) ? str_replace(':', '.', (string)$m['time']) : '',
+                                        'heat' => $heatName,
+                                        'name' => $athleteName,
+                                        'club' => (string)($m['club_name'] ?? '-'),
+                                    ];
+                                }
+                            }
+                        } else {
+                            foreach ($members as $m) {
+                                $bibRaw = trim((string)($m['bib_number'] ?? ''));
+                                $exportRows[] = [
+                                    'bib'  => $bibRaw !== '' ? str_pad($bibRaw, 3, '0', STR_PAD_LEFT) : '',
+                                    'time' => !empty($m['time']) ? str_replace(':', '.', (string)$m['time']) : '',
+                                    'heat' => $heatName,
+                                    'name' => trim((string)($m['skater_name'] ?? '')),
+                                    'club' => (string)($m['club_name'] ?? '-'),
+                                ];
+                            }
+                        }
+                    }
+                }
+
+                $items[] = [
+                    'day_digit'     => $unit['day_digit'],
+                    'block_key'     => $blockKey,
+                    'phase_rank'    => $phaseRankMap[$roundUpper] ?? 4,
+                    'race_no_sort'  => $firstRaceNo,
+                    'raw_gender'    => strtolower($unit['gender_raw']),
+                    'race_number'   => $raceNoCol,
+                    'round_display' => $roundDisplay,
+                    'round_upper'   => $roundUpper,
+                    'filename'      => $safeFilename,
+                    'info_title'    => $fullRaceTitle . ' (' . $roundUpper . ')',
+                    'has_peloton'   => $hasPeloton && !empty($exportRows),
+                    'rows'          => $exportRows,
+                ];
+            }
+        }
+
+        usort($items, static function ($a, $b) use ($blockOrder) {
+            if ($a['day_digit'] !== $b['day_digit']) {
+                return $a['day_digit'] <=> $b['day_digit'];
+            }
+            if ($a['block_key'] !== $b['block_key']) {
+                return strnatcmp((string)($blockOrder[$a['block_key']] ?? ''), (string)($blockOrder[$b['block_key']] ?? ''));
+            }
+            if ($a['phase_rank'] !== $b['phase_rank']) {
+                return $a['phase_rank'] <=> $b['phase_rank'];
+            }
+            $cmpNo = strnatcmp($a['race_no_sort'], $b['race_no_sort']);
+            if ($cmpNo !== 0) return $cmpNo;
+            $isPiA = (strpos($a['raw_gender'], 'pi') !== false || strpos($a['raw_gender'], 'putri') !== false);
+            $isPiB = (strpos($b['raw_gender'], 'pi') !== false || strpos($b['raw_gender'], 'putri') !== false);
+            if ($isPiA && !$isPiB) return -1;
+            if (!$isPiA && $isPiB) return 1;
+            return 0;
+        });
+
+        return $items;
+    }
+
+    /**
+     * Ambil data dari DB dan bangun dataset ekspor CSV & Master Reference.
+     */
+    private function buildHardwareExportDataset(PDO $db, int $eventId): array {
+        \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
+        \App\Helpers\RollTeamHelper::ensureColumns($db);
+
+        $stmtEvt = $db->prepare("SELECT * FROM roll_events WHERE id = ? LIMIT 1");
+        $stmtEvt->execute([$eventId]);
+        $event = $stmtEvt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $partType = (string)($event['participation_type'] ?? 'club');
+        $eventCfg = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($event['schedule_timeline_json'] ?? null);
+        $teamQuotas = \App\Helpers\RollTeamHelper::extractQuotas($event);
+
         $stmtClasses = $db->prepare("
-            SELECT ed.id, ed.race_number, d.distance_name, a.group_name, ed.gender, sc.class_name, ed.category_name 
+            SELECT ed.id, ed.race_number, ed.custom_name, ed.gender, ed.category_name, ed.max_lanes, ed.dtt_mode, ed.dtt_final_quota,
+                   d.distance_name, a.group_name, sc.class_name
             FROM roll_event_details ed
             LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
             LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
@@ -63,18 +375,89 @@ class RollExportController extends Controller {
         $stmtClasses->execute([$eventId]);
         $classes = $stmtClasses->fetchAll(PDO::FETCH_ASSOC);
 
-        $stmtRounds = $db->prepare("SELECT DISTINCT round FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? ORDER BY CASE round WHEN 'Kualifikasi' THEN 1 WHEN 'Perempat Final' THEN 2 WHEN 'Semi Final' THEN 3 WHEN 'Final' THEN 4 ELSE 5 END");
-
-        $stmtData = $db->prepare("
-            SELECT e.bib_number, p.heat_name, s.skater_name, r.time, e.team_name, c.club_name
+        $stmtPel = $db->prepare("
+            SELECT p.race_class_id, p.round, p.heat_name, p.start_grid, p.skater_id,
+                   e.id as entry_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
+                   s.skater_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                   c.club_name, c.province as club_province, c.city_province as club_city,
+                   d.distance_name, r.time
             FROM roll_pelotons p
             JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
             JOIN roll_skaters s ON p.skater_id = s.id
-            LEFT JOIN roll_clubs c ON s.club_id = c.id
+            LEFT JOIN roll_event_details ed ON p.race_class_id = ed.id
+            LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
             LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
-            WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
-            ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC
+            WHERE p.event_id = ?
+            ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, p.start_grid ASC, e.id ASC
         ");
+        $stmtPel->execute([$eventId]);
+        $pelotonRows = $stmtPel->fetchAll(PDO::FETCH_ASSOC);
+
+        $paidUnitsByClass = [];
+        try {
+            $stmtPaid = $db->prepare("
+                SELECT e.race_class_id,
+                       COUNT(DISTINCT COALESCE(NULLIF(e.team_group_id, ''), NULLIF(e.team_name, ''), CONCAT('s_', e.skater_id))) as paid_units
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+                WHERE e.event_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+                GROUP BY e.race_class_id
+            ");
+            $stmtPaid->execute([$eventId]);
+            foreach ($stmtPaid->fetchAll(PDO::FETCH_ASSOC) as $pu) {
+                $paidUnitsByClass[(int)$pu['race_class_id']] = (int)$pu['paid_units'];
+            }
+        } catch (\Throwable $e) {}
+
+        $paidTeamEntriesByClass = [];
+        try {
+            $stmtTeamEnt = $db->prepare("
+                SELECT e.id as entry_id, e.race_class_id, e.skater_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
+                       d.distance_name, s.skater_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.club_name, c.province as club_province, c.city_province as club_city
+                FROM roll_entries e
+                JOIN roll_event_details ed ON e.race_class_id = ed.id
+                LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+                JOIN roll_skaters s ON e.skater_id = s.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+                WHERE e.event_id = ?
+                  AND (LOWER(COALESCE(d.distance_name, '')) LIKE '%relay%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%pair%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%ttt%')
+                  AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+                ORDER BY e.id ASC
+            ");
+            $stmtTeamEnt->execute([$eventId]);
+            foreach ($stmtTeamEnt->fetchAll(PDO::FETCH_ASSOC) as $te) {
+                $te['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($te, $partType);
+                $paidTeamEntriesByClass[(int)$te['race_class_id']][] = $te;
+            }
+            foreach ($paidTeamEntriesByClass as $rcId => $teRows) {
+                $paidUnitsByClass[$rcId] = count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($teRows, $teamQuotas));
+            }
+        } catch (\Throwable $e) {}
+
+        return self::assembleHardwareUnitsFromRaw($classes, $pelotonRows, $paidTeamEntriesByClass, $paidUnitsByClass, [
+            'participation_type' => $partType,
+            'schedule_config'    => $eventCfg,
+            'team_quotas'        => $teamQuotas,
+        ]);
+    }
+
+    public function generate_master_reference() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+
+        if ($eventId == 0) {
+            die("Event not selected.");
+        }
+
+        $items = $this->buildHardwareExportDataset($db, $eventId);
 
         header('Content-Type: application/vnd.ms-excel; charset=utf-8');
         header('Content-Disposition: attachment; filename="Event_' . $eventId . '_Master_Reference_Lynx.xls"');
@@ -91,40 +474,21 @@ class RollExportController extends Controller {
         // SHEET 1: Referensi File CSV Lynx
         echo ' <Worksheet ss:Name="Referensi CSV Lynx">' . "\n";
         echo '  <Table>' . "\n";
-        echo '   <Column ss:Width="80"/>' . "\n";
-        echo '   <Column ss:Width="120"/>' . "\n";
-        echo '   <Column ss:Width="450"/>' . "\n";
+        echo '   <Column ss:Width="90"/>' . "\n";
+        echo '   <Column ss:Width="130"/>' . "\n";
+        echo '   <Column ss:Width="460"/>' . "\n";
         echo '   <Row>' . "\n";
         echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">NO LOMBA</Data></Cell>' . "\n";
         echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">BABAK</Data></Cell>' . "\n";
         echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">EKSPEKTASI NAMA FILE (LYNX)</Data></Cell>' . "\n";
         echo '   </Row>' . "\n";
 
-        foreach ($classes as $raceInfo) {
-            $classId = $raceInfo['id'];
-            $stmtRounds->execute([$eventId, $classId]);
-            $rounds = $stmtRounds->fetchAll(PDO::FETCH_COLUMN);
-
-            if (empty($rounds)) {
-                $rounds = ['Kualifikasi']; // Minimal 1 baris meski belum digenerate pelotonnya
-            }
-
-            foreach ($rounds as $round) {
-                $isEksebisi = (($raceInfo['category_name'] ?? '') === 'EKSEBISI');
-                
-                $raceLabel = "R" . str_pad($raceInfo['race_number'], 3, '0', STR_PAD_LEFT) . "_" . ($raceInfo['class_name'] ?? 'Umum') . "_" . ($raceInfo['distance_name'] ?? '') . "_" . ($raceInfo['group_name'] ?? '') . "_" . ($raceInfo['gender'] ?? '');
-                if ($isEksebisi) {
-                    $raceLabel .= "_Eksebisi";
-                }
-                $filenameLabel = $raceLabel . "_" . $round;
-                $safeFilename = preg_replace('/[^A-Za-z0-9_]/', '_', str_replace(' ', '_', $filenameLabel)) . '.csv';
-
-                echo '   <Row>' . "\n";
-                echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($raceInfo['race_number']) . '</Data></Cell>' . "\n";
-                echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($round) . '</Data></Cell>' . "\n";
-                echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($safeFilename) . '</Data></Cell>' . "\n";
-                echo '   </Row>' . "\n";
-            }
+        foreach ($items as $it) {
+            echo '   <Row>' . "\n";
+            echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($it['race_number']) . '</Data></Cell>' . "\n";
+            echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($it['round_display']) . '</Data></Cell>' . "\n";
+            echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($it['filename']) . '</Data></Cell>' . "\n";
+            echo '   </Row>' . "\n";
         }
         
         echo '  </Table>' . "\n";
@@ -135,57 +499,41 @@ class RollExportController extends Controller {
         echo '  <Table>' . "\n";
         echo '   <Column ss:Width="80"/>' . "\n";
         echo '   <Column ss:Width="80"/>' . "\n";
-        echo '   <Column ss:Width="80"/>' . "\n";
-        echo '   <Column ss:Width="250"/>' . "\n";
+        echo '   <Column ss:Width="90"/>' . "\n";
+        echo '   <Column ss:Width="260"/>' . "\n";
         echo '   <Column ss:Width="200"/>' . "\n";
 
-        foreach ($classes as $raceInfo) {
-            $classId = $raceInfo['id'];
-            $stmtRounds->execute([$eventId, $classId]);
-            $rounds = $stmtRounds->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($items as $it) {
+            if (empty($it['has_peloton'])) continue;
 
-            if (empty($rounds)) continue;
+            // Print INFO header
+            echo '   <Row>' . "\n";
+            echo '    <Cell ss:StyleID="sInfoTitle"><Data ss:Type="String">INFO</Data></Cell>' . "\n";
+            echo '    <Cell ss:StyleID="sInfoTitle" ss:MergeAcross="3"><Data ss:Type="String">' . htmlspecialchars($it['info_title']) . '</Data></Cell>' . "\n";
+            echo '   </Row>' . "\n";
 
-            $fullRaceTitle = "R" . str_pad($raceInfo['race_number'], 3, '0', STR_PAD_LEFT) . " - " . ($raceInfo['distance_name'] ?? '') . " - " . ($raceInfo['group_name'] ?? '') . " - " . ($raceInfo['gender'] ?? 'CAMPURAN') . " | Kategori: " . ($raceInfo['class_name'] ?? 'Umum');
+            // Print Headers
+            echo '   <Row>' . "\n";
+            echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">BIB</Data></Cell>' . "\n";
+            echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">TIME</Data></Cell>' . "\n";
+            echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">HEAT</Data></Cell>' . "\n";
+            echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">NAME</Data></Cell>' . "\n";
+            echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">CLUB</Data></Cell>' . "\n";
+            echo '   </Row>' . "\n";
 
-            foreach ($rounds as $round) {
-                $stmtData->execute([$eventId, $classId, $round]);
-                $rows = $stmtData->fetchAll(PDO::FETCH_ASSOC);
-
-                if (empty($rows)) continue;
-
-                $roundTitle = $fullRaceTitle . " (" . strtoupper($round) . ")";
-
-                // Print INFO header
+            // Print Athletes
+            foreach ($it['rows'] as $r) {
                 echo '   <Row>' . "\n";
-                echo '    <Cell ss:StyleID="sInfoTitle"><Data ss:Type="String">INFO</Data></Cell>' . "\n";
-                echo '    <Cell ss:StyleID="sInfoTitle" ss:MergeAcross="3"><Data ss:Type="String">' . htmlspecialchars($roundTitle) . '</Data></Cell>' . "\n";
+                echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($r['bib']) . '</Data></Cell>' . "\n";
+                echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($r['time']) . '</Data></Cell>' . "\n";
+                echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($r['heat']) . '</Data></Cell>' . "\n";
+                echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($r['name']) . '</Data></Cell>' . "\n";
+                echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($r['club']) . '</Data></Cell>' . "\n";
                 echo '   </Row>' . "\n";
-
-                // Print Headers
-                echo '   <Row>' . "\n";
-                echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">BIB</Data></Cell>' . "\n";
-                echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">TIME</Data></Cell>' . "\n";
-                echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">HEAT</Data></Cell>' . "\n";
-                echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">NAME</Data></Cell>' . "\n";
-                echo '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">CLUB</Data></Cell>' . "\n";
-                echo '   </Row>' . "\n";
-
-                // Print Athletes
-                foreach ($rows as $r) {
-                    $timeFmt = $r['time'] ? str_replace(':', '.', $r['time']) : '';
-                    echo '   <Row>' . "\n";
-                    echo '    <Cell><Data ss:Type="String">' . htmlspecialchars(str_pad($r['bib_number'] ?? '', 3, '0', STR_PAD_LEFT)) . '</Data></Cell>' . "\n";
-                    echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($timeFmt) . '</Data></Cell>' . "\n";
-                    echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($r['heat_name'] ?? '') . '</Data></Cell>' . "\n";
-                    echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($r['skater_name'] ?? '') . '</Data></Cell>' . "\n";
-                    echo '    <Cell><Data ss:Type="String">' . htmlspecialchars($r['club_name'] ?? '-') . '</Data></Cell>' . "\n";
-                    echo '   </Row>' . "\n";
-                }
-                
-                // Print Empty Row to separate races
-                echo '   <Row><Cell><Data ss:Type="String"></Data></Cell></Row>' . "\n";
             }
+            
+            // Print Empty Row to separate races
+            echo '   <Row><Cell><Data ss:Type="String"></Data></Cell></Row>' . "\n";
         }
         
         echo '  </Table>' . "\n";
@@ -196,25 +544,13 @@ class RollExportController extends Controller {
 
     public function generate_start_list() {
         $db = Database::getInstance()->getConnection();
-        $eventId = $_SESSION['roll_admin_active_event_id'] ?? 0;
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
 
         if ($eventId == 0) {
             die("Event not selected.");
         }
 
-        $stmtClasses = $db->prepare("
-            SELECT ed.id, ed.race_number, d.distance_name, a.group_name, ed.gender, sc.class_name, ed.category_name 
-            FROM roll_event_details ed
-            LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
-            LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
-            LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
-            WHERE ed.event_id = ?
-            ORDER BY CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, ed.gender DESC, a.id ASC
-        ");
-        $stmtClasses->execute([$eventId]);
-        $classes = $stmtClasses->fetchAll(PDO::FETCH_ASSOC);
-
-        $stmtRounds = $db->prepare("SELECT DISTINCT round FROM roll_pelotons WHERE event_id = ? AND race_class_id = ?");
+        $items = $this->buildHardwareExportDataset($db, $eventId);
 
         $zip = new \ZipArchive();
         
@@ -230,80 +566,33 @@ class RollExportController extends Controller {
 
         $hasFiles = false;
 
-        foreach ($classes as $raceInfo) {
-            $classId = $raceInfo['id'];
-            $stmtRounds->execute([$eventId, $classId]);
-            $rounds = $stmtRounds->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($items as $it) {
+            if (empty($it['has_peloton'])) continue;
 
-            if (empty($rounds)) continue;
-
-            $dn = strtolower($raceInfo['distance_name'] ?? '');
-            $raceFormat = 'DTT';
-            if (strpos($dn, 'eliminasi') !== false) {
-                $raceFormat = 'ELIMINASI';
-            } elseif (strpos($dn, 'ptp') !== false || strpos($dn, 'point') !== false) {
-                $raceFormat = 'PTP';
+            $tempCsv = fopen('php://temp', 'r+');
+            fputcsv($tempCsv, ['INFO', $it['info_title']]);
+            fputcsv($tempCsv, ['BIB', 'TIME', 'HEAT', 'NAME', 'CLUB']);
+            foreach ($it['rows'] as $r) {
+                fputcsv($tempCsv, [
+                    $r['bib'],
+                    $r['time'],
+                    $r['heat'],
+                    $r['name'],
+                    $r['club'],
+                ]);
             }
+            rewind($tempCsv);
+            $csvContent = stream_get_contents($tempCsv);
+            fclose($tempCsv);
 
-            if ($raceFormat === 'ELIMINASI') {
-                $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN '99:99.999' ELSE r.time END ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
-            } else if ($raceFormat === 'DTT') {
-                $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
-            } else {
-                $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.point DESC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
-            }
-
-            $stmtData = $db->prepare("
-                SELECT e.bib_number, p.heat_name, s.skater_name, r.time, e.team_name, c.club_name
-                FROM roll_pelotons p
-                JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
-                JOIN roll_skaters s ON p.skater_id = s.id
-                LEFT JOIN roll_clubs c ON s.club_id = c.id
-                LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
-                WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
-                $orderBy
-            ");
-
-            foreach ($rounds as $round) {
-                $stmtData->execute([$eventId, $classId, $round]);
-                $rows = $stmtData->fetchAll(PDO::FETCH_ASSOC);
-
-                if (empty($rows)) continue;
-
-                $raceLabel = "R" . str_pad($raceInfo['race_number'], 3, '0', STR_PAD_LEFT) . "_" . ($raceInfo['class_name'] ?? 'Umum') . "_" . ($raceInfo['distance_name'] ?? '') . "_" . ($raceInfo['group_name'] ?? '') . "_" . ($raceInfo['gender'] ?? '');
-                if (($raceInfo['category_name'] ?? '') === 'EKSEBISI') {
-                    $raceLabel .= "_Eksebisi";
-                }
-                $filenameLabel = $raceLabel . "_" . $round;
-                $safeFilename = preg_replace('/[^A-Za-z0-9_]/', '_', str_replace(' ', '_', $filenameLabel)) . '.csv';
-
-                $fullRaceTitle = "R" . str_pad($raceInfo['race_number'], 3, '0', STR_PAD_LEFT) . " - " . ($raceInfo['distance_name'] ?? '') . " - " . ($raceInfo['group_name'] ?? '') . " - " . ($raceInfo['gender'] ?? 'CAMPURAN') . " | Kategori: " . ($raceInfo['class_name'] ?? 'Umum');
-
-                $tempCsv = fopen('php://temp', 'r+');
-                fputcsv($tempCsv, ['INFO', $fullRaceTitle]);
-                fputcsv($tempCsv, ['BIB', 'TIME', 'HEAT', 'NAME', 'CLUB']);
-                foreach ($rows as $r) {
-                    $timeFmt = $r['time'] ? str_replace(':', '.', $r['time']) : '';
-                    fputcsv($tempCsv, [
-                        str_pad($r['bib_number'] ?? '', 3, '0', STR_PAD_LEFT),
-                        $timeFmt,
-                        $r['heat_name'] ?? '',
-                        $r['skater_name'] ?? '',
-                        $r['club_name'] ?? '-'
-                    ]);
-                }
-                rewind($tempCsv);
-                $csvContent = stream_get_contents($tempCsv);
-                fclose($tempCsv);
-
-                $zip->addFromString($safeFilename, $csvContent);
-                $hasFiles = true;
-            }
+            $zip->addFromString($it['filename'], $csvContent);
+            $hasFiles = true;
         }
 
         $zip->close();
 
         if (!$hasFiles) {
+            @unlink($zipFilename);
             die("Tidak ada data peloton/start list pada event ini.");
         }
 
