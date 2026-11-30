@@ -139,6 +139,13 @@
                                     <span class="block text-[10px] font-medium text-slate-500">Hapus centang untuk menyembunyikan halaman Susunan Acara pada PDF</span>
                                 </div>
                             </label>
+                            <label class="flex items-center gap-3 mt-2 cursor-pointer p-2.5 bg-slate-50 rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors">
+                                <input type="checkbox" name="show_schedule_time" checked class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                                <div>
+                                    <span class="block text-sm font-bold text-slate-700">Tampilkan Waktu pada Susunan Acara</span>
+                                    <span class="block text-[10px] font-medium text-slate-500">Hapus centang untuk menyembunyikan kolom Pukul di Susunan Acara</span>
+                                </div>
+                            </label>
                         </div>
                     </div>
                 </div>
@@ -356,7 +363,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     // Save and Restore Checkbox state for Print Configuration
-    const printCheckboxes = document.querySelectorAll('input[type="checkbox"][name^="cfg_"], input[type="checkbox"][name^="col_"], input[type="checkbox"][name="show_schedule_auto"]');
+    const printCheckboxes = document.querySelectorAll('input[type="checkbox"][name^="cfg_"], input[type="checkbox"][name^="col_"], input[type="checkbox"][name^="show_schedule_"]');
     printCheckboxes.forEach(cb => {
         // Restore from localStorage
         const saved = localStorage.getItem('roll_print_config_' + cb.name);

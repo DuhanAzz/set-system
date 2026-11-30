@@ -42,6 +42,7 @@ if ($usePost && !empty($_FILES['schedule_image']['tmp_name']) && $_FILES['schedu
 }
 
 $showScheduleAuto = ($isSubmitted ? isset($_REQUEST['show_schedule_auto']) : true) && empty($scheduleImage);
+$showScheduleTime = $isSubmitted ? isset($_REQUEST['show_schedule_time']) : true;
 
 $coverImage = null;
 if ($usePost && !empty($_FILES['cover_image']['tmp_name']) && $_FILES['cover_image']['error'] === UPLOAD_ERR_OK) {
@@ -452,7 +453,7 @@ if ($cc['klub']) $activeColumnsCount++;
                                 <thead>
                                     <tr>
                                         <th style="width: 80px;">No. Lomba</th>
-                                        <?php if (!empty($pc['show_est_time'])): ?>
+                                        <?php if (!empty($showScheduleTime)): ?>
                                             <th style="width: 110px; white-space: nowrap;">Pukul</th>
                                         <?php endif; ?>
                                         <?php if ($hasPhaseTimeline): ?>
@@ -476,7 +477,7 @@ if ($cc['klub']) $activeColumnsCount++;
                                                 $dateStr = $dt->format('d M Y');
                                             } catch(Exception $e) {}
                                         }
-                                        $schedColspan = 5 + ($hasPhaseTimeline ? 1 : 0) + (!empty($pc['show_est_time']) ? 1 : 0);
+                                        $schedColspan = 5 + ($hasPhaseTimeline ? 1 : 0) + (!empty($showScheduleTime) ? 1 : 0);
                                     ?>
                                         <tr style="background-color: #e2e8f0;">
                                             <td colspan="<?= $schedColspan ?>" style="padding: 10px; font-weight: bold; text-align: center; font-size: 11pt; text-transform: uppercase;">
@@ -490,7 +491,7 @@ if ($cc['klub']) $activeColumnsCount++;
                                             ?>
                                                 <tr<?= $bgStyle ?>>
                                                     <td class="text-center font-bold">#<?= htmlspecialchars((string)($tr['race_number'] ?? '-')) ?></td>
-                                                    <?php if (!empty($pc['show_est_time'])): ?>
+                                                    <?php if (!empty($showScheduleTime)): ?>
                                                         <td class="text-center font-bold" style="white-space: nowrap;"><?= htmlspecialchars((string)($tr['race_time'] ?? '-')) ?></td>
                                                     <?php endif; ?>
                                                     <td class="text-center font-bold" style="font-size: 8pt;"><?= htmlspecialchars($badge) ?></td>
@@ -518,7 +519,7 @@ if ($cc['klub']) $activeColumnsCount++;
                                                 return $cmp;
                                             });
                                             
-                                            $showEstTimeSched = !empty($pc['show_est_time']);
+                                            $showEstTimeSched = !empty($showScheduleTime);
                                             $pemulaGroup = [];
                                             $renderPemulaGroupFull = function($group) use ($showEstTimeSched) {
                                                 if (empty($group)) return;
