@@ -29,6 +29,7 @@ class RollTeamHelper {
             "ALTER TABLE roll_events ADD COLUMN team_relay_cadangan INT NOT NULL DEFAULT 1",
             "ALTER TABLE roll_entries ADD COLUMN team_role VARCHAR(20) NULL DEFAULT NULL",
             "ALTER TABLE roll_entries ADD COLUMN team_group_id VARCHAR(40) NULL DEFAULT NULL",
+            "ALTER TABLE roll_clubs ADD COLUMN province VARCHAR(100) NULL DEFAULT NULL",
         ];
 
         foreach ($ddlStatements as $sql) {
@@ -308,5 +309,88 @@ class RollTeamHelper {
             $offset += $take;
         }
         return $chunks;
+    }
+
+    /**
+     * Tentukan label KLUB / KONTINGEN dari akun pendaftar (e.club_id -> roll_clubs) sesuai tipe kejuaraan.
+     */
+    public static function resolveEntryAffiliation(array $row, string $partType): string {
+        $clubName = trim((string)($row['club_name'] ?? ''));
+        $clubProvince = trim((string)($row['club_province'] ?? ''));
+        $clubCity = trim((string)($row['club_city'] ?? ''));
+
+        if ($partType === 'school') {
+            $school = trim((string)($row['asal_sekolah'] ?? ''));
+            return $school !== '' ? $school : ($clubName !== '' ? $clubName : '-');
+        }
+        if ($partType === 'contingent_province') {
+            if ($clubProvince !== '' && $clubProvince !== '-') return $clubProvince;
+            if ($clubName !== '' && $clubName !== '-') return $clubName;
+            $skaterProv = trim((string)($row['provinsi'] ?? ''));
+            if ($skaterProv !== '' && $skaterProv !== '-') return $skaterProv;
+            if ($clubCity !== '' && $clubCity !== '-') return $clubCity;
+            return '-';
+        }
+        if ($partType === 'contingent_city') {
+            if ($clubCity !== '' && $clubCity !== '-') return $clubCity;
+            $kota = trim((string)($row['kota_kabupaten'] ?? ''));
+            if ($kota !== '' && $kota !== '-') return $kota;
+            return $clubName !== '' ? $clubName : '-';
+        }
+        return $clubName !== '' ? $clubName : '-';
+    }
+
+    /**
+     * Cek apakah anggota tim berstatus cadangan (eksplisit dari team_role atau posisi melebihi kuota inti).
+     */
+    public static function isReserveMember(array $member, int $indexInTeam, array $quota): bool {
+        $role = strtolower(trim((string)($member['team_role'] ?? '')));
+        if ($role === 'cadangan') {
+            return true;
+        }
+        return $role === '' && $indexInTeam >= max(1, (int)($quota['inti'] ?? 1));
+    }
+
+    /**
+     * Lampirkan atlet cadangan yang sudah lunas ke heat timnya jika belum masuk row roll_pelotons.
+     */
+    public static function attachMissingReservesToHeats(array $heatsByName, array $paidEntriesInClass, array $quotas): array {
+        if (empty($heatsByName) || empty($paidEntriesInClass)) {
+            return $heatsByName;
+        }
+
+        $skaterHeatMap = [];
+        foreach ($heatsByName as $hName => $members) {
+            if (!is_array($members)) continue;
+            foreach ($members as $m) {
+                $sid = (int)($m['skater_id'] ?? 0);
+                if ($sid > 0 && !isset($skaterHeatMap[$sid])) {
+                    $skaterHeatMap[$sid] = $hName;
+                }
+            }
+        }
+
+        $groupedTeams = self::groupEntriesByTeam($paidEntriesInClass, $quotas);
+        foreach ($groupedTeams as $tg) {
+            $targetHeat = null;
+            foreach ($tg['members'] as $tm) {
+                $sid = (int)($tm['skater_id'] ?? 0);
+                if ($sid > 0 && isset($skaterHeatMap[$sid])) {
+                    $targetHeat = $skaterHeatMap[$sid];
+                    break;
+                }
+            }
+            if ($targetHeat === null) continue;
+
+            foreach ($tg['members'] as $tm) {
+                $sid = (int)($tm['skater_id'] ?? 0);
+                if ($sid <= 0 || isset($skaterHeatMap[$sid])) continue;
+                $tm['start_grid'] = $tm['start_grid'] ?? '';
+                $heatsByName[$targetHeat][] = $tm;
+                $skaterHeatMap[$sid] = $targetHeat;
+            }
+        }
+
+        return $heatsByName;
     }
 }

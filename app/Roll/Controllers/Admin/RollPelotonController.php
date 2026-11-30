@@ -574,6 +574,7 @@ class RollPelotonController extends Controller {
 
         try {
             \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
+            \App\Helpers\RollTeamHelper::ensureColumns($db);
             $db->beginTransaction();
 
             // 1. Bersihkan data pelotons untuk KELAS INI dan BABAK INI
@@ -582,12 +583,16 @@ class RollPelotonController extends Controller {
 
             // 2. Tarik atlet lunas lebih dulu agar jumlah peserta bisa menentukan mekanisme (mis. DTT Penyisihan vs Langsung Final)
             $stmtAthletes = $db->prepare("
-                SELECT DISTINCT e.skater_id, s.club_id, e.team_name
+                SELECT DISTINCT e.id as entry_id, e.skater_id, e.race_class_id,
+                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       e.team_name, e.team_role, e.team_group_id, e.created_at
                 FROM roll_entries e
                 JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
                 LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
-                WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
+                WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+                ORDER BY e.id ASC
             ");
             $stmtAthletes->execute([$eventId, $classId]);
             $athletes = $stmtAthletes->fetchAll(PDO::FETCH_ASSOC);
@@ -629,34 +634,81 @@ class RollPelotonController extends Controller {
                 $stmtUpdate->execute([$maxLanes, $classId]);
             }
             
-            $distLower = strtolower($info['distance_name'] ?? '');
-            $teamSize = 1;
-            if (strpos($distLower, 'pair') !== false) {
-                $teamSize = 2;
-            } elseif (strpos($distLower, 'relay') !== false) {
-                $teamSize = 3;
-            }
-            
+            $distName = (string)($info['distance_name'] ?? '');
+            $isTeamDistance = (\App\Helpers\RollTeamHelper::classifyDistance($distName) !== null);
+            $teamSize = $isTeamDistance ? 2 : 1; // >1 flag untuk skip shuffle anggota regu di bawah
+            $teamQuotas = $isTeamDistance ? \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId) : [];
+
             if ($totalAthletes > 0) {
                 $flatTeams = [];
                 $clubTeams = [];
 
-                if ($algorithm === 'random') {
-                    // Acak Penuh
+                if ($isTeamDistance) {
+                    foreach ($athletes as &$aRef) {
+                        $aRef['distance_name'] = $distName;
+                    }
+                    unset($aRef);
+
+                    $groupedTeams = \App\Helpers\RollTeamHelper::groupEntriesByTeam($athletes, $teamQuotas);
+                    if ($algorithm === 'random') {
+                        shuffle($groupedTeams);
+                        foreach ($groupedTeams as $tg) {
+                            $memberIds = array_values(array_map('intval', array_column($tg['members'], 'skater_id')));
+                            if (!empty($memberIds)) {
+                                $flatTeams[] = $memberIds;
+                            }
+                        }
+                    } else {
+                        foreach ($groupedTeams as $tg) {
+                            $cId = (int)($tg['members'][0]['club_id'] ?? 0);
+                            $memberIds = array_values(array_map('intval', array_column($tg['members'], 'skater_id')));
+                            if (!empty($memberIds)) {
+                                $clubTeams[$cId][] = $memberIds;
+                            }
+                        }
+                        foreach ($clubTeams as $tms) {
+                            foreach ($tms as $t) {
+                                $flatTeams[] = $t;
+                            }
+                        }
+                    }
+
+                    $isRelayDist = (stripos($distName, 'relay') !== false);
+                    if ($mechanism === 'starting_list') {
+                        $totalHeats = ($isRelayDist && count($flatTeams) > $maxLanes)
+                            ? (int)ceil(count($flatTeams) / max(1, $maxLanes))
+                            : 1;
+                    } else {
+                        $totalHeats = max(1, (int)ceil(count($flatTeams) / max(1, $maxLanes)));
+                    }
+
+                    $heatsAssigned = array_fill(1, $totalHeats, []);
+                    $heatIndex = 1;
+                    foreach ($flatTeams as $teamMembers) {
+                        foreach ($teamMembers as $skaterId) {
+                            $heatsAssigned[$heatIndex][] = $skaterId;
+                        }
+                        $heatIndex++;
+                        if ($heatIndex > $totalHeats) {
+                            $heatIndex = 1;
+                        }
+                    }
+                } elseif ($algorithm === 'random') {
+                    // Acak Penuh (Individu)
                     $allSkaters = [];
                     foreach ($athletes as $a) $allSkaters[] = $a['skater_id'];
                     shuffle($allSkaters);
-                    $flatTeams = array_chunk($allSkaters, $teamSize);
-                    
+                    $flatTeams = array_chunk($allSkaters, 1);
+
                     // 5. Hitung jumlah Seri (Heats)
                     if ($mechanism === 'starting_list') {
                         $totalHeats = 1;
                     } else {
                         $totalHeats = ceil(count($flatTeams) / $maxLanes);
                     }
-                    
+
                     $heatsAssigned = array_fill(1, $totalHeats, []);
-                    
+
                     $heatIndex = 1;
                     foreach ($flatTeams as $teamMembers) {
                         foreach ($teamMembers as $skaterId) {
@@ -665,75 +717,16 @@ class RollPelotonController extends Controller {
                         $heatIndex++;
                         if ($heatIndex > $totalHeats) $heatIndex = 1;
                     }
-                } else { // 'distributed'
-                    // Kelompokkan per klub (dan per tim untuk relay)
+                } else { // 'distributed' Individu
                     $clubGroups = [];
-                    $teamGroups = [];
-
                     foreach ($athletes as $a) {
                         $cId = $a['club_id'] ?? 0;
-                        $tName = trim($a['team_name'] ?? '');
-                        
-                        if ($teamSize > 1 && !empty($tName)) {
-                            $tKey = md5(strtolower($tName));
-                            if (!isset($teamGroups[$tKey])) $teamGroups[$tKey] = ['club_id' => $cId, 'members' => []];
-                            $teamGroups[$tKey]['members'][] = $a['skater_id'];
-                        } else {
-                            if (!isset($clubGroups[$cId])) $clubGroups[$cId] = [];
-                            $clubGroups[$cId][] = $a['skater_id'];
-                        }
+                        if (!isset($clubGroups[$cId])) $clubGroups[$cId] = [];
+                        $clubGroups[$cId][] = $a['skater_id'];
                     }
 
-                    if ($teamSize > 1) {
-                        $clubTeams = [];
-                        foreach ($teamGroups as $tKey => $tData) {
-                            $cId = $tData['club_id'];
-                            if (!isset($clubTeams[$cId])) $clubTeams[$cId] = [];
-                            $chunks = array_chunk($tData['members'], $teamSize);
-                            foreach ($chunks as $c) {
-                                if (count($c) == $teamSize) {
-                                    $clubTeams[$cId][] = $c;
-                                }
-                            }
-                        }
-                        
-                        foreach ($clubGroups as $cId => $members) {
-                            if (!isset($clubTeams[$cId])) $clubTeams[$cId] = [];
-                            $chunks = array_chunk($members, $teamSize);
-                            foreach ($chunks as $c) {
-                                if (count($c) == $teamSize) {
-                                    $clubTeams[$cId][] = $c;
-                                }
-                            }
-                        }
-                        
-                        // datanya sudah berbentuk chunk
-                        $flatTeams = [];
-                        foreach ($clubTeams as $cId => $tms) {
-                            foreach ($tms as $t) {
-                                $flatTeams[] = $t;
-                            }
-                        }
-                        
-                        // Bentuk heats seperti biasa (Relay > maxLanes tim tetap dipecah ke beberapa seri Timed Final)
-                        $isRelayDist = (stripos((string)($info['distance_name'] ?? ''), 'relay') !== false);
-                        if ($mechanism === 'starting_list') {
-                            $totalHeats = ($isRelayDist && count($flatTeams) > $maxLanes)
-                                ? (int)ceil(count($flatTeams) / max(1, $maxLanes))
-                                : 1;
-                        } else {
-                            $totalHeats = (int)ceil(count($flatTeams) / max(1, $maxLanes));
-                        }
-                        
-                        $heatsAssigned = array_fill(1, $totalHeats, []);
-                        $heatIndex = 1;
-                        foreach ($flatTeams as $teamMembers) {
-                            foreach ($teamMembers as $skaterId) {
-                                $heatsAssigned[$heatIndex][] = $skaterId;
-                            }
-                            $heatIndex++;
-                            if ($heatIndex > $totalHeats) $heatIndex = 1;
-                        }
+                    if (false) {
+                        // Dead branch removed; handled uniformly by RollTeamHelper above
                     } else {
                         foreach ($clubGroups as $cId => $members) {
                             $clubTeams[$cId] = [];
@@ -872,18 +865,25 @@ class RollPelotonController extends Controller {
             'event_cfg'  => $eventSchedConfig,
         ]);
 
+        \App\Helpers\RollTeamHelper::ensureColumns($db);
+        $teamQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId);
+
         // Fetch heats/entries
         $stmtEntries = $db->prepare("
-            SELECT e.skater_id, s.skater_name, s.gender, c.club_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi, e.bib_number, p.heat_name, p.start_grid, p.round, e.team_name, a.group_name
+            SELECT e.id as entry_id, e.race_class_id, e.skater_id, s.skater_name, s.gender,
+                   c.club_name, c.province as club_province, c.city_province as club_city,
+                   s.asal_sekolah, s.kota_kabupaten, s.provinsi, e.bib_number,
+                   p.heat_name, p.start_grid, p.round, e.team_name, e.team_group_id, e.team_role, e.created_at, a.group_name
             FROM roll_entries e
             JOIN roll_skaters s ON e.skater_id = s.id
-            LEFT JOIN roll_clubs c ON s.club_id = c.id
+            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
             LEFT JOIN roll_pelotons p ON e.skater_id = p.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
             LEFT JOIN roll_event_details ed ON ed.id = e.race_class_id
             LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
-            LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+            LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+            LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
             LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
-            WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
+            WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
             ORDER BY p.round ASC, LENGTH(p.heat_name) ASC, p.heat_name ASC, p.start_grid ASC, s.skater_name ASC
         ");
         $stmtEntries->execute([$eventId, $classId]);
@@ -904,15 +904,13 @@ class RollPelotonController extends Controller {
             'Final' => []
         ];
         $unseeded = [];
+        $allPaidEntries = [];
+        $distNameForDetail = (string)($classData['distance_name'] ?? '');
         
         foreach ($stmtEntries->fetchAll(PDO::FETCH_ASSOC) as $ent) {
-            if ($evtPartType === 'school') {
-                $ent['club_name'] = !empty($ent['asal_sekolah']) ? $ent['asal_sekolah'] : $ent['club_name'];
-            } elseif ($evtPartType === 'contingent_province') {
-                $ent['club_name'] = !empty($ent['provinsi']) ? $ent['provinsi'] : $ent['club_name'];
-            } elseif ($evtPartType === 'contingent_city') {
-                $ent['club_name'] = !empty($ent['kota_kabupaten']) ? $ent['kota_kabupaten'] : $ent['club_name'];
-            }
+            $ent['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($ent, $evtPartType);
+            $ent['distance_name'] = $distNameForDetail;
+            $allPaidEntries[] = $ent;
 
             if (empty($ent['heat_name'])) {
                 $unseeded[$ent['skater_id']] = $ent;
@@ -920,6 +918,15 @@ class RollPelotonController extends Controller {
                 $round = $ent['round'] ?? 'Kualifikasi';
                 $heatsByRound[$round][$ent['heat_name']][] = $ent;
             }
+        }
+
+        if (\App\Helpers\RollTeamHelper::classifyDistance($distNameForDetail) !== null && !empty($allPaidEntries)) {
+            foreach ($heatsByRound as $rKey => &$rHeats) {
+                if (!empty($rHeats)) {
+                    $rHeats = \App\Helpers\RollTeamHelper::attachMissingReservesToHeats($rHeats, $allPaidEntries, $teamQuotas);
+                }
+            }
+            unset($rHeats);
         }
         
         // Cek apakah mekanisme di-override menjadi starting_list saat generate
@@ -941,6 +948,7 @@ class RollPelotonController extends Controller {
             'mechanism' => $mech['mechanism'],
             'raceType' => $mech['race_type'],
             'eventSchedConfig' => $eventSchedConfig,
+            'teamQuotas' => $teamQuotas,
         ]);
     }
 

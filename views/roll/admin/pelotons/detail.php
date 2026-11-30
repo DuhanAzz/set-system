@@ -10,8 +10,10 @@ $judul = strtoupper($classData['distance_name'] . ' - ' . $classData['group_name
 if (!empty($classData['custom_name'])) {
     $judul = strtoupper($classData['distance_name'] . ' - ' . $classData['custom_name'] . ' - ' . $classData['roller_name'] . ' ' . $classData['gender']);
 }
-$isTeamRace = (stripos($judul, 'pair') !== false || stripos($judul, 'relay') !== false); 
-$teamSize = stripos($judul, 'pair') !== false ? 2 : (stripos($judul, 'relay') !== false ? 3 : 1);
+$teamDistCheck = (string)($classData['distance_name'] ?? $judul);
+$teamQuotasList = $teamQuotas ?? \App\Helpers\RollTeamHelper::getDefaultQuotas();
+$isTeamRace = (\App\Helpers\RollTeamHelper::classifyDistance($teamDistCheck) !== null);
+$teamQuota = $isTeamRace ? \App\Helpers\RollTeamHelper::getQuotaForDistance($teamDistCheck, $teamQuotasList) : ['inti' => 1, 'cadangan' => 0, 'max' => 1];
 $isPemula = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($classData['roller_name'] ?? ''), (string)($classData['group_name'] ?? ''), (string)($classData['distance_name'] ?? ''));
 
 // Gabung data
@@ -47,6 +49,8 @@ $raceNumStr = str_pad($classData['race_number'], 3, '0', STR_PAD_LEFT);
     .data-table th.col-ln, .data-table td.col-ln { width: 40px; text-align: center; font-weight: bold; }
     .data-table th.col-bib, .data-table td.col-bib { width: 60px; text-align: center; font-weight: bold; }
     .data-table th.col-nama { width: 40%; }
+    .badge-cadangan { display: inline-block; margin-left: 5px; padding: 1px 4px; font-size: 6.5pt; font-weight: 900; text-transform: uppercase; background-color: #fef3c7; color: #92400e; border: 1px solid #d97706; border-radius: 2px; vertical-align: middle; }
+    .row-cadangan { background-color: #fffbeb; }
     
     .round-title { background-color: #e2e8f0; color: #1e293b; text-align: center; padding: 3px; margin-top: 6px; margin-bottom: 4px; font-weight: bold; font-size: 8.5pt; text-transform: uppercase; page-break-inside: avoid; }
 
@@ -166,20 +170,28 @@ $roundMeta = $isStartingList
                     <tbody>
                         <?php if($isTeamRace): ?>
                             <?php 
-                            $teamChunks = array_chunk($members, $teamSize);
+                            $teamGroups = \App\Helpers\RollTeamHelper::groupEntriesByTeam($members, $teamQuotasList);
                             $teamIndex = 1;
-                            foreach($teamChunks as $teamMembers): 
+                            foreach($teamGroups as $tg): 
+                                $teamMembers = $tg['members'];
                                 $first = true;
                                 $rowspan = count($teamMembers);
-                                foreach($teamMembers as $m):
+                                $teamDisplayName = !empty($tg['display_name']) && $tg['display_name'] !== 'Tanpa Tim' && $tg['display_name'] !== '-'
+                                    ? $tg['display_name']
+                                    : 'Regu ' . $teamIndex;
+                                foreach($teamMembers as $memberIdx => $m):
+                                    $isCadangan = \App\Helpers\RollTeamHelper::isReserveMember($m, $memberIdx, $teamQuota);
                             ?>
-                            <tr>
+                            <tr class="<?= $isCadangan ? 'row-cadangan' : '' ?>">
                                 <?php if($first): ?>
                                 <td class="col-ln text-center" rowspan="<?= $rowspan ?>"><?= $teamIndex ?></td>
-                                <td rowspan="<?= $rowspan ?>" style="font-weight: bold; color: #444;"><?= htmlspecialchars(!empty($m['team_name']) && $m['team_name'] !== '-' ? $m['team_name'] : 'Regu '.$teamIndex) ?></td>
+                                <td rowspan="<?= $rowspan ?>" style="font-weight: bold; color: #444;"><?= htmlspecialchars($teamDisplayName) ?></td>
                                 <?php endif; ?>
                                 <td class="col-bib"><?= htmlspecialchars($m['bib_number'] ?? '-') ?></td>
-                                <td class="col-nama" style="font-weight: bold;"><?= htmlspecialchars($m['skater_name']) ?></td>
+                                <td class="col-nama" style="font-weight: bold;">
+                                    <?= htmlspecialchars($m['skater_name']) ?>
+                                    <?php if($isCadangan): ?><span class="badge-cadangan">Cadangan</span><?php endif; ?>
+                                </td>
                                 <td><?= htmlspecialchars($m['club_name'] ?? '-') ?></td>
                             </tr>
                             <?php 
@@ -251,20 +263,28 @@ $roundMeta = $isStartingList
                 <tbody>
                     <?php if($isTeamRace): ?>
                         <?php 
-                        $teamChunks = array_chunk($grpMembers, $teamSize);
+                        $teamGroups = \App\Helpers\RollTeamHelper::groupEntriesByTeam($grpMembers, $teamQuotasList);
                         $teamIndex = 1;
-                        foreach($teamChunks as $teamMembers): 
+                        foreach($teamGroups as $tg): 
+                            $teamMembers = $tg['members'];
                             $first = true;
                             $rowspan = count($teamMembers);
-                            foreach($teamMembers as $m):
+                            $teamDisplayName = !empty($tg['display_name']) && $tg['display_name'] !== 'Tanpa Tim' && $tg['display_name'] !== '-'
+                                ? $tg['display_name']
+                                : 'Regu ' . $teamIndex;
+                            foreach($teamMembers as $memberIdx => $m):
+                                $isCadangan = \App\Helpers\RollTeamHelper::isReserveMember($m, $memberIdx, $teamQuota);
                         ?>
-                        <tr>
+                        <tr class="<?= $isCadangan ? 'row-cadangan' : '' ?>">
                             <?php if($first): ?>
                             <td class="col-ln text-center" rowspan="<?= $rowspan ?>"><?= $teamIndex ?></td>
-                            <td rowspan="<?= $rowspan ?>" style="font-weight: bold; color: #444;"><?= htmlspecialchars(!empty($m['team_name']) && $m['team_name'] !== '-' ? $m['team_name'] : 'Regu '.$teamIndex) ?></td>
+                            <td rowspan="<?= $rowspan ?>" style="font-weight: bold; color: #444;"><?= htmlspecialchars($teamDisplayName) ?></td>
                             <?php endif; ?>
                             <td class="col-bib"><?= htmlspecialchars($m['bib_number'] ?? '-') ?></td>
-                            <td class="col-nama" style="font-weight: bold;"><?= htmlspecialchars($m['skater_name']) ?></td>
+                            <td class="col-nama" style="font-weight: bold;">
+                                <?= htmlspecialchars($m['skater_name']) ?>
+                                <?php if($isCadangan): ?><span class="badge-cadangan">Cadangan</span><?php endif; ?>
+                            </td>
                             <td><?= htmlspecialchars($m['club_name'] ?? '-') ?></td>
                             <?php if($first && $raceType === 'time_trial'): ?>
                                 <td rowspan="<?= $rowspan ?>" style="text-align: center; color: #ccc;">________</td>

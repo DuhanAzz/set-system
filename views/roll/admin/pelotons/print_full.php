@@ -104,12 +104,15 @@ $sponsors = !empty($eventInfo['sponsor_logos']) ? json_decode($eventInfo['sponso
 $partType = $eventInfo['participation_type'] ?? 'club';
 $eventSchedConfig = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($eventInfo['schedule_timeline_json'] ?? null);
 \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
+\App\Helpers\RollTeamHelper::ensureColumns($db);
+$teamQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId);
 
 // Ambil seluruh data perlombaan & peloton yang berpartisipasi
 $sqlAll = "SELECT 
             c.id as class_id, a.group_name, a.id as age_group_id, c.custom_name, sc.class_name as roller_name, d.distance_name, c.gender, c.race_number, c.race_time, c.dtt_mode, c.dtt_final_quota,
             p.round, p.heat_name, p.start_grid, 
-            e.bib_number, s.skater_name, cl.club_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi, e.team_name
+            e.id as entry_id, e.race_class_id, e.skater_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
+            s.skater_name, cl.club_name, cl.province as club_province, cl.city_province as club_city, s.asal_sekolah, s.kota_kabupaten, s.provinsi
            FROM roll_event_details c
            LEFT JOIN roll_ref_age_groups a ON c.age_group_id = a.id
            LEFT JOIN roll_ref_skate_classes sc ON c.skate_class_id = sc.id
@@ -117,7 +120,7 @@ $sqlAll = "SELECT
            JOIN roll_pelotons p ON p.race_class_id = c.id
            JOIN roll_entries e ON e.skater_id = p.skater_id AND e.race_class_id = c.id AND e.event_id = c.event_id
            JOIN roll_skaters s ON p.skater_id = s.id
-           LEFT JOIN roll_clubs cl ON s.club_id = cl.id
+           LEFT JOIN roll_clubs cl ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = cl.id
            WHERE c.event_id = ?
            ORDER BY CAST(c.race_number AS UNSIGNED) ASC, c.gender DESC, a.id ASC, p.round ASC, LENGTH(p.heat_name) ASC, p.heat_name ASC, p.start_grid ASC";
 
@@ -154,6 +157,7 @@ foreach ($rawData as $row) {
         
         $fullBook[$cid] = [
             'meta' => [
+                'class_id'        => (int)$row['class_id'],
                 'nomor'           => $row['race_number'],
                 'judul'           => empty($judulParts) ? "RACE " . $row['race_number'] : implode(" - ", $judulParts),
                 'distance_name'   => $row['distance_name'] ?? '',
@@ -212,24 +216,65 @@ foreach ($rawData as $row) {
         $fullBook[$cid]['rounds'][$rnd][$heat] = [];
     }
     
-    $affiliation = $row['club_name'] ?? '-';
-    if ($partType === 'school' && !empty($row['asal_sekolah'])) {
-        $affiliation = $row['asal_sekolah'];
-    } elseif ($partType === 'contingent_province' && !empty($row['provinsi'])) {
-        $affiliation = $row['provinsi'];
-    } elseif ($partType === 'contingent_city' && !empty($row['kota_kabupaten'])) {
-        $affiliation = $row['kota_kabupaten'];
-    }
+    $affiliation = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($row, $partType);
 
     $fullBook[$cid]['rounds'][$rnd][$heat][] = [
-        'start_grid' => $row['start_grid'],
-        'bib_number' => $row['bib_number'],
-        'skater_name' => $row['skater_name'],
-        'club_name' => $affiliation,
-        'team_name' => $row['team_name'],
-        'group_name' => $row['group_name']
+        'entry_id'      => $row['entry_id'] ?? 0,
+        'race_class_id' => (int)($row['race_class_id'] ?? $row['class_id']),
+        'skater_id'     => (int)($row['skater_id'] ?? 0),
+        'distance_name' => $row['distance_name'] ?? '',
+        'start_grid'    => $row['start_grid'],
+        'bib_number'    => $row['bib_number'],
+        'skater_name'   => $row['skater_name'],
+        'club_name'     => $affiliation,
+        'team_name'     => $row['team_name'],
+        'team_group_id' => $row['team_group_id'] ?? null,
+        'team_role'     => $row['team_role'] ?? null,
+        'created_at'    => $row['created_at'] ?? null,
+        'group_name'    => $row['group_name']
     ];
 }
+
+// Muat entri tim lunas agar atlet cadangan selalu terlampir ke tim/heat-nya meskipun peloton digenerate sebelumnya
+$paidTeamEntriesByClass = [];
+try {
+    $stmtTeamEnt = $db->prepare("
+        SELECT e.id as entry_id, e.race_class_id, e.skater_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
+               d.distance_name, s.skater_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi, a.group_name,
+               cl.club_name, cl.province as club_province, cl.city_province as club_city
+        FROM roll_entries e
+        JOIN roll_event_details ed ON e.race_class_id = ed.id
+        LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+        LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
+        JOIN roll_skaters s ON e.skater_id = s.id
+        LEFT JOIN roll_clubs cl ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = cl.id
+        LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+        LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+        LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+        WHERE e.event_id = ?
+          AND (LOWER(COALESCE(d.distance_name, '')) LIKE '%relay%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%pair%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%ttt%')
+          AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+        ORDER BY e.id ASC
+    ");
+    $stmtTeamEnt->execute([$eventId]);
+    foreach ($stmtTeamEnt->fetchAll(\PDO::FETCH_ASSOC) as $te) {
+        $te['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($te, $partType);
+        $paidTeamEntriesByClass[(int)$te['race_class_id']][] = $te;
+    }
+} catch (\Throwable $e) {}
+
+foreach ($fullBook as $fbCid => &$fbData) {
+    $distCheck = (string)($fbData['meta']['distance_name'] ?? $fbData['meta']['judul'] ?? '');
+    if (\App\Helpers\RollTeamHelper::classifyDistance($distCheck) === null) continue;
+    $rawClassId = (int)($fbData['meta']['class_id'] ?? $fbCid);
+    $paidList = $paidTeamEntriesByClass[$rawClassId] ?? [];
+    if (empty($paidList)) continue;
+    foreach ($fbData['rounds'] as $rName => &$rHeats) {
+        $rHeats = \App\Helpers\RollTeamHelper::attachMissingReservesToHeats($rHeats, $paidList, $teamQuotas);
+    }
+    unset($rHeats);
+}
+unset($fbData);
 
 ksort($scheduleByDay);
 
@@ -316,6 +361,8 @@ if ($cc['klub']) $activeColumnsCount++;
         .data-table th.col-ln, .data-table td.col-ln { width: 40px; text-align: center; font-weight: bold; }
         .data-table th.col-bib, .data-table td.col-bib { width: 60px; text-align: center; font-weight: bold; }
         .data-table th.col-nama { width: 40%; }
+        .badge-cadangan { display: inline-block; margin-left: 5px; padding: 1px 4px; font-size: 6.5pt; font-weight: 900; text-transform: uppercase; background-color: #fef3c7; color: #92400e; border: 1px solid #d97706; border-radius: 2px; vertical-align: middle; }
+        .row-cadangan { background-color: #fffbeb; }
         
         .round-title { background-color: #e2e8f0; color: #1e293b; text-align: center; padding: 3px; margin-top: 6px; margin-bottom: 4px; font-weight: bold; font-size: 8.5pt; text-transform: uppercase; page-break-inside: avoid; }
 
@@ -603,8 +650,9 @@ if ($cc['klub']) $activeColumnsCount++;
                                     <?php endif; ?>
 
                                     <?php 
-                                    $isTeamRace = (stripos($meta['judul'], 'pair') !== false || stripos($meta['judul'], 'relay') !== false); 
-                                    $teamSize = stripos($meta['judul'], 'pair') !== false ? 2 : (stripos($meta['judul'], 'relay') !== false ? 3 : 1);
+                                    $teamDistCheck = (string)($meta['distance_name'] ?? $meta['judul'] ?? '');
+                                    $isTeamRace = (\App\Helpers\RollTeamHelper::classifyDistance($teamDistCheck) !== null);
+                                    $teamQuota = $isTeamRace ? \App\Helpers\RollTeamHelper::getQuotaForDistance($teamDistCheck, $teamQuotas) : ['inti' => 1, 'cadangan' => 0, 'max' => 1];
                                     ?>
                                     <table class="data-table">
                                         <thead>
@@ -626,20 +674,30 @@ if ($cc['klub']) $activeColumnsCount++;
                                         <tbody>
                                             <?php if($isTeamRace): ?>
                                                 <?php 
-                                                $teamChunks = array_chunk($members, $teamSize);
+                                                $teamGroups = \App\Helpers\RollTeamHelper::groupEntriesByTeam($members, $teamQuotas);
                                                 $teamIndex = 1;
-                                                foreach($teamChunks as $teamMembers): 
+                                                foreach($teamGroups as $tg): 
+                                                    $teamMembers = $tg['members'];
                                                     $first = true;
                                                     $rowspan = count($teamMembers);
-                                                    foreach($teamMembers as $m):
+                                                    $teamDisplayName = !empty($tg['display_name']) && $tg['display_name'] !== 'Tanpa Tim' && $tg['display_name'] !== '-'
+                                                        ? $tg['display_name']
+                                                        : 'Regu ' . $teamIndex;
+                                                    foreach($teamMembers as $memberIdx => $m):
+                                                        $isCadangan = \App\Helpers\RollTeamHelper::isReserveMember($m, $memberIdx, $teamQuota);
                                                 ?>
-                                                <tr>
+                                                <tr class="<?= $isCadangan ? 'row-cadangan' : '' ?>">
                                                     <?php if($first): ?>
                                                     <td class="col-ln text-center" rowspan="<?= $rowspan ?>"><?= $teamIndex ?></td>
-                                                    <td rowspan="<?= $rowspan ?>" style="font-weight: bold; color: #444;"><?= htmlspecialchars(!empty($m['team_name']) && $m['team_name'] !== '-' ? $m['team_name'] : 'Regu '.$teamIndex) ?></td>
+                                                    <td rowspan="<?= $rowspan ?>" style="font-weight: bold; color: #444;"><?= htmlspecialchars($teamDisplayName) ?></td>
                                                     <?php endif; ?>
                                                     <?php if($cc['bib']): ?><td class="col-bib"><?= htmlspecialchars($m['bib_number'] ?? '-') ?></td><?php endif; ?>
-                                                    <?php if($cc['nama']): ?><td class="col-nama" style="font-weight: bold;"><?= htmlspecialchars($m['skater_name']) ?></td><?php endif; ?>
+                                                    <?php if($cc['nama']): ?>
+                                                        <td class="col-nama" style="font-weight: bold;">
+                                                            <?= htmlspecialchars($m['skater_name']) ?>
+                                                            <?php if($isCadangan): ?><span class="badge-cadangan">Cadangan</span><?php endif; ?>
+                                                        </td>
+                                                    <?php endif; ?>
                                                     <?php if($cc['klub']): ?><td><?= htmlspecialchars($m['club_name'] ?? '-') ?></td><?php endif; ?>
                                                 </tr>
                                                 <?php 
