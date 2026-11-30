@@ -287,6 +287,81 @@ class RollEventController extends Controller {
         exit;
     }
 
+    /**
+     * Pindahkan nomor lomba antar hari atau ubah urutannya tanpa menghapus peserta/peloton/hasil.
+     */
+    public function reorder_races() {
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'Metode tidak valid.']);
+            exit;
+        }
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            echo json_encode(['success' => false, 'message' => 'Unauthorized']);
+            exit;
+        }
+
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_POST['event_id'] ?? ($_SESSION['roll_admin_active_event_id'] ?? 0));
+        $uid = (int)($_SESSION['roll_user_id'] ?? 0);
+
+        $stmtCek = $db->prepare("SELECT id FROM roll_events WHERE id = ? AND user_id = ? LIMIT 1");
+        $stmtCek->execute([$eventId, $uid]);
+        if (!$stmtCek->fetch(PDO::FETCH_ASSOC)) {
+            echo json_encode(['success' => false, 'message' => 'Event tidak ditemukan atau akses ditolak.']);
+            exit;
+        }
+
+        $rawAssignments = $_POST['assignments'] ?? '[]';
+        if (is_string($rawAssignments)) {
+            $decoded = json_decode($rawAssignments, true);
+            $rawAssignments = is_array($decoded) ? $decoded : [];
+        }
+        if (!is_array($rawAssignments) || empty($rawAssignments)) {
+            echo json_encode(['success' => false, 'message' => 'Daftar perubahan nomor lomba kosong.']);
+            exit;
+        }
+
+        try {
+            $stmtIds = $db->prepare("SELECT id FROM roll_event_details WHERE event_id = ?");
+            $stmtIds->execute([$eventId]);
+            $existingIds = $stmtIds->fetchAll(PDO::FETCH_COLUMN);
+
+            $updates = \App\Helpers\RollScheduleHelper::validateRaceNumberUpdates($existingIds, $rawAssignments);
+            if (empty($updates)) {
+                echo json_encode(['success' => false, 'message' => 'Tidak ada nomor lomba valid untuk diperbarui.']);
+                exit;
+            }
+
+            $db->beginTransaction();
+            $stmtUpd = $db->prepare("UPDATE roll_event_details SET race_number = ? WHERE id = ? AND event_id = ?");
+            foreach ($updates as $cid => $newNumber) {
+                $stmtUpd->execute([$newNumber, $cid, $eventId]);
+            }
+            // Kosongkan timeline tersimpan agar admin melakukan Generate Waktu ulang sesuai urutan baru
+            try {
+                $stmtClearTimeline = $db->prepare("UPDATE roll_events SET schedule_timeline_json = NULL WHERE id = ?");
+                $stmtClearTimeline->execute([$eventId]);
+            } catch (\Throwable $ex) {}
+            $db->commit();
+
+            $_SESSION['flash_message'] = count($updates) . ' kelas lomba berhasil diperbarui urutan / harinya! Klik ⚡ Generate & Simpan Waktu untuk memperbarui jam jadwal.';
+            $_SESSION['flash_type'] = 'success';
+
+            echo json_encode([
+                'success'       => true,
+                'updated_count' => count($updates),
+                'message'       => $_SESSION['flash_message'],
+            ]);
+        } catch (\Exception $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+        }
+        exit;
+    }
+
     public function update_profile() {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $db = Database::getInstance()->getConnection();

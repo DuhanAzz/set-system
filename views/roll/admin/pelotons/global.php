@@ -168,7 +168,12 @@
             <p class="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-1">Dikelompokkan berdasarkan kategori (Speed, Standard, Pemula)</p>
         </div>
         
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="<?= getenv('APP_URL') ?>/roll/admin/events/classes?id=<?= $eventId ?>#raceReorderSection"
+               class="bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold uppercase tracking-widest text-[11px] py-3 px-4 rounded-xl border border-amber-200 transition-all shadow-sm flex items-center gap-1.5">
+                <span class="text-sm">🔀</span>
+                <span>Pindah Hari / Urutan</span>
+            </a>
             <button type="button" onclick="document.getElementById('modalMerge').classList.remove('hidden')" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold uppercase tracking-widest text-[11px] py-3 px-5 rounded-xl border border-indigo-200 transition-all shadow-sm flex items-center gap-2">
                 <span class="text-sm">🔗</span>
                 <span>Gabung Nomor Lomba</span>

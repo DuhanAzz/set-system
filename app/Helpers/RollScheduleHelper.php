@@ -944,4 +944,86 @@ class RollScheduleHelper {
 
         return $rows;
     }
+
+    /**
+     * Kelompokkan kelas lomba per hari dan nomor lomba untuk UI Atur Urutan & Pindah Hari.
+     */
+    public static function groupClassesForReorder(array $classes): array {
+        $byDay = [];
+        foreach ($classes as $c) {
+            $rn = trim((string)($c['race_number'] ?? ''));
+            if ($rn === '') continue;
+            $dayDigit = (int)substr($rn, 0, 1);
+            if ($dayDigit <= 0) $dayDigit = 1;
+
+            $groupKey = $dayDigit . '||' . $rn
+                . '||' . (int)($c['skate_class_id'] ?? 0)
+                . '||' . (int)($c['distance_id'] ?? 0)
+                . '||' . (int)($c['age_group_id'] ?? 0)
+                . '||' . (string)($c['category_name'] ?? '');
+
+            if (!isset($byDay[$dayDigit][$groupKey])) {
+                $byDay[$dayDigit][$groupKey] = [
+                    'day'            => $dayDigit,
+                    'race_number'    => $rn,
+                    'skate_class_id' => (int)($c['skate_class_id'] ?? 0),
+                    'distance_name'  => (string)($c['distance_name'] ?? ($c['distance'] ?? '-')),
+                    'group_name'     => (string)(!empty($c['custom_name']) ? $c['custom_name'] : ($c['group_name'] ?? '-')),
+                    'roller_name'    => (string)($c['roller_name'] ?? '-'),
+                    'category_name'  => (string)($c['category_name'] ?? ''),
+                    'class_ids'      => [],
+                    'genders'        => [],
+                    'total_athletes' => 0,
+                    'total_heats'    => 0,
+                ];
+            }
+
+            $byDay[$dayDigit][$groupKey]['class_ids'][] = (int)$c['id'];
+            $g = (string)($c['gender'] ?? '');
+            $gLabel = stripos($g, 'putra') !== false || strtoupper($g) === 'PA' ? 'Pa' : (stripos($g, 'putri') !== false || strtoupper($g) === 'PI' ? 'Pi' : $g);
+            if ($gLabel !== '' && !in_array($gLabel, $byDay[$dayDigit][$groupKey]['genders'], true)) {
+                $byDay[$dayDigit][$groupKey]['genders'][] = $gLabel;
+            }
+            $byDay[$dayDigit][$groupKey]['total_athletes'] += (int)($c['total_athletes'] ?? 0);
+            $byDay[$dayDigit][$groupKey]['total_heats'] += (int)($c['total_heats'] ?? 0);
+        }
+
+        ksort($byDay);
+        foreach ($byDay as $day => $groups) {
+            $list = array_values($groups);
+            usort($list, fn($a, $b) => strnatcmp((string)$a['race_number'], (string)$b['race_number']));
+            $byDay[$day] = $list;
+        }
+        return $byDay;
+    }
+
+    /**
+     * Validasi & sanitasi payload perubahan nomor lomba agar hanya kelas milik event yang diupdate.
+     *
+     * @return array<int, string> [class_id => sanitized_race_number]
+     */
+    public static function validateRaceNumberUpdates(array $existingClassIds, array $assignments): array {
+        $allowed = array_flip(array_map('intval', $existingClassIds));
+        $updates = [];
+        foreach ($assignments as $row) {
+            if (!is_array($row)) continue;
+            $rawNum = preg_replace('/[^A-Za-z0-9_-]+/', '', trim((string)($row['race_number'] ?? '')));
+            $rawNum = substr((string)$rawNum, 0, 20);
+            if ($rawNum === '') continue;
+
+            $cids = [];
+            if (!empty($row['class_ids']) && is_array($row['class_ids'])) {
+                $cids = $row['class_ids'];
+            } elseif (isset($row['class_id'])) {
+                $cids = [$row['class_id']];
+            }
+            foreach ($cids as $cid) {
+                $intCid = (int)$cid;
+                if ($intCid > 0 && isset($allowed[$intCid])) {
+                    $updates[$intCid] = $rawNum;
+                }
+            }
+        }
+        return $updates;
+    }
 }

@@ -50,9 +50,17 @@
         <div class="space-y-8">
             <!-- Kelas Lomba -->
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm w-full flex flex-col">
-                <div class="p-6 border-b border-slate-200 flex justify-between items-center bg-white rounded-t-2xl">
+                <div class="p-6 border-b border-slate-200 flex flex-wrap justify-between items-center gap-3 bg-white rounded-t-2xl">
                     <h3 class="text-lg font-bold text-slate-800 uppercase tracking-widest">Matriks Kelas Lomba</h3>
-                    <span class="text-[10px] text-slate-500 bg-slate-100 px-3 py-1 rounded-full border border-slate-200 font-bold uppercase tracking-widest">Isi Nomor Lomba (Misal: 104)</span>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <?php if (!empty($classes)): ?>
+                            <a href="#raceReorderSection"
+                               class="text-[10px] text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3 py-1 rounded-full border border-indigo-200 font-black uppercase tracking-widest transition">
+                                🔀 Atur Urutan &amp; Pindah Hari
+                            </a>
+                        <?php endif; ?>
+                        <span class="text-[10px] text-slate-500 bg-slate-100 px-3 py-1 rounded-full border border-slate-200 font-bold uppercase tracking-widest">Isi Nomor Lomba (Misal: 104)</span>
+                    </div>
                 </div>
                 
                 <?php
@@ -363,6 +371,7 @@ ksort($scheduleByDay);
 ?>
 
 <?php if (!empty($scheduleByDay)): ?>
+<?php include __DIR__ . '/../partials/race_reorder_panel.php'; ?>
 <?php include __DIR__ . '/../partials/schedule_calculator_panel.php'; ?>
 
 <div class="mt-8 bg-white rounded-2xl border border-slate-200/50 shadow-xl overflow-hidden">
