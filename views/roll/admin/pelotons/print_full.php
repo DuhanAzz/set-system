@@ -10,6 +10,7 @@ $isSubmitted = $usePost || isset($_REQUEST['print_trigger']) || isset($_REQUEST[
 
 $pc = [
     'show_date'       => $isSubmitted ? isset($_REQUEST['cfg_date']) : true,
+    'show_est_time'   => $isSubmitted ? isset($_REQUEST['cfg_est_time']) : true,
     'show_event_name' => $isSubmitted ? isset($_REQUEST['cfg_event_name']) : true,
     'show_group'      => $isSubmitted ? isset($_REQUEST['cfg_group']) : true,
     'show_gender'     => $isSubmitted ? isset($_REQUEST['cfg_gender']) : true,
@@ -451,7 +452,9 @@ if ($cc['klub']) $activeColumnsCount++;
                                 <thead>
                                     <tr>
                                         <th style="width: 80px;">No. Lomba</th>
-                                        <th style="width: 110px; white-space: nowrap;">Pukul</th>
+                                        <?php if (!empty($pc['show_est_time'])): ?>
+                                            <th style="width: 110px; white-space: nowrap;">Pukul</th>
+                                        <?php endif; ?>
                                         <?php if ($hasPhaseTimeline): ?>
                                             <th style="width: 95px; text-align: center;">Babak</th>
                                         <?php endif; ?>
@@ -473,9 +476,10 @@ if ($cc['klub']) $activeColumnsCount++;
                                                 $dateStr = $dt->format('d M Y');
                                             } catch(Exception $e) {}
                                         }
+                                        $schedColspan = 5 + ($hasPhaseTimeline ? 1 : 0) + (!empty($pc['show_est_time']) ? 1 : 0);
                                     ?>
                                         <tr style="background-color: #e2e8f0;">
-                                            <td colspan="<?= $hasPhaseTimeline ? 7 : 6 ?>" style="padding: 10px; font-weight: bold; text-align: center; font-size: 11pt; text-transform: uppercase;">
+                                            <td colspan="<?= $schedColspan ?>" style="padding: 10px; font-weight: bold; text-align: center; font-size: 11pt; text-transform: uppercase;">
                                                 Hari Ke-<?= $day ?> <?= $dateStr ? ' - ' . strtoupper($dateStr) : '' ?>
                                             </td>
                                         </tr>
@@ -486,7 +490,9 @@ if ($cc['klub']) $activeColumnsCount++;
                                             ?>
                                                 <tr<?= $bgStyle ?>>
                                                     <td class="text-center font-bold">#<?= htmlspecialchars((string)($tr['race_number'] ?? '-')) ?></td>
-                                                    <td class="text-center font-bold" style="white-space: nowrap;"><?= htmlspecialchars((string)($tr['race_time'] ?? '-')) ?></td>
+                                                    <?php if (!empty($pc['show_est_time'])): ?>
+                                                        <td class="text-center font-bold" style="white-space: nowrap;"><?= htmlspecialchars((string)($tr['race_time'] ?? '-')) ?></td>
+                                                    <?php endif; ?>
                                                     <td class="text-center font-bold" style="font-size: 8pt;"><?= htmlspecialchars($badge) ?></td>
                                                     <td class="font-bold"><?= htmlspecialchars((string)($tr['distance_name'] ?? '-')) ?></td>
                                                     <td><?= htmlspecialchars((string)($tr['group_name'] ?? '-')) ?></td>
@@ -512,8 +518,9 @@ if ($cc['klub']) $activeColumnsCount++;
                                                 return $cmp;
                                             });
                                             
+                                            $showEstTimeSched = !empty($pc['show_est_time']);
                                             $pemulaGroup = [];
-                                            $renderPemulaGroupFull = function($group) {
+                                            $renderPemulaGroupFull = function($group) use ($showEstTimeSched) {
                                                 if (empty($group)) return;
                                                 $time = $group[0]['race_time'] ?? '00:00';
                                                 $timeStr = (strpos($time, '-') !== false) ? $time : date('H:i', strtotime($time));
@@ -554,7 +561,9 @@ if ($cc['klub']) $activeColumnsCount++;
                                                 ?>
                                                 <tr style="background-color: #f1f5f9;">
                                                     <td class="text-center font-bold">#<?= htmlspecialchars($racesStr) ?></td>
-                                                    <td class="text-center font-bold" style="white-space: nowrap;"><?= htmlspecialchars($timeStr) ?></td>
+                                                    <?php if ($showEstTimeSched): ?>
+                                                        <td class="text-center font-bold" style="white-space: nowrap;"><?= htmlspecialchars($timeStr) ?></td>
+                                                    <?php endif; ?>
                                                     <td class="font-bold"><?= htmlspecialchars($distStr) ?></td>
                                                     <td><?= htmlspecialchars($kuStr) ?></td>
                                                     <td class="font-bold text-blue-700">PEMULA</td>
@@ -576,7 +585,9 @@ if ($cc['klub']) $activeColumnsCount++;
                                                     ?>
                                                     <tr>
                                                         <td class="text-center font-bold">#<?= htmlspecialchars($c['race_number']) ?></td>
-                                                        <td class="text-center font-bold" style="white-space: nowrap;"><?= htmlspecialchars($c['race_time']) ?></td>
+                                                        <?php if ($showEstTimeSched): ?>
+                                                            <td class="text-center font-bold" style="white-space: nowrap;"><?= htmlspecialchars($c['race_time']) ?></td>
+                                                        <?php endif; ?>
                                                         <td class="font-bold"><?= htmlspecialchars($c['distance_name']) ?></td>
                                                         <td><?= htmlspecialchars($c['group_name']) ?></td>
                                                         <td class="font-bold"><?= htmlspecialchars($c['roller_name']) ?></td>
@@ -632,7 +643,14 @@ if ($cc['klub']) $activeColumnsCount++;
                             <div class="event-header">
                                 <div class="eh-left-group">
                                     <div class="eh-number">RACE <?= $raceNumStr ?></div>
-                                    <?php if($pc['show_date']): ?><div class="eh-date"><?= $meta['jadwal'] ?> <span style="margin-left: 5px; font-weight: normal;">(<?= htmlspecialchars((string)$meta['waktu']) ?>)</span></div><?php endif; ?>
+                                    <?php if($pc['show_date'] || $pc['show_est_time']): ?>
+                                        <div class="eh-date">
+                                            <?= $pc['show_date'] ? $meta['jadwal'] : '' ?>
+                                            <?php if($pc['show_est_time']): ?>
+                                                <span style="<?= $pc['show_date'] ? 'margin-left: 5px; ' : '' ?>font-weight: normal;"><?= $pc['show_date'] ? '(' . htmlspecialchars((string)$meta['waktu']) . ')' : htmlspecialchars((string)$meta['waktu']) ?></span>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endif; ?>
                                 </div>
                                 <div class="eh-center"><div class="eh-title"><?= $meta['judul'] ?></div></div>
                                 <div class="eh-right"><?= htmlspecialchars($roundMeta['label']) ?></div>

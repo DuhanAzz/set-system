@@ -75,6 +75,10 @@
                                 <span class="text-sm font-bold text-slate-700">Tampilkan Tanggal Event</span>
                             </label>
                             <label class="flex items-center gap-3 cursor-pointer">
+                                <input type="checkbox" name="cfg_est_time" checked class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                                <span class="text-sm font-bold text-slate-700">Tampilkan Estimasi Waktu</span>
+                            </label>
+                            <label class="flex items-center gap-3 cursor-pointer">
                                 <input type="checkbox" name="cfg_group" checked class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
                                 <span class="text-sm font-bold text-slate-700">Tampilkan Kelompok Umur</span>
                             </label>
