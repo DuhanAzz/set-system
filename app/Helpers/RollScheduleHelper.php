@@ -286,7 +286,8 @@ class RollScheduleHelper {
         $isKnockout = !$isSingleRoundDistance && !$hasFinalNameInQual;
         $is1000m = (strpos($dName, '1000') !== false);
         $is300m = (strpos($dName, '300') !== false);
-        $is500mSolo = (strpos($dName, '500') !== false && strpos($dName, 'pair') === false && strpos($dName, 'team sprint') === false);
+        $isTeamPair = (strpos($dName, 'pair') !== false || strpos($dName, 'team sprint') !== false);
+        $is500mSolo = (strpos($dName, '500') !== false && !$isTeamPair);
         $qfHeats = 0;
         $sfHeats = 0;
         $finalHeats = 0;
@@ -306,8 +307,8 @@ class RollScheduleHelper {
                 // DTT 200m mode Penyisihan -> Final (tetap berpasangan 2 atlet per start di Final)
                 $finalUnits = $paidUnits > 0 ? min($paidUnits, (int)$dttCfg['final_quota']) : (int)$dttCfg['final_quota'];
                 $finalHeats = max(1, (int)ceil($finalUnits / 2));
-            } elseif ($is1000m || $is300m) {
-                // 1000m (>8) & 300m (>6): dari Kualifikasi langsung Final (tanpa Semi Final / Perempat Final)
+            } elseif ($is1000m || $is300m || $isTeamPair) {
+                // 1000m (>8), 300m (>6), & Team Sprint (Pair): dari Kualifikasi langsung Final (tanpa Semi Final / Perempat Final)
                 if ($qualHeats >= 2) {
                     $finalHeats = 1;
                 }
@@ -787,6 +788,13 @@ class RollScheduleHelper {
         }
 
         $isTeamSprint = (strpos($distLabel, 'pair') !== false || strpos($distLabel, 'team sprint') !== false);
+
+        // Team Sprint / Pair (> 1 heat): selalu KUALIFIKASI -> Final (bukan Perempat Final / Semi Final)
+        if ($isTeamSprint) {
+            return $heatCount <= 1
+                ? ['label' => 'FINAL', 'is_direct_final' => true]
+                : ['label' => 'KUALIFIKASI', 'is_direct_final' => false];
+        }
 
         // 500m individu: <= 4 FINAL, 5-8 SEMI FINAL, > 8 KUALIFIKASI
         if (!$isTeamSprint && strpos($distLabel, '500') !== false) {

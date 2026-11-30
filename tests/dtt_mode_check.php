@@ -115,4 +115,15 @@ $check($rbDirect['label'] === 'FINAL', 'RaceBook labels direct_final DTT pairs a
 $adv = RollScheduleHelper::resolveDefaultAdvancement('Kualifikasi', 'DTT 200m', [], ['dtt_mode' => 'preliminary_final', 'dtt_final_quota' => 6], $cfgDirect);
 $check($adv['next_round'] === 'Final' && $adv['count'] === 6 && $adv['rule'] === 'overall', 'Advancement defaults to Final Top 6 overall');
 
+// 6. Team Sprint (Pair) 500m +D (>1 heat) labels KUALIFIKASI (not PEREMPAT FINAL) and projects Kualifikasi -> Final
+$tsMeta3 = RollScheduleHelper::resolveRaceBookRoundMeta('Kualifikasi', [
+    'Heat 1' => [1, 2, 3, 4],
+    'Heat 2' => [5, 6, 7, 8],
+    'Heat 3' => [9, 10, 11, 12],
+], ['distance_name' => 'Team Sprint (Pair) 500m +D', 'roller_name' => 'Speed']);
+$check($tsMeta3['label'] === 'KUALIFIKASI' && $tsMeta3['is_direct_final'] === false, 'Team Sprint Pair 3 heats labels KUALIFIKASI, not PEREMPAT FINAL');
+
+$tsProj = RollScheduleHelper::projectRoundsForClass(['distance_name' => 'Team Sprint (Pair) 500m +D', 'roller_name' => 'Speed', 'max_lanes' => 4], [], 12, $cfgDirect);
+$check($tsProj['qual_heats'] === 3 && $tsProj['qf_heats'] === 0 && $tsProj['sf_heats'] === 0 && $tsProj['final_heats'] === 1, 'Team Sprint Pair 12 teams projects 3 Kualifikasi -> 1 Final without QF/SF');
+
 echo "ALL CHECKS PASSED ({$passed} assertions)\n";
