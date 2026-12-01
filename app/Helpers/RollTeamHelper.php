@@ -406,4 +406,81 @@ class RollTeamHelper {
 
         return $heatsByName;
     }
+
+    /**
+     * Kumpulkan nomor BIB resmi yang sudah dimiliki atlet di event ini (per skater_id dan per nama ternormalisasi)
+     * agar entri lain milik atlet yang sama (mis. nomor Relay) tidak tampil kosong ('-') sebelum generate ulang BIB.
+     */
+    public static function buildEventBibLookup(\PDO $db, int $eventId): array {
+        $bySkater = [];
+        $byName = [];
+        if (!$db || $eventId <= 0) {
+            return ['by_skater' => [], 'by_name' => []];
+        }
+
+        $register = static function (int $sid, string $name, string $bib) use (&$bySkater, &$byName): void {
+            $bibTrim = trim($bib);
+            if ($bibTrim === '' || (int)ltrim($bibTrim, '0') <= 0) {
+                return;
+            }
+            $bibPad = str_pad((string)((int)$bibTrim), 3, '0', STR_PAD_LEFT);
+            if ($sid > 0) {
+                if (!isset($bySkater[$sid]) || (int)$bibPad < (int)$bySkater[$sid]) {
+                    $bySkater[$sid] = $bibPad;
+                }
+            }
+            $normName = preg_replace('/\s+/', ' ', strtolower(trim($name))) ?? '';
+            if ($normName !== '') {
+                if (!isset($byName[$normName]) || (int)$bibPad < (int)$byName[$normName]) {
+                    $byName[$normName] = $bibPad;
+                }
+            }
+        };
+
+        try {
+            $stmt = $db->prepare("
+                SELECT e.skater_id, s.skater_name, e.bib_number
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                WHERE e.event_id = ? AND e.bib_number IS NOT NULL AND TRIM(e.bib_number) != ''
+            ");
+            $stmt->execute([$eventId]);
+            foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $register((int)($r['skater_id'] ?? 0), (string)($r['skater_name'] ?? ''), (string)($r['bib_number'] ?? ''));
+            }
+        } catch (\Throwable $e) {}
+
+        try {
+            $stmtH = $db->prepare("
+                SELECT skater_id, skater_name_norm, bib_number
+                FROM roll_event_bibs
+                WHERE event_id = ? AND bib_number IS NOT NULL AND TRIM(bib_number) != ''
+            ");
+            $stmtH->execute([$eventId]);
+            foreach ($stmtH->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+                $register((int)($r['skater_id'] ?? 0), (string)($r['skater_name_norm'] ?? ''), (string)($r['bib_number'] ?? ''));
+            }
+        } catch (\Throwable $e) {}
+
+        return ['by_skater' => $bySkater, 'by_name' => $byName];
+    }
+
+    /**
+     * Ambil BIB baris jika sudah terisi; bila kosong, cari dari peta BIB event berdasarkan skater_id atau nama.
+     */
+    public static function resolveBibFromLookup(array $row, array $bibLookup): string {
+        $raw = trim((string)($row['bib_number'] ?? ''));
+        if ($raw !== '' && (int)ltrim($raw, '0') > 0) {
+            return $raw;
+        }
+        $sid = (int)($row['skater_id'] ?? 0);
+        if ($sid > 0 && !empty($bibLookup['by_skater'][$sid])) {
+            return (string)$bibLookup['by_skater'][$sid];
+        }
+        $normName = preg_replace('/\s+/', ' ', strtolower(trim((string)($row['skater_name'] ?? '')))) ?? '';
+        if ($normName !== '' && !empty($bibLookup['by_name'][$normName])) {
+            return (string)$bibLookup['by_name'][$normName];
+        }
+        return '';
+    }
 }

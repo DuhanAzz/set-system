@@ -313,6 +313,8 @@ class RollRefereeHelper {
         $targetClassId = (int)($filters['race_class_id'] ?? 0);
         $teamQuotas = RollTeamHelper::extractQuotas($event);
 
+        $eventBibLookup = RollTeamHelper::buildEventBibLookup($db, (int)$eventId);
+
         // Ambil peloton yang sudah digenerate (jika ada)
         $pelotonsByClass = [];
         try {
@@ -329,6 +331,8 @@ class RollRefereeHelper {
             ");
             $stmtP->execute([$eventId]);
             foreach ($stmtP->fetchAll(PDO::FETCH_ASSOC) as $pr) {
+                $prBib = RollTeamHelper::resolveBibFromLookup($pr, $eventBibLookup);
+                if ($prBib !== '') $pr['bib_number'] = $prBib;
                 $cid = (int)$pr['race_class_id'];
                 $pelotonsByClass[$cid][] = $pr;
             }
@@ -352,6 +356,8 @@ class RollRefereeHelper {
             ");
             $stmtE->execute([$eventId]);
             foreach ($stmtE->fetchAll(PDO::FETCH_ASSOC) as $er) {
+                $erBib = RollTeamHelper::resolveBibFromLookup($er, $eventBibLookup);
+                if ($erBib !== '') $er['bib_number'] = $erBib;
                 $paidByClass[(int)$er['race_class_id']][] = $er;
             }
         } catch (\Throwable $e) {}

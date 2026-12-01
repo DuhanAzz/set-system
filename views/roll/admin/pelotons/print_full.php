@@ -108,6 +108,7 @@ $eventSchedConfig = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig(
 \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
 \App\Helpers\RollTeamHelper::ensureColumns($db);
 $teamQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId);
+$eventBibLookup = \App\Helpers\RollTeamHelper::buildEventBibLookup($db, (int)$eventId);
 
 // Ambil seluruh data perlombaan & peloton yang berpartisipasi
 $sqlAll = "SELECT 
@@ -220,6 +221,7 @@ foreach ($rawData as $row) {
     }
     
     $affiliation = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($row, $partType);
+    $resolvedBib = \App\Helpers\RollTeamHelper::resolveBibFromLookup($row, $eventBibLookup);
 
     $fullBook[$cid]['rounds'][$rnd][$heat][] = [
         'entry_id'      => $row['entry_id'] ?? 0,
@@ -228,7 +230,7 @@ foreach ($rawData as $row) {
         'club_id'       => (int)($row['club_id'] ?? 0),
         'distance_name' => $row['distance_name'] ?? '',
         'start_grid'    => $row['start_grid'],
-        'bib_number'    => $row['bib_number'],
+        'bib_number'    => $resolvedBib !== '' ? $resolvedBib : null,
         'skater_name'   => $row['skater_name'],
         'club_name'     => $affiliation,
         'team_name'     => $row['team_name'],
@@ -271,6 +273,10 @@ foreach ([true, false] as $useCollate) {
         $stmtTeamEnt->execute([$eventId]);
         foreach ($stmtTeamEnt->fetchAll(\PDO::FETCH_ASSOC) as $te) {
             $te['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($te, $partType);
+            $teBib = \App\Helpers\RollTeamHelper::resolveBibFromLookup($te, $eventBibLookup);
+            if ($teBib !== '') {
+                $te['bib_number'] = $teBib;
+            }
             $paidTeamEntriesByClass[(int)$te['race_class_id']][] = $te;
         }
         break;

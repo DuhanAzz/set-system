@@ -33,6 +33,10 @@ $entries = [
 
     // 5. Atlet belum lunas -> tidak boleh dibuatkan BIB baru
     ['entry_id' => 9, 'skater_id' => 50, 'skater_name' => 'Atlet Unpaid', 'birth_date' => '2015-02-02', 'gender' => 'F', 'owner_club_id' => 7, 'bib_number' => null, 'is_paid' => 0],
+
+    // 6. Atlet sudah punya BIB 327 dari nomor individu, entri Relay baru belum terdeteksi is_paid -> tetap disinkronkan 327
+    ['entry_id' => 10, 'skater_id' => 60, 'skater_name' => 'SANIA LITUHAYU PRAMESWARI', 'birth_date' => '2016-06-06', 'gender' => 'F', 'owner_club_id' => 60, 'bib_number' => '327', 'is_paid' => 1],
+    ['entry_id' => 11, 'skater_id' => 60, 'skater_name' => 'SANIA LITUHAYU PRAMESWARI', 'birth_date' => '2016-06-06', 'gender' => 'F', 'owner_club_id' => 60, 'bib_number' => null, 'is_paid' => 0],
 ];
 
 $storedHistory = [
@@ -49,10 +53,11 @@ $check(($byEntry[1] ?? null) === '045', 'Duplicate BIB 192 unified down to small
 $check(!isset($byEntry[2]), 'Smallest BIB 045 kept untouched');
 $check(($byEntry[3] ?? null) === '045', 'Blank entry on gender-switched skater inherits unified BIB 045');
 $check(($byEntry[5] ?? null) === '012', 'Fallback same-name athlete with different gender/club inherits BIB 012');
-$check(isset($byEntry[7]) && $byEntry[7] !== '030' && $byEntry[7] === '193', 'Different birth_date + different club protects distinct kids (gets next 193)');
+$check(isset($byEntry[7]) && $byEntry[7] !== '030' && $byEntry[7] === '328', 'Different birth_date + different club protects distinct kids (gets next 328)');
 $check(($byEntry[8] ?? null) === '099', 'Re-created entry recovers previous BIB 099 from stored history instead of resetting');
 $check(!isset($byEntry[9]), 'Unpaid athlete is not assigned a new BIB');
-$check($plan['new_bib_count'] === 1, 'Only 1 genuinely new BIB issued (193)');
+$check(($byEntry[11] ?? null) === '327', 'Relay entry missing BIB inherits skater existing event BIB 327');
+$check($plan['new_bib_count'] === 1, 'Only 1 genuinely new BIB issued (328)');
 $check($plan['unified_entries'] === 1, 'Exactly 1 duplicate BIB entry unified (192 -> 045)');
 
 echo "ALL BIB GENERATION CHECKS PASSED ({$passed} assertions)\n";

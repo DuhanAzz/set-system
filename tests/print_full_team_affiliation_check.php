@@ -137,4 +137,13 @@ $relayMetaPrelim = RollScheduleHelper::resolveRaceBookRoundMeta('Kualifikasi', $
 ]);
 $check($relayMetaPrelim['label'] === 'KUALIFIKASI' && $relayMetaPrelim['is_direct_final'] === false, 'Relay 5 teams with preliminary_final renders KUALIFIKASI header cleanly');
 
+// 6. Fallback BIB lookup when Relay entry has empty bib_number while skater already has BIB in event
+$bibLookup = [
+    'by_skater' => [518 => '327'],
+    'by_name'   => ['sania lituhayu prameswari' => '327', 'audi marissa azzahra' => '325'],
+];
+$check(RollTeamHelper::resolveBibFromLookup(['skater_id' => 518, 'skater_name' => 'SANIA LITUHAYU PRAMESWARI', 'bib_number' => null], $bibLookup) === '327', 'Empty Relay BIB resolved via skater_id from event lookup');
+$check(RollTeamHelper::resolveBibFromLookup(['skater_id' => 999, 'skater_name' => '  AUDI MARISSA   AZZAHRA ', 'bib_number' => ''], $bibLookup) === '325', 'Empty Relay BIB resolved via normalized skater_name fallback');
+$check(RollTeamHelper::resolveBibFromLookup(['skater_id' => 518, 'skater_name' => 'SANIA LITUHAYU PRAMESWARI', 'bib_number' => '081'], $bibLookup) === '081', 'Explicit entry BIB preserved over fallback');
+
 echo "ALL AFFILIATION & RESERVE CHECKS PASSED ({$passed} assertions)\n";

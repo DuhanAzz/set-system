@@ -181,6 +181,7 @@ class RollBibController extends Controller {
             }
 
             $targetBib = $groupWinningBib[$gid] ?? null;
+            $hasExistingTargetBib = ($targetBib !== null);
             if ($targetBib === null && $grp['has_paid']) {
                 while (isset($usedBibInts[$counter])) {
                     $counter++;
@@ -199,7 +200,7 @@ class RollBibController extends Controller {
                 $curBib = trim((string)($ent['bib_number'] ?? ''));
                 $curNorm = $curBib !== '' ? str_pad((string)((int)$curBib), 3, '0', STR_PAD_LEFT) : '';
                 $needsUpdate = ($curBib === '' || $curNorm !== $targetBib || $curBib !== $targetBib);
-                if ($needsUpdate && (!empty($ent['is_paid']) || $curBib !== '')) {
+                if ($needsUpdate && (!empty($ent['is_paid']) || $curBib !== '' || $hasExistingTargetBib)) {
                     $updates[] = [
                         'entry_id'   => (int)$ent['entry_id'],
                         'bib_number' => $targetBib,
@@ -376,7 +377,7 @@ class RollBibController extends Controller {
 
         // Ambil seluruh entri di event ini + status pembayaran masing-masing
         $stmt = $db->prepare("
-            SELECT e.id as entry_id, e.skater_id, e.bib_number, e.is_manual, e.manual_invoice_code,
+            SELECT e.id as entry_id, e.race_class_id, e.skater_id, e.bib_number, e.is_manual, e.manual_invoice_code,
                    e.club_id as entry_club_id, s.club_id as skater_club_id,
                    COALESCE(NULLIF(e.club_id, 0), s.club_id) as owner_club_id,
                    s.skater_name, s.birth_date, s.gender,
@@ -412,13 +413,24 @@ class RollBibController extends Controller {
             if ($normInv !== '') $paidManualInvs[$normInv] = true;
         }
 
+        $pelotonPairs = [];
+        try {
+            $stmtPel = $db->prepare("SELECT race_class_id, skater_id FROM roll_pelotons WHERE event_id = ?");
+            $stmtPel->execute([$eventId]);
+            foreach ($stmtPel->fetchAll(PDO::FETCH_ASSOC) as $pr) {
+                $pelotonPairs[(int)$pr['race_class_id'] . '|' . (int)$pr['skater_id']] = true;
+            }
+        } catch (\Throwable $e) {}
+
         $hasAnyPaid = false;
         foreach ($rawEntries as &$ent) {
             $inv = strtolower(trim((string)($ent['manual_invoice_code'] ?? '')));
-            $isManual = !empty($ent['is_manual']) || $inv !== '';
-            $isPaid = $isManual
-                ? ($inv !== '' && !empty($paidManualInvs[$inv]))
-                : (!empty($paidClubIds[(int)($ent['entry_club_id'] ?? 0)]) || !empty($paidClubIds[(int)($ent['skater_club_id'] ?? 0)]));
+            $isManualWithInv = ($inv !== '');
+            $paidClub = !empty($paidClubIds[(int)($ent['entry_club_id'] ?? 0)]) || !empty($paidClubIds[(int)($ent['skater_club_id'] ?? 0)]);
+            $inPeloton = !empty($pelotonPairs[(int)($ent['race_class_id'] ?? 0) . '|' . (int)($ent['skater_id'] ?? 0)]);
+            $isPaid = $isManualWithInv
+                ? (!empty($paidManualInvs[$inv]) || $inPeloton)
+                : ($paidClub || $inPeloton);
             $ent['is_paid'] = $isPaid ? 1 : 0;
             if ($isPaid) $hasAnyPaid = true;
         }

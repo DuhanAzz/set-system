@@ -919,6 +919,7 @@ class RollPelotonController extends Controller {
 
         \App\Helpers\RollTeamHelper::ensureColumns($db);
         $teamQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId);
+        $eventBibLookup = \App\Helpers\RollTeamHelper::buildEventBibLookup($db, (int)$eventId);
 
         // Fetch heats/entries
         $stmtEntries = $db->prepare("
@@ -962,6 +963,10 @@ class RollPelotonController extends Controller {
         
         foreach ($stmtEntries->fetchAll(PDO::FETCH_ASSOC) as $ent) {
             $ent['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($ent, $evtPartType);
+            $resolvedBib = \App\Helpers\RollTeamHelper::resolveBibFromLookup($ent, $eventBibLookup);
+            if ($resolvedBib !== '') {
+                $ent['bib_number'] = $resolvedBib;
+            }
             $ent['distance_name'] = $distNameForDetail;
             $allPaidEntries[] = $ent;
 

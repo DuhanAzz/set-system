@@ -375,6 +375,8 @@ class RollExportController extends Controller {
         $stmtClasses->execute([$eventId]);
         $classes = $stmtClasses->fetchAll(PDO::FETCH_ASSOC);
 
+        $eventBibLookup = \App\Helpers\RollTeamHelper::buildEventBibLookup($db, (int)$eventId);
+
         $stmtPel = $db->prepare("
             SELECT p.race_class_id, p.round, p.heat_name, p.start_grid, p.skater_id,
                    e.id as entry_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
@@ -393,6 +395,11 @@ class RollExportController extends Controller {
         ");
         $stmtPel->execute([$eventId]);
         $pelotonRows = $stmtPel->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($pelotonRows as &$pr) {
+            $prBib = \App\Helpers\RollTeamHelper::resolveBibFromLookup($pr, $eventBibLookup);
+            if ($prBib !== '') $pr['bib_number'] = $prBib;
+        }
+        unset($pr);
 
         $paidUnitsByClass = [];
         try {
@@ -435,6 +442,8 @@ class RollExportController extends Controller {
             $stmtTeamEnt->execute([$eventId]);
             foreach ($stmtTeamEnt->fetchAll(PDO::FETCH_ASSOC) as $te) {
                 $te['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($te, $partType);
+                $teBib = \App\Helpers\RollTeamHelper::resolveBibFromLookup($te, $eventBibLookup);
+                if ($teBib !== '') $te['bib_number'] = $teBib;
                 $paidTeamEntriesByClass[(int)$te['race_class_id']][] = $te;
             }
             foreach ($paidTeamEntriesByClass as $rcId => $teRows) {
