@@ -199,6 +199,179 @@ class RollAdminDashboardController extends Controller {
         ]);
     }
 
+    /**
+     * Agregasi data klub/kontingen partisipan dari baris entri, pembayaran klub, pembayaran manual/token, dan user PIC
+     * tanpa duplikasi baris akibat JOIN multi-user atau multi-pembayaran.
+     */
+    public static function aggregateClubParticipantsFromRaw(
+        array $entries,
+        array $clubPayments,
+        array $manualPayments,
+        array $usersByClub
+    ): array {
+        $paidClubIds = [];
+        foreach ($clubPayments as $cp) {
+            if (($cp['status'] ?? '') === 'Paid' && !empty($cp['club_id'])) {
+                $paidClubIds[(int)$cp['club_id']] = true;
+            }
+        }
+
+        $manualByInv = [];
+        foreach ($manualPayments as $mp) {
+            $code = strtolower(trim((string)($mp['invoice_code'] ?? '')));
+            if ($code === '') continue;
+            $existing = $manualByInv[$code] ?? null;
+            if (!$existing || ($mp['status'] ?? '') === 'Paid') {
+                $manualByInv[$code] = [
+                    'status'        => (string)($mp['status'] ?? 'Unpaid'),
+                    'club_id'       => (int)($mp['club_id'] ?? 0),
+                    'club_name'     => trim((string)($mp['club_name'] ?? '')),
+                    'club_province' => trim((string)($mp['club_province'] ?? '')),
+                ];
+            }
+        }
+
+        $clubsMap = [];
+        foreach ($entries as $row) {
+            $entryId = (int)($row['entry_id'] ?? 0);
+            $skaterId = (int)($row['skater_id'] ?? 0);
+            if ($entryId <= 0 || $skaterId <= 0) continue;
+
+            $invCode = trim((string)($row['manual_invoice_code'] ?? ''));
+            $isManual = !empty($row['is_manual']) || $invCode !== '';
+            $eClubId = (int)($row['entry_club_id'] ?? 0);
+            $sClubId = (int)($row['skater_club_id'] ?? 0);
+            $manRow = ($isManual && $invCode !== '') ? ($manualByInv[strtolower($invCode)] ?? null) : null;
+            $manClubId = (int)($manRow['club_id'] ?? 0);
+
+            if ($isManual) {
+                $isPaid = ($manRow && $manRow['status'] === 'Paid');
+            } else {
+                $isPaid = ($eClubId > 0 && isset($paidClubIds[$eClubId]))
+                    || ($sClubId > 0 && isset($paidClubIds[$sClubId]));
+            }
+
+            $ownerClubId = $eClubId ?: $manClubId ?: $sClubId;
+            $groupKey = $ownerClubId > 0
+                ? ('club_' . $ownerClubId)
+                : ('inv_' . ($invCode !== '' ? strtolower($invCode) : '0'));
+
+            if (!isset($clubsMap[$groupKey])) {
+                $userInfo = $ownerClubId > 0 ? ($usersByClub[$ownerClubId] ?? []) : [];
+                $clubName = trim((string)($row['club_name'] ?? '')) ?: (string)($manRow['club_name'] ?? '');
+                $clubProv = trim((string)($row['club_province'] ?? '')) ?: (string)($manRow['club_province'] ?? '');
+                if ($clubName === '') {
+                    $clubName = $ownerClubId > 0
+                        ? ('Klub #' . $ownerClubId)
+                        : ($invCode !== '' ? ('Token ' . $invCode) : 'Tanpa Klub');
+                }
+                $clubsMap[$groupKey] = [
+                    'id'                 => $ownerClubId,
+                    'club_name'          => $clubName,
+                    'club_province'      => $clubProv,
+                    'pic_name'           => (string)($userInfo['pic_name'] ?? ''),
+                    'phone'              => (string)($userInfo['phone'] ?? ''),
+                    '_skaters'           => [],
+                    '_entries'           => [],
+                    'verified_entries'   => 0,
+                    'unverified_entries' => 0,
+                ];
+            }
+
+            $clubsMap[$groupKey]['_skaters'][$skaterId] = true;
+            if (!isset($clubsMap[$groupKey]['_entries'][$entryId])) {
+                $clubsMap[$groupKey]['_entries'][$entryId] = true;
+                if ($isPaid) {
+                    $clubsMap[$groupKey]['verified_entries']++;
+                } else {
+                    $clubsMap[$groupKey]['unverified_entries']++;
+                }
+            }
+        }
+
+        $verifiedClubs = [];
+        $unverifiedClubs = [];
+        foreach ($clubsMap as $club) {
+            $club['total_athletes'] = count($club['_skaters']);
+            $club['total_entries'] = count($club['_entries']);
+            unset($club['_skaters'], $club['_entries']);
+
+            if ($club['verified_entries'] > 0) {
+                $verifiedClubs[] = $club;
+            } else {
+                $unverifiedClubs[] = $club;
+            }
+        }
+
+        $sortByName = static fn($a, $b) => strcasecmp((string)$a['club_name'], (string)$b['club_name']);
+        usort($verifiedClubs, $sortByName);
+        usort($unverifiedClubs, $sortByName);
+
+        return [
+            'verifiedClubs'   => $verifiedClubs,
+            'unverifiedClubs' => $unverifiedClubs,
+            'totalClubs'      => count($verifiedClubs) + count($unverifiedClubs),
+        ];
+    }
+
+    private function buildEventClubsSummary(PDO $db, int $eventId): array {
+        $stmtEv = $db->prepare("SELECT * FROM roll_events WHERE id = ?");
+        $stmtEv->execute([$eventId]);
+        $event = $stmtEv->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        try {
+            $db->exec("ALTER TABLE roll_clubs ADD COLUMN province VARCHAR(100) NULL DEFAULT NULL");
+        } catch (\Throwable $e) {}
+
+        $stmtEntries = $db->prepare("
+            SELECT e.id as entry_id, e.skater_id, e.club_id as entry_club_id,
+                   e.is_manual, e.manual_invoice_code, s.club_id as skater_club_id,
+                   COALESCE(ec.club_name, sc.club_name) as club_name,
+                   COALESCE(NULLIF(ec.province, ''), NULLIF(sc.province, ''), '') as club_province
+            FROM roll_entries e
+            JOIN roll_skaters s ON e.skater_id = s.id
+            LEFT JOIN roll_clubs ec ON NULLIF(e.club_id, 0) = ec.id
+            LEFT JOIN roll_clubs sc ON NULLIF(s.club_id, 0) = sc.id
+            WHERE e.event_id = ?
+        ");
+        $stmtEntries->execute([$eventId]);
+        $entries = $stmtEntries->fetchAll(PDO::FETCH_ASSOC);
+
+        $stmtPayClub = $db->prepare("SELECT club_id, status FROM roll_payments WHERE event_id = ?");
+        $stmtPayClub->execute([$eventId]);
+        $clubPayments = $stmtPayClub->fetchAll(PDO::FETCH_ASSOC);
+
+        $stmtPayMan = $db->prepare("
+            SELECT m.club_id, m.invoice_code, m.status, mc.club_name, COALESCE(mc.province, '') as club_province
+            FROM roll_manual_payments m
+            LEFT JOIN roll_clubs mc ON NULLIF(m.club_id, 0) = mc.id
+            WHERE m.event_id = ?
+        ");
+        $stmtPayMan->execute([$eventId]);
+        $manualPayments = $stmtPayMan->fetchAll(PDO::FETCH_ASSOC);
+
+        $usersByClub = [];
+        try {
+            $stmtUsers = $db->query("SELECT club_id, nama_lengkap, phone FROM roll_users WHERE club_id IS NOT NULL AND club_id > 0 ORDER BY id ASC");
+            foreach ($stmtUsers->fetchAll(PDO::FETCH_ASSOC) as $u) {
+                $cid = (int)$u['club_id'];
+                if (!isset($usersByClub[$cid])) {
+                    $usersByClub[$cid] = ['pic_name' => '', 'phone' => ''];
+                }
+                if ($usersByClub[$cid]['pic_name'] === '' && !empty($u['nama_lengkap'])) {
+                    $usersByClub[$cid]['pic_name'] = trim((string)$u['nama_lengkap']);
+                }
+                if ($usersByClub[$cid]['phone'] === '' && !empty($u['phone'])) {
+                    $usersByClub[$cid]['phone'] = trim((string)$u['phone']);
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        $grouped = self::aggregateClubParticipantsFromRaw($entries, $clubPayments, $manualPayments, $usersByClub);
+        $grouped['event'] = $event;
+        return $grouped;
+    }
+
     public function clubs() {
         $db = Database::getInstance()->getConnection();
         $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
@@ -207,51 +380,13 @@ class RollAdminDashboardController extends Controller {
             exit;
         }
 
-        $stmt = $db->prepare("SELECT * FROM roll_events WHERE id = ?");
-        $stmt->execute([$eventId]);
-        $event = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        try {
-            $stmtClubs = $db->prepare("
-                SELECT 
-                    c.id, 
-                    c.club_name, 
-                    MAX(u.phone) as phone,
-                    MAX(u.nama_lengkap) as pic_name,
-                    COUNT(DISTINCT s.id) as total_athletes,
-                    COUNT(e.id) as total_entries,
-                    SUM(CASE WHEN pay_club.status = 'Paid' OR pay_man.status = 'Paid' THEN 1 ELSE 0 END) as verified_entries
-                FROM roll_entries e
-                JOIN roll_clubs c ON e.club_id = c.id
-                JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_users u ON u.club_id = c.id
-                LEFT JOIN roll_payments pay_club ON pay_club.club_id = e.club_id AND pay_club.event_id = e.event_id
-                LEFT JOIN roll_manual_payments pay_man ON pay_man.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci
-                WHERE e.event_id = ?
-                GROUP BY c.id, c.club_name
-                ORDER BY c.club_name ASC
-            ");
-            $stmtClubs->execute([$eventId]);
-            $clubs = $stmtClubs->fetchAll(PDO::FETCH_ASSOC);
-        } catch (\PDOException $e) {
-            die("SQL ERROR clubs: " . $e->getMessage());
-        }
-
-        $verifiedClubs = [];
-        $unverifiedClubs = [];
-        foreach ($clubs as $c) {
-            if ($c['verified_entries'] > 0) {
-                $verifiedClubs[] = $c;
-            } else {
-                $unverifiedClubs[] = $c;
-            }
-        }
+        $data = $this->buildEventClubsSummary($db, $eventId);
 
         return $this->view('roll/admin/dashboard/clubs', [
-            'event' => $event,
-            'verifiedClubs' => $verifiedClubs,
-            'unverifiedClubs' => $unverifiedClubs,
-            'totalClubs' => count($clubs)
+            'event'           => $data['event'],
+            'verifiedClubs'   => $data['verifiedClubs'],
+            'unverifiedClubs' => $data['unverifiedClubs'],
+            'totalClubs'      => $data['totalClubs'],
         ]);
     }
 
@@ -263,50 +398,12 @@ class RollAdminDashboardController extends Controller {
             exit;
         }
 
-        $stmt = $db->prepare("SELECT * FROM roll_events WHERE id = ?");
-        $stmt->execute([$eventId]);
-        $event = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        try {
-            $stmtClubs = $db->prepare("
-                SELECT 
-                    c.id, 
-                    c.club_name, 
-                    MAX(u.phone) as phone,
-                    MAX(u.nama_lengkap) as pic_name,
-                    COUNT(DISTINCT s.id) as total_athletes,
-                    COUNT(e.id) as total_entries,
-                    SUM(CASE WHEN pay_club.status = 'Paid' OR pay_man.status = 'Paid' THEN 1 ELSE 0 END) as verified_entries
-                FROM roll_entries e
-                JOIN roll_clubs c ON e.club_id = c.id
-                JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_users u ON u.club_id = c.id
-                LEFT JOIN roll_payments pay_club ON pay_club.club_id = e.club_id AND pay_club.event_id = e.event_id
-                LEFT JOIN roll_manual_payments pay_man ON pay_man.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci
-                WHERE e.event_id = ?
-                GROUP BY c.id, c.club_name
-                ORDER BY c.club_name ASC
-            ");
-            $stmtClubs->execute([$eventId]);
-            $clubs = $stmtClubs->fetchAll(PDO::FETCH_ASSOC);
-        } catch (\PDOException $e) {
-            die("SQL ERROR printClubs: " . $e->getMessage());
-        }
-
-        $verifiedClubs = [];
-        $unverifiedClubs = [];
-        foreach ($clubs as $c) {
-            if ($c['verified_entries'] > 0) {
-                $verifiedClubs[] = $c;
-            } else {
-                $unverifiedClubs[] = $c;
-            }
-        }
+        $data = $this->buildEventClubsSummary($db, $eventId);
 
         return $this->view('roll/admin/dashboard/print_clubs', [
-            'event' => $event,
-            'verifiedClubs' => $verifiedClubs,
-            'unverifiedClubs' => $unverifiedClubs
+            'event'           => $data['event'],
+            'verifiedClubs'   => $data['verifiedClubs'],
+            'unverifiedClubs' => $data['unverifiedClubs'],
         ]);
     }
 

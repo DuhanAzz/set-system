@@ -131,7 +131,12 @@ if (isset($rawHeader[0]) && !is_array($rawHeader[0])) {
                                     <?php $totalAthletesV += $c['total_athletes']; $totalEntriesV += $c['total_entries']; ?>
                                     <tr>
                                         <td class="col-no"><?= $no++ ?></td>
-                                        <td><strong><?= htmlspecialchars($c['club_name']) ?></strong></td>
+                                        <td>
+                                            <strong><?= htmlspecialchars($c['club_name']) ?></strong>
+                                            <?php if (!empty($c['club_province'])): ?>
+                                                <div style="font-size: 8pt; color: #4338ca;"><?= htmlspecialchars($c['club_province']) ?></div>
+                                            <?php endif; ?>
+                                        </td>
                                         <td><?= htmlspecialchars($c['pic_name'] ?: '-') ?></td>
                                         <td><?= htmlspecialchars($c['phone'] ?: '-') ?></td>
                                         <td class="col-center"><?= $c['total_athletes'] ?></td>
@@ -168,7 +173,12 @@ if (isset($rawHeader[0]) && !is_array($rawHeader[0])) {
                                     <?php $totalAthletesU += $c['total_athletes']; $totalEntriesU += $c['total_entries']; ?>
                                     <tr>
                                         <td class="col-no"><?= $no++ ?></td>
-                                        <td><strong><?= htmlspecialchars($c['club_name']) ?></strong></td>
+                                        <td>
+                                            <strong><?= htmlspecialchars($c['club_name']) ?></strong>
+                                            <?php if (!empty($c['club_province'])): ?>
+                                                <div style="font-size: 8pt; color: #4338ca;"><?= htmlspecialchars($c['club_province']) ?></div>
+                                            <?php endif; ?>
+                                        </td>
                                         <td><?= htmlspecialchars($c['pic_name'] ?: '-') ?></td>
                                         <td><?= htmlspecialchars($c['phone'] ?: '-') ?></td>
                                         <td class="col-center"><?= $c['total_athletes'] ?></td>

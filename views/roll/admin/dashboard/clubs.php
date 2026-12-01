@@ -61,13 +61,23 @@
                 <?php else: ?>
                     <?php foreach($verifiedClubs as $c): ?>
                         <tr class="hover:bg-slate-50 transition">
-                            <td class="p-4 font-bold text-slate-700"><?= htmlspecialchars($c['club_name']) ?></td>
+                            <td class="p-4">
+                                <div class="font-bold text-slate-700"><?= htmlspecialchars($c['club_name']) ?></div>
+                                <?php if (!empty($c['club_province'])): ?>
+                                    <div class="text-[11px] font-bold text-indigo-600 mt-0.5"><?= htmlspecialchars($c['club_province']) ?></div>
+                                <?php endif; ?>
+                            </td>
                             <td class="p-4">
                                 <div class="font-bold text-slate-700"><?= htmlspecialchars($c['pic_name'] ?: '-') ?></div>
                                 <div class="text-xs text-slate-500"><?= htmlspecialchars($c['phone'] ?: 'Tidak ada no telepon') ?></div>
                             </td>
-                            <td class="p-4 text-center font-bold"><?= $c['total_athletes'] ?></td>
-                            <td class="p-4 text-center text-slate-500"><?= $c['total_entries'] ?></td>
+                            <td class="p-4 text-center font-bold"><?= (int)$c['total_athletes'] ?></td>
+                            <td class="p-4 text-center text-slate-500">
+                                <span class="font-bold text-slate-700"><?= (int)$c['total_entries'] ?></span>
+                                <?php if (!empty($c['unverified_entries'])): ?>
+                                    <div class="text-[10px] font-bold text-amber-600"><?= (int)$c['verified_entries'] ?> lunas • <?= (int)$c['unverified_entries'] ?> pending</div>
+                                <?php endif; ?>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
@@ -98,13 +108,18 @@
                 <?php else: ?>
                     <?php foreach($unverifiedClubs as $c): ?>
                         <tr class="hover:bg-slate-50 transition">
-                            <td class="p-4 font-bold text-slate-700"><?= htmlspecialchars($c['club_name']) ?></td>
+                            <td class="p-4">
+                                <div class="font-bold text-slate-700"><?= htmlspecialchars($c['club_name']) ?></div>
+                                <?php if (!empty($c['club_province'])): ?>
+                                    <div class="text-[11px] font-bold text-indigo-600 mt-0.5"><?= htmlspecialchars($c['club_province']) ?></div>
+                                <?php endif; ?>
+                            </td>
                             <td class="p-4">
                                 <div class="font-bold text-slate-700"><?= htmlspecialchars($c['pic_name'] ?: '-') ?></div>
                                 <div class="text-xs text-slate-500"><?= htmlspecialchars($c['phone'] ?: 'Tidak ada no telepon') ?></div>
                             </td>
-                            <td class="p-4 text-center font-bold"><?= $c['total_athletes'] ?></td>
-                            <td class="p-4 text-center text-slate-500"><?= $c['total_entries'] ?></td>
+                            <td class="p-4 text-center font-bold"><?= (int)$c['total_athletes'] ?></td>
+                            <td class="p-4 text-center text-slate-500"><?= (int)$c['total_entries'] ?></td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
