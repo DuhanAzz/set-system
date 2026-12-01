@@ -113,7 +113,7 @@ $teamQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId);
 $sqlAll = "SELECT 
             c.id as class_id, a.group_name, a.id as age_group_id, c.custom_name, sc.class_name as roller_name, d.distance_name, c.gender, c.race_number, c.race_time, c.dtt_mode, c.dtt_final_quota,
             p.round, p.heat_name, p.start_grid, 
-            e.id as entry_id, e.race_class_id, e.skater_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
+            e.id as entry_id, e.race_class_id, e.skater_id, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
             s.skater_name, cl.club_name, cl.province as club_province, cl.city_province as club_city, s.asal_sekolah, s.kota_kabupaten, s.provinsi
            FROM roll_event_details c
            LEFT JOIN roll_ref_age_groups a ON c.age_group_id = a.id
@@ -171,6 +171,7 @@ foreach ($rawData as $row) {
                 'dtt_mode'        => $row['dtt_mode'] ?? null,
                 'dtt_final_quota' => $row['dtt_final_quota'] ?? null,
                 'schedule_config' => $eventSchedConfig,
+                'team_quotas'     => $teamQuotas,
                 'jadwal'          => $dateRange,
                 'waktu'           => $row['race_time'] ?? '00:00',
                 'is_pemula'       => $isPemula,
@@ -224,6 +225,7 @@ foreach ($rawData as $row) {
         'entry_id'      => $row['entry_id'] ?? 0,
         'race_class_id' => (int)($row['race_class_id'] ?? $row['class_id']),
         'skater_id'     => (int)($row['skater_id'] ?? 0),
+        'club_id'       => (int)($row['club_id'] ?? 0),
         'distance_name' => $row['distance_name'] ?? '',
         'start_grid'    => $row['start_grid'],
         'bib_number'    => $row['bib_number'],
@@ -239,9 +241,13 @@ foreach ($rawData as $row) {
 
 // Muat entri tim lunas agar atlet cadangan selalu terlampir ke tim/heat-nya meskipun peloton digenerate sebelumnya
 $paidTeamEntriesByClass = [];
-try {
-    $stmtTeamEnt = $db->prepare("
-        SELECT e.id as entry_id, e.race_class_id, e.skater_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
+$buildTeamEntriesSql = static function (bool $useUnicodeCollate): string {
+    $mpayJoin = $useUnicodeCollate
+        ? "mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci"
+        : "mpay.invoice_code = e.manual_invoice_code";
+    return "
+        SELECT e.id as entry_id, e.race_class_id, e.skater_id, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+               e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
                d.distance_name, s.skater_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi, a.group_name,
                cl.club_name, cl.province as club_province, cl.city_province as club_city
         FROM roll_entries e
@@ -252,18 +258,26 @@ try {
         LEFT JOIN roll_clubs cl ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = cl.id
         LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
         LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-        LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+        LEFT JOIN roll_manual_payments mpay ON {$mpayJoin} AND e.is_manual = 1
         WHERE e.event_id = ?
-          AND (LOWER(COALESCE(d.distance_name, '')) LIKE '%relay%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%pair%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%ttt%')
+          AND (LOWER(COALESCE(d.distance_name, '')) LIKE '%relay%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%pair%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%ttt%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%team%')
           AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
         ORDER BY e.id ASC
-    ");
-    $stmtTeamEnt->execute([$eventId]);
-    foreach ($stmtTeamEnt->fetchAll(\PDO::FETCH_ASSOC) as $te) {
-        $te['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($te, $partType);
-        $paidTeamEntriesByClass[(int)$te['race_class_id']][] = $te;
+    ";
+};
+foreach ([true, false] as $useCollate) {
+    try {
+        $stmtTeamEnt = $db->prepare($buildTeamEntriesSql($useCollate));
+        $stmtTeamEnt->execute([$eventId]);
+        foreach ($stmtTeamEnt->fetchAll(\PDO::FETCH_ASSOC) as $te) {
+            $te['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($te, $partType);
+            $paidTeamEntriesByClass[(int)$te['race_class_id']][] = $te;
+        }
+        break;
+    } catch (\Throwable $e) {
+        $paidTeamEntriesByClass = [];
     }
-} catch (\Throwable $e) {}
+}
 
 foreach ($fullBook as $fbCid => &$fbData) {
     $distCheck = (string)($fbData['meta']['distance_name'] ?? $fbData['meta']['judul'] ?? '');
@@ -664,15 +678,15 @@ if ($cc['klub']) $activeColumnsCount++;
                                 <?php endif; ?>
 
                                 <?php foreach($heats as $heatName => $members): ?>
-                                    <?php if($isHeat || count($heats) > 1): ?>
-                                        <div class="heat-title"><?= htmlspecialchars($heatName) ?> <span style="font-size: 8pt; color: #666; font-weight: normal; margin-left: 10px;">(<?= count($members) ?> Atlet)</span></div>
-                                    <?php endif; ?>
-
                                     <?php 
                                     $teamDistCheck = (string)($meta['distance_name'] ?? $meta['judul'] ?? '');
                                     $isTeamRace = (\App\Helpers\RollTeamHelper::classifyDistance($teamDistCheck) !== null);
                                     $teamQuota = $isTeamRace ? \App\Helpers\RollTeamHelper::getQuotaForDistance($teamDistCheck, $teamQuotas) : ['inti' => 1, 'cadangan' => 0, 'max' => 1];
+                                    $teamGroups = $isTeamRace ? \App\Helpers\RollTeamHelper::groupEntriesByTeam($members, $teamQuotas) : [];
                                     ?>
+                                    <?php if($isHeat || count($heats) > 1): ?>
+                                        <div class="heat-title"><?= htmlspecialchars($heatName) ?> <span style="font-size: 8pt; color: #666; font-weight: normal; margin-left: 10px;">(<?= $isTeamRace ? count($teamGroups) . ' Tim / ' . count($members) . ' Atlet' : count($members) . ' Atlet' ?>)</span></div>
+                                    <?php endif; ?>
                                     <table class="data-table">
                                         <thead>
                                             <tr>
@@ -693,7 +707,6 @@ if ($cc['klub']) $activeColumnsCount++;
                                         <tbody>
                                             <?php if($isTeamRace): ?>
                                                 <?php 
-                                                $teamGroups = \App\Helpers\RollTeamHelper::groupEntriesByTeam($members, $teamQuotas);
                                                 $teamIndex = 1;
                                                 foreach($teamGroups as $tg): 
                                                     $teamMembers = $tg['members'];

@@ -809,7 +809,8 @@ class RollScheduleHelper {
                         }
                     }
                     if (!empty($flatMembers)) {
-                        $unitCount = count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($flatMembers));
+                        $quotasArg = is_array($meta['team_quotas'] ?? null) ? $meta['team_quotas'] : null;
+                        $unitCount = count(\App\Helpers\RollTeamHelper::groupEntriesByTeam($flatMembers, $quotasArg));
                     }
                 }
             }

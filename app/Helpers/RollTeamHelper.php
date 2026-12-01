@@ -153,9 +153,12 @@ class RollTeamHelper {
             $rcId = (int)($ent['race_class_id'] ?? ($ent['class_id'] ?? 0));
             $tName = trim((string)($ent['team_name'] ?? ''));
             $tgId = trim((string)($ent['team_group_id'] ?? ''));
+            $cId = (int)($ent['club_id'] ?? 0);
+            $cName = mb_strtolower(trim((string)($ent['club_name'] ?? '')));
+            $clubKey = $cId > 0 ? ('c' . $cId) : ($cName !== '' && $cName !== '-' ? ('n' . $cName) : '');
             $bKey = $tgId !== ''
                 ? ('tg|' . $tgId)
-                : ($rcId . '|' . mb_strtolower($tName !== '' ? $tName : 'Tanpa Tim'));
+                : ($rcId . '|' . $clubKey . '|' . mb_strtolower($tName !== '' ? $tName : 'Tanpa Tim'));
             $buckets[$bKey][] = $ent;
         }
 
@@ -186,7 +189,7 @@ class RollTeamHelper {
                 return $idA <=> $idB;
             });
 
-            $chunks = self::splitBySubmitTimestamp($bucket, $q['max'])
+            $chunks = self::splitBySubmitTimestamp($bucket, $q['inti'], $q['max'])
                 ?? self::splitOversizedBucket($bucket, $q['inti'], $q['max']);
 
             foreach ($chunks as $members) {
@@ -215,10 +218,11 @@ class RollTeamHelper {
         return $members;
     }
 
-    private static function splitBySubmitTimestamp(array $bucket, int $max): ?array {
+    private static function splitBySubmitTimestamp(array $bucket, int $inti, int $max): ?array {
         $prevTs = null;
         $chunks = [];
         $cur = [];
+        $curInti = 0;
         foreach ($bucket as $m) {
             $rawTs = $m['created_at'] ?? null;
             if (empty($rawTs)) {
@@ -229,11 +233,20 @@ class RollTeamHelper {
                 return null;
             }
             $role = strtolower(trim((string)($m['team_role'] ?? '')));
-            if (!empty($cur) && (($ts - $prevTs) > 1 || ($role !== 'cadangan' && count($cur) >= $max))) {
-                $chunks[] = $cur;
-                $cur = [];
+            if (!empty($cur)) {
+                $timeBreak = ($ts - $prevTs) > 1;
+                $roleBreak = ($role === 'inti' && $curInti >= $inti)
+                    || ($role !== '' && $role !== 'cadangan' && count($cur) >= $max);
+                if ($timeBreak || $roleBreak) {
+                    $chunks[] = $cur;
+                    $cur = [];
+                    $curInti = 0;
+                }
             }
             $cur[] = $m;
+            if ($role !== 'cadangan') {
+                $curInti++;
+            }
             $prevTs = $ts;
         }
         if (!empty($cur)) {
