@@ -101,7 +101,7 @@
 function confirmGenerateBib() {
     Swal.fire({
         title: 'Generate Nomor BIB?',
-        text: "Pastikan pendaftaran sudah ditutup sebelum melakukan Generate BIB. Nomor atlet akan diatur ulang berdasarkan urutan abjad klub secara massal. Lanjutkan?",
+        text: "Generate BIB hanya mengisi atlet Lunas yang belum punya BIB serta menyamakan nomor BIB untuk nama atlet yang sama (BIB lama tetap dipertahankan). Lanjutkan?",
         icon: 'warning',
         showCancelButton: true,
         confirmButtonColor: '#3085d6',
