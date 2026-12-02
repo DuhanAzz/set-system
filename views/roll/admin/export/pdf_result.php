@@ -375,7 +375,7 @@ $sponsors = !empty($event['sponsor_logos']) ? json_decode($event['sponsor_logos'
                                             $isFS = $isOkFinish && (in_array($statusStr, ['FS 1', 'FS'], true) || !empty($res['has_fs']));
                                             if ($isOkFinish) {
                                                 $globalRank++;
-                                                $displayRank = (!empty($res['rank']) && (int)$res['rank'] > 0) ? (int)$res['rank'] : $globalRank;
+                                                $displayRank = $globalRank;
                                             } else {
                                                 $displayRank = $statusStr;
                                             }

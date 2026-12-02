@@ -506,7 +506,7 @@
                                         $isOkFinish = in_array($statusStr, ['', 'OK', 'FS 1', 'FS'], true);
                                         if ($isOkFinish) {
                                             $globalRank++;
-                                            $displayRank = (!empty($res['rank']) && (int)$res['rank'] > 0) ? (int)$res['rank'] : $globalRank;
+                                            $displayRank = $globalRank;
                                         } else {
                                             $displayRank = $statusStr;
                                         }
