@@ -55,19 +55,7 @@ class RollMedalTallyController extends Controller {
 
         // Ambil aturan tersimpan, lalu dukung preview mode sementara di admin (?preview_mode=participant|contingent|off)
         $savedRules = \App\Helpers\RollMedalHelper::getThbRules($db, (int)$eventId);
-        $previewMode = $_GET['preview_mode'] ?? '';
-        $effectiveRules = $savedRules;
-        if ($previewMode === 'participant') {
-            $effectiveRules['min_rule_enabled'] = 1;
-            $effectiveRules['count_mode'] = 'participant';
-        } elseif ($previewMode === 'contingent') {
-            $effectiveRules['min_rule_enabled'] = 1;
-            $effectiveRules['count_mode'] = 'contingent';
-        } elseif ($previewMode === 'off') {
-            $effectiveRules['min_rule_enabled'] = 0;
-        } else {
-            $previewMode = '';
-        }
+        list($effectiveRules, $previewMode) = $this->resolveEffectiveRulesForPreview($savedRules, (string)($_GET['preview_mode'] ?? ''));
 
         // Rekap Medali Juara Umum (Speed & Standart) + review perbandingan antar mode THB
         $reviewBundle = \App\Helpers\RollMedalHelper::calculateStandingsWithReview($db, (int)$eventId, [
@@ -93,6 +81,111 @@ class RollMedalTallyController extends Controller {
             'partType'      => $partType,
             'eventId'       => $eventId
         ]);
+    }
+
+    private function resolveEffectiveRulesForPreview(array $savedRules, string $previewMode): array {
+        $effectiveRules = $savedRules;
+        if ($previewMode === 'participant') {
+            $effectiveRules['min_rule_enabled'] = 1;
+            $effectiveRules['count_mode'] = 'participant';
+            return [$effectiveRules, 'participant'];
+        }
+        if ($previewMode === 'contingent') {
+            $effectiveRules['min_rule_enabled'] = 1;
+            $effectiveRules['count_mode'] = 'contingent';
+            return [$effectiveRules, 'contingent'];
+        }
+        if ($previewMode === 'off') {
+            $effectiveRules['min_rule_enabled'] = 0;
+            return [$effectiveRules, 'off'];
+        }
+        return [$effectiveRules, ''];
+    }
+
+    /**
+     * Ekspor CSV daftar kontingen & rincian jumlah peserta per nomor lomba untuk Review Mode THB.
+     */
+    public function export_thb_review_csv() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+        if ($eventId <= 0) {
+            die("Event not selected.");
+        }
+
+        $stmtEvt = $db->prepare("SELECT event_name, participation_type FROM roll_events WHERE id = ?");
+        $stmtEvt->execute([$eventId]);
+        $eventInfo = $stmtEvt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $partType = $eventInfo['participation_type'] ?? 'club';
+        $defaultGroup = match($partType) {
+            'school' => 'school',
+            'contingent_province' => 'province',
+            'contingent_city' => 'city',
+            default => 'club'
+        };
+
+        $groupBy = $_GET['group_by'] ?? $defaultGroup;
+        $onlyDiff = !empty($_GET['only_diff']);
+        $savedRules = \App\Helpers\RollMedalHelper::getThbRules($db, $eventId);
+        list($effectiveRules,) = $this->resolveEffectiveRulesForPreview($savedRules, (string)($_GET['preview_mode'] ?? ''));
+
+        $reviewBundle = \App\Helpers\RollMedalHelper::calculateStandingsWithReview($db, $eventId, [
+            'groupBy'  => $groupBy,
+            'thbRules' => $effectiveRules,
+        ]);
+        $rows = $reviewBundle['class_review'] ?? [];
+
+        $cleanEvent = preg_replace('/[^a-zA-Z0-9_-]/', '_', $eventInfo['event_name'] ?? ('Event_' . $eventId));
+        $cleanGroup = preg_replace('/[^a-zA-Z0-9_-]/', '_', $groupBy);
+        $filename = "Review_Kontingen_THB_{$cleanEvent}_{$cleanGroup}_" . date('Ymd_His') . ".csv";
+
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        $out = fopen('php://output', 'w');
+        fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+        fputcsv($out, [
+            'Nomor_Lomba',
+            'Kategori',
+            'Jenis_Nomor',
+            'Jumlah_Peserta_Tim',
+            'Jumlah_Kontingen',
+            'Daftar_Kontingen',
+            'Rincian_Peserta_Per_Kontingen',
+            'Hasil_Mode_Peserta',
+            'Hasil_Mode_Kontingen',
+            'Hasil_Mode_Aktif',
+            'Status_Perbandingan'
+        ]);
+
+        foreach ($rows as $cr) {
+            if ($onlyDiff && empty($cr['differs_by_mode'])) {
+                continue;
+            }
+            $contingentNames = !empty($cr['contingent_names']) ? implode(', ', $cr['contingent_names']) : '-';
+            $contingentSummary = !empty($cr['contingent_summary']) ? $cr['contingent_summary'] : '-';
+            fputcsv($out, [
+                $cr['label'] ?? '-',
+                $cr['category'] ?? '-',
+                !empty($cr['is_team']) ? 'Beregu' : 'Individu',
+                (int)($cr['participants_count'] ?? 0),
+                (int)($cr['contingents_count'] ?? 0),
+                $contingentNames,
+                $contingentSummary,
+                $cr['note_participant'] ?? '-',
+                $cr['note_contingent'] ?? '-',
+                $cr['note'] ?? '-',
+                !empty($cr['differs_by_mode']) ? 'BERBEDA' : 'SAMA',
+            ]);
+        }
+
+        fclose($out);
+        exit;
     }
 
     public function save_rules() {

@@ -102,7 +102,10 @@ foreach ($review['class_review'] as $cr) {
     $crById[$cr['race_class_id']] = $cr;
 }
 $check($crById[1]['participants_count'] === 5 && $crById[1]['contingents_count'] === 2 && $crById[1]['differs_by_mode'] === true, 'Class 1 flagged differing between participant (5) and contingent (2)');
+$check($crById[1]['contingent_names'] === ['Klub A', 'Klub B'], 'Class 1 contingent_names sorted by count desc (Klub A, Klub B)');
+$check($crById[1]['contingent_summary'] === 'Klub A (4), Klub B (1)', 'Class 1 contingent_summary lists participant counts per contingent');
 $check($crById[2]['participants_count'] === 3 && $crById[2]['contingents_count'] === 2 && $crById[2]['differs_by_mode'] === true, 'Class 2 Relay team_group_id keeps 3 teams separate while counting 2 clubs');
+$check($crById[2]['contingent_summary'] === 'Klub A (2), Klub B (1)', 'Class 2 Relay contingent_summary counts unique teams per contingent');
 $check($crById[3]['participants_count'] === 4 && $crById[3]['contingents_count'] === 4 && $crById[3]['differs_by_mode'] === false, 'Class 3 has no mode difference');
 
 // Entity diffs

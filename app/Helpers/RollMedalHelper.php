@@ -529,6 +529,7 @@ class RollMedalHelper {
             $startRows = $startingParticipantsByClass[$classId] ?? [];
             $uniqueParticipants = [];
             $uniqueContingents = [];
+            $contingentParticipantSets = [];
             foreach ($startRows as $sr) {
                 if ($isTeam) {
                     $pKey = self::buildTeamKey($sr['team_name'] ?? '', $sr['club_id'] ?? 0, $sr['bib_number'] ?? '', $sr['skater_id'] ?? 0, $sr['team_group_id'] ?? null);
@@ -538,7 +539,23 @@ class RollMedalHelper {
                 $uniqueParticipants[$pKey] = true;
                 $cEntity = self::resolveEntity($sr, $groupBy);
                 $uniqueContingents[$cEntity['key']] = $cEntity['name'];
+                $contingentParticipantSets[$cEntity['key']][$pKey] = true;
             }
+            $contingentBreakdown = [];
+            foreach ($uniqueContingents as $cKey => $cName) {
+                $contingentBreakdown[] = [
+                    'key'   => $cKey,
+                    'name'  => $cName,
+                    'count' => count($contingentParticipantSets[$cKey] ?? []),
+                ];
+            }
+            usort($contingentBreakdown, function ($a, $b) {
+                if ($a['count'] !== $b['count']) return $b['count'] <=> $a['count'];
+                return strcasecmp($a['name'], $b['name']);
+            });
+            $contingentNames = array_column($contingentBreakdown, 'name');
+            $contingentSummary = implode(', ', array_map(fn($cb) => $cb['name'] . ' (' . $cb['count'] . ')', $contingentBreakdown));
+
             $participantCount = count($uniqueParticipants);
             $contingentCount = count($uniqueContingents);
             $effectiveCount = $isContingentMode ? $contingentCount : $participantCount;
@@ -559,34 +576,38 @@ class RollMedalHelper {
 
             $note = self::formatEligibilityNote($allowedRanks, $effectiveCount, $unitLabel, $rules);
             $classReview[] = [
-                'race_class_id'       => $classId,
-                'label'               => $classLabel,
-                'category'            => $category,
-                'is_team'             => $isTeam,
-                'participants_count'  => $participantCount,
-                'contingents_count'   => $contingentCount,
-                'effective_count'     => $effectiveCount,
-                'unit_label'          => $unitLabel,
-                'allowed_ranks'       => $allowedRanks,
-                'allowed_participant' => $allowedParticipant,
-                'allowed_contingent'  => $allowedContingent,
-                'note_participant'    => self::formatEligibilityNote($allowedParticipant, $participantCount, 'peserta', $participantRule),
-                'note_contingent'     => self::formatEligibilityNote($allowedContingent, $contingentCount, 'kontingen', $contingentRule),
-                'differs_by_mode'     => ($allowedParticipant !== $allowedContingent),
-                'note'                => $note,
+                'race_class_id'        => $classId,
+                'label'                => $classLabel,
+                'category'             => $category,
+                'is_team'              => $isTeam,
+                'participants_count'   => $participantCount,
+                'contingents_count'    => $contingentCount,
+                'contingent_names'     => $contingentNames,
+                'contingent_breakdown' => $contingentBreakdown,
+                'contingent_summary'   => $contingentSummary,
+                'effective_count'      => $effectiveCount,
+                'unit_label'           => $unitLabel,
+                'allowed_ranks'        => $allowedRanks,
+                'allowed_participant'  => $allowedParticipant,
+                'allowed_contingent'   => $allowedContingent,
+                'note_participant'     => self::formatEligibilityNote($allowedParticipant, $participantCount, 'peserta', $participantRule),
+                'note_contingent'      => self::formatEligibilityNote($allowedContingent, $contingentCount, 'kontingen', $contingentRule),
+                'differs_by_mode'      => ($allowedParticipant !== $allowedContingent),
+                'note'                 => $note,
             ];
 
             if (!empty($rules['min_rule_enabled']) && $effectiveCount > 0 && $effectiveCount < $rules['min_bronze']) {
                 $classAudit[] = [
-                    'race_class_id' => $classId,
-                    'label'         => $classLabel,
-                    'category'      => $category,
-                    'participants'  => $effectiveCount,
+                    'race_class_id'      => $classId,
+                    'label'              => $classLabel,
+                    'category'           => $category,
+                    'participants'       => $effectiveCount,
                     'participants_count' => $participantCount,
                     'contingents_count'  => $contingentCount,
-                    'unit_label'    => $unitLabel,
-                    'allowed_ranks' => $allowedRanks,
-                    'note'          => $note,
+                    'contingent_summary' => $contingentSummary,
+                    'unit_label'         => $unitLabel,
+                    'allowed_ranks'      => $allowedRanks,
+                    'note'               => $note,
                 ];
             }
 

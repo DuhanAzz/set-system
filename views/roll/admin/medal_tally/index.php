@@ -429,13 +429,19 @@
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
                 <button type="button" data-review-tab="classes" class="thb-rev-tab px-3 py-1.5 rounded-lg text-[11px] font-black uppercase bg-indigo-600 text-white cursor-pointer">
                     📋 Review Per Nomor (<?= count($classReview) ?>)
                 </button>
                 <button type="button" data-review-tab="standings" class="thb-rev-tab px-3 py-1.5 rounded-lg text-[11px] font-black uppercase bg-slate-100 text-slate-700 cursor-pointer">
                     🏅 Selisih Medali Per Kontingen
                 </button>
+                <a id="thbExportReviewCsvBtn"
+                   href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/export_thb_review_csv?group_by=<?= urlencode($currGrp) ?>&preview_mode=<?= urlencode($previewMode) ?>"
+                   data-base-href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/export_thb_review_csv?group_by=<?= urlencode($currGrp) ?>&preview_mode=<?= urlencode($previewMode) ?>"
+                   class="px-3 py-1.5 rounded-lg text-[11px] font-black uppercase bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm inline-flex items-center gap-1">
+                    📥 Export CSV Kontingen
+                </a>
             </div>
             <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
                 <input type="checkbox" id="thbReviewOnlyDiff" class="accent-indigo-600 w-4 h-4">
@@ -452,25 +458,41 @@
                         <th class="p-2 border-b text-center">Peserta</th>
                         <th class="p-2 border-b text-center">Kontingen</th>
                         <th class="p-2 border-b">Hasil Mode Peserta</th>
-                        <th class="p-2 border-b">Hasil Mode Kontingen</th>
+                        <th class="p-2 border-b">Hasil Mode Kontingen &amp; Daftar Kontingen</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     <?php if (empty($classReview)): ?>
                         <tr><td colspan="5" class="p-4 text-center text-slate-400 italic">Belum ada nomor lomba Speed / Standart.</td></tr>
                     <?php else: ?>
-                        <?php foreach ($classReview as $cr): ?>
+                        <?php foreach ($classReview as $cr):
+                            $cbList = $cr['contingent_breakdown'] ?? [];
+                        ?>
                         <tr class="thb-rev-row <?= !empty($cr['differs_by_mode']) ? 'bg-amber-50/70' : '' ?>" data-diff="<?= !empty($cr['differs_by_mode']) ? '1' : '0' ?>">
-                            <td class="p-2 font-bold text-slate-800">
+                            <td class="p-2 font-bold text-slate-800 align-top">
                                 <?= htmlspecialchars($cr['label']) ?>
                                 <?php if (!empty($cr['differs_by_mode'])): ?>
                                     <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 text-[9px] font-black uppercase">Berbeda</span>
                                 <?php endif; ?>
                             </td>
-                            <td class="p-2 text-center font-black"><?= (int)$cr['participants_count'] ?></td>
-                            <td class="p-2 text-center font-black"><?= (int)$cr['contingents_count'] ?></td>
-                            <td class="p-2 text-slate-700"><?= htmlspecialchars($cr['note_participant']) ?></td>
-                            <td class="p-2 text-slate-700 font-semibold"><?= htmlspecialchars($cr['note_contingent']) ?></td>
+                            <td class="p-2 text-center font-black align-top"><?= (int)$cr['participants_count'] ?></td>
+                            <td class="p-2 text-center font-black align-top"><?= (int)$cr['contingents_count'] ?></td>
+                            <td class="p-2 text-slate-700 align-top"><?= htmlspecialchars($cr['note_participant']) ?></td>
+                            <td class="p-2 text-slate-700 align-top space-y-1">
+                                <div class="font-semibold"><?= htmlspecialchars($cr['note_contingent']) ?></div>
+                                <?php if (!empty($cbList)): ?>
+                                    <div class="flex flex-wrap gap-1 pt-0.5">
+                                        <?php foreach ($cbList as $cb): ?>
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700">
+                                                <?= htmlspecialchars($cb['name']) ?>
+                                                <span class="text-indigo-700 font-black">(<?= (int)$cb['count'] ?>)</span>
+                                            </span>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php else: ?>
+                                    <div class="text-[10px] text-slate-400 italic">Belum ada kontingen</div>
+                                <?php endif; ?>
+                            </td>
                         </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -539,12 +561,17 @@
             });
         });
 
+        const exportCsvBtn = document.getElementById('thbExportReviewCsvBtn');
         if (diffCb) {
             diffCb.addEventListener('change', function () {
                 document.querySelectorAll('#thbReviewPanel .thb-rev-row').forEach((row) => {
                     const isDiff = row.getAttribute('data-diff') === '1';
                     row.classList.toggle('hidden', diffCb.checked && !isDiff);
                 });
+                if (exportCsvBtn) {
+                    const baseHref = exportCsvBtn.getAttribute('data-base-href') || '';
+                    exportCsvBtn.href = diffCb.checked ? (baseHref + '&only_diff=1') : baseHref;
+                }
             });
         }
     })();
