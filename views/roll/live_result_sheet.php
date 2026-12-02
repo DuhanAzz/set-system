@@ -639,28 +639,10 @@
                                             <td colspan="<?= isset($raceFormat) && $raceFormat === 'PTP' ? '6' : '5' ?>" class="text-center font-bold" style="padding: 10px;">Belum ada hasil untuk heat ini.</td>
                                         </tr>
                                     <?php else: ?>
-                                        <?php 
-                                            $grouped = [];
-                                            if (isset($isRelay) && $isRelay) {
-                                                foreach ($heatResults as $r) {
-                                                    $teamKey = $r['heat_name'] . '_' . ($r['team_name'] ?: $r['club_name'] ?: $r['bib_number']);
-                                                    if (!isset($grouped[$teamKey])) {
-                                                        $grouped[$teamKey] = $r;
-                                                        $grouped[$teamKey]['members'] = [];
-                                                    }
-                                                    $grouped[$teamKey]['members'][] = [
-                                                        'name' => $r['skater_name'],
-                                                        'bib' => $r['bib_number']
-                                                    ];
-                                                }
-                                                $finalList = array_values($grouped);
-                                                foreach ($finalList as &$g) {
-                                                    $g['is_team_grouped'] = true;
-                                                }
-                                            } else {
-                                                $finalList = $heatResults;
-                                            }
-                                            
+                                        <?php
+                                            $finalList = (isset($isRelay) && $isRelay)
+                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatResults, true)
+                                                : $heatResults;
                                             $globalRank = 0;
                                             foreach ($finalList as $res): 
                                                 $statusNorm = strtoupper(trim((string)($res['status'] ?? 'OK')));
@@ -747,27 +729,10 @@
                                         <tr>
                                             <td colspan="<?= isset($raceFormat) && $raceFormat === 'PTP' ? '6' : '5' ?>" class="text-center">Belum ada hasil perlombaan.</td>
                                         </tr>
-                                    <?php else: 
-                                            $grouped = [];
-                                            if (isset($isRelay) && $isRelay) {
-                                                foreach ($results as $r) {
-                                                    $teamKey = $r['heat_name'] . '_' . ($r['team_name'] ?: $r['club_name'] ?: $r['bib_number']);
-                                                    if (!isset($grouped[$teamKey])) {
-                                                        $grouped[$teamKey] = $r;
-                                                        $grouped[$teamKey]['members'] = [];
-                                                    }
-                                                    $grouped[$teamKey]['members'][] = [
-                                                        'name' => $r['skater_name'],
-                                                        'bib' => $r['bib_number']
-                                                    ];
-                                                }
-                                                $finalList = array_values($grouped);
-                                                foreach ($finalList as &$g) {
-                                                    $g['is_team_grouped'] = true;
-                                                }
-                                            } else {
-                                                $finalList = $results;
-                                            }
+                                    <?php else:
+                                            $finalList = (isset($isRelay) && $isRelay)
+                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true)
+                                                : $results;
 
                                         $adv_count = (int)($classInfo['advancement_count'] ?? 0);
                                         $next_round = $classInfo['next_round'] ?? '';

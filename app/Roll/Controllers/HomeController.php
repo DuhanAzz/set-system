@@ -335,35 +335,23 @@ class HomeController extends Controller {
         } elseif (strpos($dn, 'ptp') !== false || strpos($dn, 'point') !== false) {
             $raceFormat = 'PTP';
         }
-        $isRelay = (strpos($dn, 'relay') !== false || strpos($dn, 'pair') !== false);
-
-        if ($isRaceBook) {
-            $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, p.start_grid ASC";
-        } else if ($isPerHeat) {
-            if ($raceFormat === 'ELIMINASI') {
-                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.time ASC, p.start_grid ASC";
-            } else if ($raceFormat === 'DTT') {
-                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, p.start_grid ASC";
-            } else {
-                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, r.point DESC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, p.start_grid ASC";
-            }
-        } else if ($raceFormat === 'ELIMINASI') {
-            $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.time ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
-        } else if ($raceFormat === 'DTT') {
-            $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
-        } else {
-            $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, r.point DESC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
-        }
+        $isRelay = (\App\Helpers\RollTeamHelper::classifyDistance((string)($classInfo['distance_name'] ?? '')) !== null);
+        $orderBy = \App\Helpers\RollMedalHelper::buildResultOrderBy($raceFormat, $isRaceBook, $isPerHeat);
+        $eventBibLookup = \App\Helpers\RollTeamHelper::buildEventBibLookup($db, $eventId);
 
         $results = [];
         try {
             $stmtResults = $db->prepare("
-                SELECT p.skater_id, e.bib_number, e.team_name, s.skater_name, s.gender, s.asal_sekolah, s.kota_kabupaten, s.provinsi, c.city_province as city, c.club_name, p.heat_name, p.start_grid,
+                SELECT p.skater_id, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       e.bib_number, e.team_name, e.team_group_id, e.team_role,
+                       s.skater_name, s.gender, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name,
+                       p.heat_name, p.start_grid,
                        r.rank as heat_rank, r.rank, r.point, r.time, r.status, r.is_official, r.round, r.print_round_name
                 FROM roll_pelotons p
                 JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
                 JOIN roll_skaters s ON p.skater_id = s.id
-                LEFT JOIN roll_clubs c ON s.club_id = c.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
                 LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
                 WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
                 $orderBy
@@ -372,7 +360,10 @@ class HomeController extends Controller {
             $results = $stmtResults->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Exception $e) {
             $stmtResults = $db->prepare("
-                SELECT p.skater_id, e.bib_number, e.team_name, s.skater_name, s.gender, '' as asal_sekolah, '' as kota_kabupaten, '' as provinsi, c.city_province as city, c.club_name, p.heat_name, p.start_grid,
+                SELECT p.skater_id, s.club_id as club_id,
+                       e.bib_number, e.team_name, s.skater_name, s.gender, '' as asal_sekolah, '' as kota_kabupaten, '' as provinsi,
+                       c.city_province as club_city, '' as club_province, c.city_province as city, c.club_name,
+                       p.heat_name, p.start_grid,
                        r.rank as heat_rank, r.rank, r.point, r.time, r.status, 0 as is_official, r.round, '' as print_round_name
                 FROM roll_pelotons p
                 JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
@@ -388,19 +379,17 @@ class HomeController extends Controller {
 
         $evtPartType = $event['participation_type'] ?? 'club';
         foreach ($results as &$resItem) {
-            if ($evtPartType === 'school' && !empty($resItem['asal_sekolah'])) {
-                $resItem['club_name'] = $resItem['asal_sekolah'];
-            } elseif ($evtPartType === 'contingent_province' && !empty($resItem['provinsi'])) {
-                $resItem['club_name'] = $resItem['provinsi'];
-            } elseif ($evtPartType === 'contingent_city' && !empty($resItem['kota_kabupaten'])) {
-                $resItem['club_name'] = $resItem['kota_kabupaten'];
+            $resItem['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($resItem, $evtPartType);
+            $resolvedBib = \App\Helpers\RollTeamHelper::resolveBibFromLookup($resItem, $eventBibLookup);
+            if ($resolvedBib !== '') {
+                $resItem['bib_number'] = $resolvedBib;
             }
         }
         unset($resItem);
 
+        $stmtCheckFS = $db->prepare("SELECT COUNT(*) FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND status IN ('FS 1', 'FS')");
         if ($isRaceBook) {
             $stmtPrevTime = $db->prepare("SELECT print_round_name, time, status FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round != ? AND time IS NOT NULL AND time != '' AND status IN ('OK', 'FS 1', 'FS') ORDER BY id DESC LIMIT 1");
-            $stmtCheckFS = $db->prepare("SELECT COUNT(*) FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND status IN ('FS 1', 'FS')");
             foreach ($results as &$res) {
                 $stmtPrevTime->execute([$eventId, $classId, $res['skater_id'] ?? 0, $round]);
                 $prev = $stmtPrevTime->fetch(PDO::FETCH_ASSOC);
@@ -411,6 +400,13 @@ class HomeController extends Controller {
                 $stmtCheckFS->execute([$eventId, $classId, $res['skater_id'] ?? 0]);
                 $fsCount = (int)$stmtCheckFS->fetchColumn();
                 $res['has_fs'] = ($fsCount > 0) || in_array($res['prev_status'], ['FS 1', 'FS']) || in_array($res['status'] ?? '', ['FS 1', 'FS']);
+            }
+            unset($res);
+        } else {
+            foreach ($results as &$res) {
+                $stmtCheckFS->execute([$eventId, $classId, $res['skater_id'] ?? 0]);
+                $fsCount = (int)$stmtCheckFS->fetchColumn();
+                $res['has_fs'] = ($fsCount > 0) || in_array($res['status'] ?? '', ['FS 1', 'FS']);
             }
             unset($res);
         }

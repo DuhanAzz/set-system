@@ -483,4 +483,44 @@ class RollTeamHelper {
         }
         return '';
     }
+
+    /**
+     * Kelompokkan baris hasil lomba beregu (Relay / Team Sprint / Pair) untuk tampilan cetak & live result,
+     * memisahkan tim berbeda meski nama tim/klub sama via team_group_id atau club_id.
+     */
+    public static function groupResultRowsForDisplay(array $rows, bool $includeHeatInKey = true): array {
+        $grouped = [];
+        foreach ($rows as $r) {
+            $tgId = trim((string)($r['team_group_id'] ?? ''));
+            $heatPart = $includeHeatInKey ? (trim((string)($r['heat_name'] ?? '')) . '|') : '';
+            if ($tgId !== '') {
+                $teamKey = $heatPart . 'tg:' . $tgId;
+            } else {
+                $tName = mb_strtolower(trim((string)($r['team_name'] ?? '')));
+                $cId = (int)($r['club_id'] ?? 0);
+                $cName = mb_strtolower(trim((string)($r['club_name'] ?? '')));
+                $clubPart = $cId > 0 ? ('c' . $cId) : $cName;
+                $teamKey = $heatPart . $clubPart . '|' . ($tName !== '' ? $tName : ($cName !== '' ? $cName : (string)($r['bib_number'] ?? $r['skater_id'] ?? '')));
+            }
+            if (!isset($grouped[$teamKey])) {
+                $grouped[$teamKey] = $r;
+                $grouped[$teamKey]['members'] = [];
+                $grouped[$teamKey]['_seen_skaters'] = [];
+            }
+            $sid = (int)($r['skater_id'] ?? 0);
+            if ($sid <= 0 || empty($grouped[$teamKey]['_seen_skaters'][$sid])) {
+                if ($sid > 0) $grouped[$teamKey]['_seen_skaters'][$sid] = true;
+                $grouped[$teamKey]['members'][] = [
+                    'name' => $r['skater_name'] ?? '-',
+                    'bib'  => $r['bib_number'] ?? '-',
+                ];
+            }
+        }
+        $out = array_values($grouped);
+        foreach ($out as &$g) {
+            unset($g['_seen_skaters']);
+            $g['is_team_grouped'] = true;
+        }
+        return $out;
+    }
 }

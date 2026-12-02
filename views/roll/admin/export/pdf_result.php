@@ -346,27 +346,10 @@ $sponsors = !empty($event['sponsor_logos']) ? json_decode($event['sponsor_logos'
                                         <tr>
                                             <td colspan="<?= $raceFormat === 'PTP' ? '6' : '5' ?>" class="text-center">Belum ada hasil perlombaan.</td>
                                         </tr>
-                                    <?php else: 
-                                            $grouped = [];
-                                            if ($isRelay) {
-                                                foreach ($results as $r) {
-                                                    $teamKey = $r['heat_name'] . '_' . ($r['team_name'] ?: $r['club_name'] ?: $r['bib_number']);
-                                                    if (!isset($grouped[$teamKey])) {
-                                                        $grouped[$teamKey] = $r;
-                                                        $grouped[$teamKey]['members'] = [];
-                                                    }
-                                                    $grouped[$teamKey]['members'][] = [
-                                                        'name' => $r['skater_name'],
-                                                        'bib' => $r['bib_number']
-                                                    ];
-                                                }
-                                                $finalList = array_values($grouped);
-                                                foreach ($finalList as &$g) {
-                                                    $g['is_team_grouped'] = true;
-                                                }
-                                            } else {
-                                                $finalList = $results;
-                                            }
+                                    <?php else:
+                                            $finalList = $isRelay
+                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true)
+                                                : $results;
 
                                         $globalRank = 0;
                                         foreach ($finalList as $res): 

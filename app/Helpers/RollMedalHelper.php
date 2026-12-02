@@ -125,6 +125,31 @@ class RollMedalHelper {
         return trim((string)$submittedStatus);
     }
 
+    /**
+     * Bangun klausa ORDER BY konsisten untuk tampilan hasil (print_result, liveresult, result_book)
+     * agar FS 1 tetap berada di peringkat sah dan waktu kosong ('00.00.000' / '00:00.000') selalu di bawah.
+     */
+    public static function buildResultOrderBy(string $raceFormat, bool $isRaceBook = false, bool $isPerHeat = false): string {
+        if ($isRaceBook) {
+            return "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, p.start_grid ASC";
+        }
+        $fmt = strtoupper(trim($raceFormat));
+        $statusCase = "CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC";
+        $emptyRankCase = "CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC";
+        $emptyTimeCase = "CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN 1 ELSE 0 END ASC";
+        $heatPrefix = $isPerHeat ? "CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, " : "";
+        $heatTie = $isPerHeat ? "p.start_grid ASC" : "CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
+
+        if ($fmt === 'ELIMINASI') {
+            return "ORDER BY {$heatPrefix}{$statusCase}, {$emptyRankCase}, r.rank ASC, {$emptyTimeCase}, REPLACE(r.time, ':', '.') ASC, {$heatTie}";
+        }
+        if ($fmt === 'PTP') {
+            return "ORDER BY {$heatPrefix}{$statusCase}, COALESCE(r.point, 0) DESC, {$emptyRankCase}, r.rank ASC, {$emptyTimeCase}, REPLACE(r.time, ':', '.') ASC, {$heatTie}";
+        }
+        // DTT, Sprint (300m/500m/1000m), Pair, Relay
+        return "ORDER BY {$heatPrefix}{$statusCase}, {$emptyTimeCase}, REPLACE(r.time, ':', '.') ASC, {$emptyRankCase}, r.rank ASC, {$heatTie}";
+    }
+
     private static function parseTimeSortable(?string $time): int {
         $t = trim((string)$time);
         if ($t === '' || $t === '00.00.000' || $t === '00:00.000') {

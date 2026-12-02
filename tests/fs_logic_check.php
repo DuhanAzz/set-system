@@ -3,6 +3,7 @@ require_once __DIR__ . '/../app/Helpers/RollTeamHelper.php';
 require_once __DIR__ . '/../app/Helpers/RollMedalHelper.php';
 
 use App\Helpers\RollMedalHelper;
+use App\Helpers\RollTeamHelper;
 
 $passed = 0;
 $check = function (bool $cond, string $label) use (&$passed) {
@@ -66,5 +67,25 @@ $check(($speedKlub['Klub A']['gold'] ?? 0) === 1, 'FS 1 rank 1 finisher keeps Go
 $check(($speedKlub['Klub B']['silver'] ?? 0) === 1, 'OK rank 2 finisher keeps Silver medal');
 $check(($speedKlub['Klub D']['bronze'] ?? 0) === 1, 'OK rank 3 finisher keeps Bronze medal');
 $check(($speedKlub['Klub C']['bronze'] ?? 0) === 0 && ($speedKlub['Klub C']['gold'] ?? 0) === 0, 'DQ athlete (2x FS) earns no medal');
+
+// 5. buildResultOrderBy() covers DTT, Eliminasi, PTP with FS 1 & '00:00.000' handling
+$dttOrder = RollMedalHelper::buildResultOrderBy('DTT', false, false);
+$check(strpos($dttOrder, "IN ('OK', 'FS 1', 'FS')") !== false, 'DTT orderBy treats FS 1 alongside OK');
+$check(strpos($dttOrder, "00:00.000") !== false, 'DTT orderBy pushes 00:00.000 empty times to bottom');
+$check(strpos($dttOrder, "REPLACE(r.time, ':', '.') ASC") < strpos($dttOrder, "r.rank ASC"), 'DTT All-Heat sorts by time before heat rank');
+
+$elimOrder = RollMedalHelper::buildResultOrderBy('ELIMINASI', false, false);
+$check(strpos($elimOrder, "r.rank ASC") < strpos($elimOrder, "REPLACE(r.time, ':', '.') ASC"), 'Eliminasi sorts by rank before time');
+
+$ptpOrder = RollMedalHelper::buildResultOrderBy('PTP', false, false);
+$check(strpos($ptpOrder, "COALESCE(r.point, 0) DESC") !== false, 'PTP sorts by points DESC');
+
+// 6. groupResultRowsForDisplay() keeps two teams from same club separate when team_group_id differs
+$relayDisplay = RollTeamHelper::groupResultRowsForDisplay([
+    ['heat_name' => 'Heat 1', 'team_group_id' => 'tg_1', 'club_id' => 10, 'club_name' => 'JATIM', 'team_name' => '', 'skater_id' => 1, 'skater_name' => 'A', 'bib_number' => '001'],
+    ['heat_name' => 'Heat 1', 'team_group_id' => 'tg_1', 'club_id' => 10, 'club_name' => 'JATIM', 'team_name' => '', 'skater_id' => 2, 'skater_name' => 'B', 'bib_number' => '002'],
+    ['heat_name' => 'Heat 1', 'team_group_id' => 'tg_2', 'club_id' => 10, 'club_name' => 'JATIM', 'team_name' => '', 'skater_id' => 3, 'skater_name' => 'C', 'bib_number' => '003'],
+]);
+$check(count($relayDisplay) === 2 && count($relayDisplay[0]['members']) === 2 && count($relayDisplay[1]['members']) === 1, 'Relay display keeps distinct team_group_id teams from same club separate');
 
 echo "ALL FS LOGIC CHECKS PASSED ({$passed} assertions)\n";
