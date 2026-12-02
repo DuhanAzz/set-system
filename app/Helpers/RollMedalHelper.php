@@ -282,6 +282,21 @@ class RollMedalHelper {
             }
 
             $rawPlace = trim((string)($data[$idxPlace] ?? ''));
+            $rawTime = $idxTime !== null ? trim((string)($data[$idxTime] ?? '')) : '';
+            if ($rawTime === '' && ($idxTime === null || !isset($data[$idxTime]))) {
+                foreach ($data as $idx => $cell) {
+                    if ($idx === $idxPlace) continue;
+                    $cTrim = trim((string)$cell);
+                    if (preg_match('/^(?:NT|DNS|DNF|DSQ|DQ|SCR|(?:\d+[:.])?\d+\.\d+\*?)$/i', $cTrim)) {
+                        $rawTime = $cTrim;
+                        break;
+                    }
+                }
+            }
+            if ($rawPlace === '' && $rawTime === '') {
+                continue;
+            }
+
             $bib = $idxBib !== null ? trim((string)($data[$idxBib] ?? '')) : '';
             $affilRaw = $idxAffiliation !== null ? trim((string)($data[$idxAffiliation] ?? '')) : '';
             $heatHint = $affilRaw;
@@ -293,13 +308,13 @@ class RollMedalHelper {
 
             // Pada template PDF Lynx, BIB sering berada di kolom Affiliation (mis. "97 Final" atau "97 Heat 1")
             if ($bib === '' && $affilRaw !== '') {
-                if (preg_match('/^(\d+)\s*(.*)$/', $affilRaw, $m)) {
+                if (preg_match('/^(\d+)(?:\s+(.*))?$/', $affilRaw, $m)) {
                     $bib = $m[1];
-                    $heatHint = trim($m[2]);
+                    $heatHint = trim($m[2] ?? '');
                 }
             }
 
-            // Fallback pencarian BIB/Time bila kolom bergeser saat parsing spasi
+            // Fallback pencarian BIB bila kolom bergeser saat parsing spasi
             if ($bib === '') {
                 foreach ($data as $idx => $cell) {
                     if ($idx === $idxPlace || $idx === $idxTime || $idx === $idxPoints) continue;
@@ -312,18 +327,6 @@ class RollMedalHelper {
                 }
             }
             if ($bib === '' || !preg_match('/\d/', $bib)) continue;
-
-            $rawTime = $idxTime !== null ? trim((string)($data[$idxTime] ?? '')) : '';
-            if ($rawTime === '' && ($idxTime === null || !isset($data[$idxTime]))) {
-                foreach ($data as $idx => $cell) {
-                    if ($idx === $idxPlace) continue;
-                    $cTrim = trim((string)$cell);
-                    if (preg_match('/^(?:NT|DNS|DNF|DSQ|DQ|SCR|(?:\d+[:.])?\d+\.\d+\*?)$/i', $cTrim)) {
-                        $rawTime = $cTrim;
-                        break;
-                    }
-                }
-            }
 
             $rawPoints = $idxPoints !== null ? trim((string)($data[$idxPoints] ?? '')) : '';
             $pointVal = ($rawPoints !== '' && is_numeric($rawPoints)) ? (int)$rawPoints : null;

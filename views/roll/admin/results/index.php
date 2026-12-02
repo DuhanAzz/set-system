@@ -796,7 +796,17 @@
 
                         for (const line of lines) {
                             line.items.sort((a, b) => a.x - b.x);
-                            const tokens = line.items.map((it) => ({
+                            const merged = [];
+                            for (const it of line.items) {
+                                const prev = merged[merged.length - 1];
+                                if (prev && (it.x - (prev.x + prev.w)) < 2.2) {
+                                    prev.str += it.str;
+                                    prev.w = Math.max(prev.w, (it.x + it.w) - prev.x);
+                                } else {
+                                    merged.push({ ...it });
+                                }
+                            }
+                            const tokens = merged.map((it) => ({
                                 ...it,
                                 center: it.x + it.w / 2,
                                 key: normHeader(it.str)
@@ -814,10 +824,13 @@
                             if (activeCols && activeCols.length >= 2) {
                                 const row = new Array(activeCols.length).fill('');
                                 for (const tok of tokens) {
+                                    const useStartAnchor = tok.w > 45;
+                                    const tokRef = useStartAnchor ? tok.x : tok.center;
                                     let bestIdx = 0;
                                     let bestDist = Infinity;
                                     for (let i = 0; i < activeCols.length; i++) {
-                                        const dist = Math.abs(tok.center - activeCols[i].center);
+                                        const colRef = useStartAnchor ? activeCols[i].x : activeCols[i].center;
+                                        const dist = Math.abs(tokRef - colRef);
                                         if (dist < bestDist) {
                                             bestDist = dist;
                                             bestIdx = i;

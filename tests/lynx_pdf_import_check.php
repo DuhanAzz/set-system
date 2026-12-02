@@ -78,6 +78,7 @@ $multiPageRows = [
     ['1', 'ATHLETE A', '101 Heat 1', '14.500', ''],
     ['DNS', 'ATHLETE B', '102 Heat 1', 'DNS', ''],
     ['Copyright (c) 2002-2022 Lynx System Developers, Inc.', 'Page 1 of 2'],
+    ['', '', '02/12/2026', '', ''],
     ['Results'],
     ['Event 114', 'Heat 2'],
     ['Place', 'Name', 'Affiliation', 'Time', 'Points'],
@@ -106,5 +107,27 @@ $check($parsedCsv['entries'][1]['bib'] === '004' && $parsedCsv['entries'][1]['ti
 $check($parsedCsv['entries'][2]['bib'] === '054' && $parsedCsv['entries'][2]['status'] === 'DQ', 'CSV row 2 DSQ -> DQ');
 $check($parsedCsv['entries'][3]['bib'] === '222' && $parsedCsv['entries'][3]['status'] === 'DNS', 'CSV row 3 DNS -> DNS');
 $check($parsedCsv['entries'][4]['bib'] === '97' && $parsedCsv['entries'][4]['time'] === '00.15.132', 'Collapsed "97 Final" token fallback extracts bib=97 and time');
+
+// 5. Full Event 113 KU A PUTRI FinishLynx PDF (11 rows, 2-digit ms & blank trailing Points)
+$fullPdfRows = [
+    ['Place', 'Name', 'Affiliation', 'Time', 'Points'],
+    ['1', '', '329 Final', '19.99', '10'],
+    ['2', '', '97 Final', '20.13', '8'],
+    ['3', '', '89 Final', '25.36', '6'],
+    ['4', '', '43 Final', '33.68', '5'],
+    ['5', '', '271 Final', '34.77', '4'],
+    ['6', '', '311 Final', '35.56', '3'],
+    ['7', '', '255 Final', '44.99', '2'],
+    ['8', '', '42 Final', '55.25', '1'],
+    ['9', '', '333 Final', '1:09.56', ''],
+    ['10', '', '279 Final', '1:10.99', ''],
+    ['11', '', '50 Final', '1:20.90', ''],
+];
+$parsedFull = RollMedalHelper::parseLynxTableRows($fullPdfRows);
+$check(count($parsedFull['entries']) === 11, 'Full PDF extracts all 11 rows');
+$check($parsedFull['entries'][0]['bib'] === '329' && $parsedFull['entries'][0]['time'] === '00.19.990' && $parsedFull['entries'][0]['point'] === 10, 'Full PDF row 1 ok');
+$check($parsedFull['entries'][5]['bib'] === '311' && $parsedFull['entries'][5]['time'] === '00.35.560' && $parsedFull['entries'][5]['rank'] === 6, 'Full PDF row 6 BIB 311 ok');
+$check($parsedFull['entries'][8]['bib'] === '333' && $parsedFull['entries'][8]['time'] === '01.09.560' && $parsedFull['entries'][8]['point'] === null, 'Full PDF row 9 mm:ss.cc & blank point ok');
+$check($parsedFull['entries'][10]['bib'] === '50' && $parsedFull['entries'][10]['time'] === '01.20.900' && $parsedFull['entries'][10]['rank'] === 11, 'Full PDF row 11 ok');
 
 echo "ALL {$passed} CHECKS PASSED\n";
