@@ -29,6 +29,10 @@ class RollMedalHelper {
         $minGold    = max(1, (int)($rules['min_gold'] ?? 3));
         $minSilver  = max($minGold, (int)($rules['min_silver'] ?? 4));
         $minBronze  = max($minSilver, (int)($rules['min_bronze'] ?? 5));
+        $countMode  = strtolower(trim((string)($rules['count_mode'] ?? 'participant')));
+        if (!in_array($countMode, ['participant', 'contingent'], true)) {
+            $countMode = 'participant';
+        }
 
         return [
             'min_rule_enabled' => $minEnabled,
@@ -36,6 +40,7 @@ class RollMedalHelper {
             'min_silver'       => $minSilver,
             'min_bronze'       => $minBronze,
             'exclude_mix_club' => $excludeMix,
+            'count_mode'       => $countMode,
         ];
     }
 
@@ -55,10 +60,11 @@ class RollMedalHelper {
             try { $db->exec("ALTER TABLE roll_events ADD COLUMN thb_min_silver INT DEFAULT 4"); } catch (\Throwable $e) {}
             try { $db->exec("ALTER TABLE roll_events ADD COLUMN thb_min_bronze INT DEFAULT 5"); } catch (\Throwable $e) {}
             try { $db->exec("ALTER TABLE roll_events ADD COLUMN thb_exclude_mix_club TINYINT(1) DEFAULT 1"); } catch (\Throwable $e) {}
+            try { $db->exec("ALTER TABLE roll_events ADD COLUMN thb_count_mode VARCHAR(20) DEFAULT 'participant'"); } catch (\Throwable $e) {}
         }
 
         try {
-            $stmt = $db->prepare("SELECT thb_min_rule_enabled, thb_min_gold, thb_min_silver, thb_min_bronze, thb_exclude_mix_club FROM roll_events WHERE id = ? LIMIT 1");
+            $stmt = $db->prepare("SELECT thb_min_rule_enabled, thb_min_gold, thb_min_silver, thb_min_bronze, thb_exclude_mix_club, thb_count_mode FROM roll_events WHERE id = ? LIMIT 1");
             $stmt->execute([$eventId]);
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
             if ($row) {
@@ -68,6 +74,7 @@ class RollMedalHelper {
                     'min_silver'       => $row['thb_min_silver'] ?? 4,
                     'min_bronze'       => $row['thb_min_bronze'] ?? 5,
                     'exclude_mix_club' => $row['thb_exclude_mix_club'] ?? 1,
+                    'count_mode'       => $row['thb_count_mode'] ?? 'participant',
                 ]);
             }
         } catch (\Throwable $e) {}
@@ -87,7 +94,9 @@ class RollMedalHelper {
         return $ranks;
     }
 
-    public static function buildTeamKey(?string $teamName, $clubId = null, ?string $bibNumber = null, $skaterId = null): string {
+    public static function buildTeamKey(?string $teamName, $clubId = null, ?string $bibNumber = null, $skaterId = null, ?string $teamGroupId = null): string {
+        $tg = trim((string)$teamGroupId);
+        if ($tg !== '') return 'tg:' . $tg;
         $t = strtolower(trim((string)$teamName));
         if ($t !== '') return 'team:' . $t;
         if (!empty($clubId)) return 'club:' . (int)$clubId;
@@ -444,7 +453,10 @@ class RollMedalHelper {
             return ['key' => 'school:' . strtolower($name), 'name' => $name, 'region' => $region];
         }
         if ($groupBy === 'province') {
-            $name = trim((string)($row['provinsi'] ?? '')) ?: trim((string)($row['city_province'] ?? '')) ?: 'TANPA PROVINSI';
+            $name = trim((string)($row['provinsi'] ?? ''))
+                ?: trim((string)($row['club_province'] ?? ''))
+                ?: trim((string)($row['city_province'] ?? ''))
+                ?: 'TANPA PROVINSI';
             return ['key' => 'prov:' . strtolower($name), 'name' => $name, 'region' => ''];
         }
         if ($groupBy === 'city') {
@@ -459,6 +471,28 @@ class RollMedalHelper {
         return ['key' => $key, 'name' => $name, 'region' => $region];
     }
 
+    private static function formatEligibilityNote(array $allowedRanks, int $count, string $unitLabel, array $rules): string {
+        if (empty($rules['min_rule_enabled'])) {
+            return $count > 0
+                ? "Semua medali dihitung ({$count} {$unitLabel}; batas minimal OFF)"
+                : "Belum ada {$unitLabel} terdaftar";
+        }
+        if ($count <= 0) {
+            return "Belum ada {$unitLabel} terdaftar";
+        }
+        if (empty($allowedRanks)) {
+            return "Tidak dihitung ke Juara Umum ({$unitLabel} < {$rules['min_gold']})";
+        }
+        if (count($allowedRanks) < 3) {
+            $medalNames = [];
+            if (in_array(1, $allowedRanks, true)) $medalNames[] = 'Emas';
+            if (in_array(2, $allowedRanks, true)) $medalNames[] = 'Perak';
+            if (in_array(3, $allowedRanks, true)) $medalNames[] = 'Perunggu';
+            return 'Hanya ' . implode(' & ', $medalNames) . " dihitung ({$count} {$unitLabel})";
+        }
+        return "Semua medali dihitung ({$count} {$unitLabel})";
+    }
+
     /**
      * Hitung klasemen Juara Umum Klub (Speed & Standart) langsung dari data array (testable tanpa DB).
      */
@@ -471,8 +505,11 @@ class RollMedalHelper {
         array $thbRules = []
     ): array {
         $rules = self::normalizeThbRules($thbRules);
+        $isContingentMode = ($rules['count_mode'] === 'contingent');
+        $unitLabel = $isContingentMode ? 'kontingen' : 'peserta';
         $tallies = ['Speed' => [], 'Standart' => []];
         $classAudit = [];
+        $classReview = [];
         $mixExclusions = [];
 
         foreach ($classes as $cls) {
@@ -488,19 +525,29 @@ class RollMedalHelper {
             $distName = (string)($cls['distance_name'] ?? '');
             $isTeam = RollTeamHelper::classifyDistance($distName) !== null;
 
-            // Hitung jumlah peserta dari starting list babak awal
+            // Hitung jumlah peserta/tim & jumlah kontingen unik dari starting list babak awal
             $startRows = $startingParticipantsByClass[$classId] ?? [];
             $uniqueParticipants = [];
+            $uniqueContingents = [];
             foreach ($startRows as $sr) {
                 if ($isTeam) {
-                    $pKey = self::buildTeamKey($sr['team_name'] ?? '', $sr['club_id'] ?? 0, $sr['bib_number'] ?? '', $sr['skater_id'] ?? 0);
+                    $pKey = self::buildTeamKey($sr['team_name'] ?? '', $sr['club_id'] ?? 0, $sr['bib_number'] ?? '', $sr['skater_id'] ?? 0, $sr['team_group_id'] ?? null);
                 } else {
                     $pKey = 'skater:' . (int)($sr['skater_id'] ?? 0);
                 }
                 $uniqueParticipants[$pKey] = true;
+                $cEntity = self::resolveEntity($sr, $groupBy);
+                $uniqueContingents[$cEntity['key']] = $cEntity['name'];
             }
             $participantCount = count($uniqueParticipants);
-            $allowedRanks = self::allowedRanksForCount($participantCount, $rules);
+            $contingentCount = count($uniqueContingents);
+            $effectiveCount = $isContingentMode ? $contingentCount : $participantCount;
+
+            $allowedRanks = self::allowedRanksForCount($effectiveCount, $rules);
+            $participantRule = array_merge($rules, ['min_rule_enabled' => 1, 'count_mode' => 'participant']);
+            $contingentRule = array_merge($rules, ['min_rule_enabled' => 1, 'count_mode' => 'contingent']);
+            $allowedParticipant = self::allowedRanksForCount($participantCount, $participantRule);
+            $allowedContingent = self::allowedRanksForCount($contingentCount, $contingentRule);
 
             $classLabel = trim(
                 (!empty($cls['race_number']) ? $cls['race_number'] . ' - ' : '') .
@@ -510,21 +557,34 @@ class RollMedalHelper {
                 $distName
             );
 
-            if (!empty($rules['min_rule_enabled']) && $participantCount > 0 && $participantCount < $rules['min_bronze']) {
-                if (empty($allowedRanks)) {
-                    $note = 'Tidak dihitung ke Juara Umum (peserta < ' . $rules['min_gold'] . ')';
-                } else {
-                    $medalNames = [];
-                    if (in_array(1, $allowedRanks, true)) $medalNames[] = 'Emas';
-                    if (in_array(2, $allowedRanks, true)) $medalNames[] = 'Perak';
-                    if (in_array(3, $allowedRanks, true)) $medalNames[] = 'Perunggu';
-                    $note = 'Hanya ' . implode(' & ', $medalNames) . " dihitung (peserta {$participantCount})";
-                }
+            $note = self::formatEligibilityNote($allowedRanks, $effectiveCount, $unitLabel, $rules);
+            $classReview[] = [
+                'race_class_id'       => $classId,
+                'label'               => $classLabel,
+                'category'            => $category,
+                'is_team'             => $isTeam,
+                'participants_count'  => $participantCount,
+                'contingents_count'   => $contingentCount,
+                'effective_count'     => $effectiveCount,
+                'unit_label'          => $unitLabel,
+                'allowed_ranks'       => $allowedRanks,
+                'allowed_participant' => $allowedParticipant,
+                'allowed_contingent'  => $allowedContingent,
+                'note_participant'    => self::formatEligibilityNote($allowedParticipant, $participantCount, 'peserta', $participantRule),
+                'note_contingent'     => self::formatEligibilityNote($allowedContingent, $contingentCount, 'kontingen', $contingentRule),
+                'differs_by_mode'     => ($allowedParticipant !== $allowedContingent),
+                'note'                => $note,
+            ];
+
+            if (!empty($rules['min_rule_enabled']) && $effectiveCount > 0 && $effectiveCount < $rules['min_bronze']) {
                 $classAudit[] = [
                     'race_class_id' => $classId,
                     'label'         => $classLabel,
                     'category'      => $category,
-                    'participants'  => $participantCount,
+                    'participants'  => $effectiveCount,
+                    'participants_count' => $participantCount,
+                    'contingents_count'  => $contingentCount,
+                    'unit_label'    => $unitLabel,
                     'allowed_ranks' => $allowedRanks,
                     'note'          => $note,
                 ];
@@ -561,7 +621,7 @@ class RollMedalHelper {
             if ($isTeam) {
                 $teamContenders = [];
                 foreach ($validRows as $r) {
-                    $tKey = self::buildTeamKey($r['team_name'] ?? '', $r['club_id'] ?? 0, $r['bib_number'] ?? '', $r['skater_id'] ?? 0);
+                    $tKey = self::buildTeamKey($r['team_name'] ?? '', $r['club_id'] ?? 0, $r['bib_number'] ?? '', $r['skater_id'] ?? 0, $r['team_group_id'] ?? null);
                     $contenderKey = ($r['heat_name'] ?? '') . '|' . $tKey;
                     if (!isset($teamContenders[$contenderKey])) {
                         $r['_team_key'] = $tKey;
@@ -614,7 +674,7 @@ class RollMedalHelper {
 
                 // Cek Relay Mix Club (hanya untuk nomor beregu jika aturan aktif)
                 if ($isTeam && !empty($rules['exclude_mix_club'])) {
-                    $tKey = $winner['_team_key'] ?? self::buildTeamKey($winner['team_name'] ?? '', $winner['club_id'] ?? 0, $winner['bib_number'] ?? '', $winner['skater_id'] ?? 0);
+                    $tKey = $winner['_team_key'] ?? self::buildTeamKey($winner['team_name'] ?? '', $winner['club_id'] ?? 0, $winner['bib_number'] ?? '', $winner['skater_id'] ?? 0, $winner['team_group_id'] ?? null);
                     $teamClubIds = $teamClubsByClass[$classId][$tKey] ?? [];
                     if (count($teamClubIds) > 1) {
                         $mixExclusions[] = [
@@ -686,21 +746,98 @@ class RollMedalHelper {
             'standings'      => $standings,
             'champions'      => $champions,
             'class_audit'    => $classAudit,
+            'class_review'   => $classReview,
             'mix_exclusions' => $mixExclusions,
             'thb_rules'      => $rules,
         ];
     }
 
     /**
-     * Ambil data event dari database dan hitung klasemen Juara Umum Klub.
+     * Simulasikan perbandingan hasil perolehan medali antara mode Per Peserta, Per Kontingen, dan Tanpa Batas Minimal (OFF).
      */
-    public static function calculateStandings($db, int $eventId, array $options = []): array {
-        $groupBy = $options['groupBy'] ?? 'club';
-        $publishedOnly = !empty($options['publishedOnly']);
-        $thbRules = $options['thbRules'] ?? self::getThbRules($db, $eventId);
+    public static function buildModeReviewFromData(
+        array $classes,
+        array $startingParticipantsByClass,
+        array $resultsByClass,
+        array $teamClubsByClass,
+        string $groupBy = 'club',
+        array $thbRules = []
+    ): array {
+        $activeRules = self::normalizeThbRules($thbRules);
+        $active = self::computeStandingsFromData($classes, $startingParticipantsByClass, $resultsByClass, $teamClubsByClass, $groupBy, $activeRules);
 
+        $modeConfigs = [
+            'participant' => array_merge($activeRules, ['min_rule_enabled' => 1, 'count_mode' => 'participant']),
+            'contingent'  => array_merge($activeRules, ['min_rule_enabled' => 1, 'count_mode' => 'contingent']),
+            'off'         => array_merge($activeRules, ['min_rule_enabled' => 0, 'count_mode' => 'participant']),
+        ];
+
+        $modes = [];
+        foreach ($modeConfigs as $mKey => $cfg) {
+            $modes[$mKey] = self::computeStandingsFromData(
+                $classes,
+                $startingParticipantsByClass,
+                $resultsByClass,
+                $teamClubsByClass,
+                $groupBy,
+                $cfg
+            );
+        }
+
+        $entityDiffs = ['Speed' => [], 'Standart' => []];
+        foreach (['Speed', 'Standart'] as $cat) {
+            $map = [];
+            foreach ($modeConfigs as $mKey => $_) {
+                foreach ($modes[$mKey]['standings'][$cat] ?? [] as $row) {
+                    $name = $row['entity_name'];
+                    $nKey = strtolower($name);
+                    if (!isset($map[$nKey])) {
+                        $map[$nKey] = [
+                            'entity_name' => $name,
+                            'participant' => ['gold' => 0, 'silver' => 0, 'bronze' => 0, 'total' => 0, 'rank' => null],
+                            'contingent'  => ['gold' => 0, 'silver' => 0, 'bronze' => 0, 'total' => 0, 'rank' => null],
+                            'off'         => ['gold' => 0, 'silver' => 0, 'bronze' => 0, 'total' => 0, 'rank' => null],
+                            'has_diff'    => false,
+                        ];
+                    }
+                    $map[$nKey][$mKey] = [
+                        'gold'   => (int)$row['gold'],
+                        'silver' => (int)$row['silver'],
+                        'bronze' => (int)$row['bronze'],
+                        'total'  => (int)$row['total'],
+                        'rank'   => (int)$row['rank'],
+                    ];
+                }
+            }
+            $diffRows = array_values($map);
+            foreach ($diffRows as &$dr) {
+                $sigP = $dr['participant']['gold'] . '-' . $dr['participant']['silver'] . '-' . $dr['participant']['bronze'];
+                $sigC = $dr['contingent']['gold'] . '-' . $dr['contingent']['silver'] . '-' . $dr['contingent']['bronze'];
+                $sigO = $dr['off']['gold'] . '-' . $dr['off']['silver'] . '-' . $dr['off']['bronze'];
+                $dr['has_diff'] = ($sigP !== $sigC) || ($sigP !== $sigO);
+            }
+            unset($dr);
+
+            usort($diffRows, function ($a, $b) {
+                if ($a['off']['gold'] !== $b['off']['gold']) return $b['off']['gold'] <=> $a['off']['gold'];
+                if ($a['off']['silver'] !== $b['off']['silver']) return $b['off']['silver'] <=> $a['off']['silver'];
+                if ($a['off']['bronze'] !== $b['off']['bronze']) return $b['off']['bronze'] <=> $a['off']['bronze'];
+                return strcasecmp($a['entity_name'], $b['entity_name']);
+            });
+            $entityDiffs[$cat] = $diffRows;
+        }
+
+        return [
+            'active'       => $active,
+            'modes'        => $modes,
+            'class_review' => $active['class_review'],
+            'entity_diffs' => $entityDiffs,
+        ];
+    }
+
+    private static function loadStandingsDataset($db, int $eventId, bool $publishedOnly): array {
         if (!$db || $eventId <= 0) {
-            return self::computeStandingsFromData([], [], [], [], $groupBy, $thbRules);
+            return [[], [], [], []];
         }
 
         $publishedSql = $publishedOnly ? " AND ed.result_status = 'Published'" : '';
@@ -720,55 +857,109 @@ class RollMedalHelper {
         $classes = $stmtClasses->fetchAll(\PDO::FETCH_ASSOC);
 
         if (empty($classes)) {
-            return self::computeStandingsFromData([], [], [], [], $groupBy, $thbRules);
+            return [[], [], [], []];
         }
 
-        // Ambil peloton semua babak lalu pilih babak paling awal per kelas sebagai starting list
-        $stmtPeloton = $db->prepare("
-            SELECT p.race_class_id, p.round, p.skater_id, e.team_name, e.bib_number, s.club_id
-            FROM roll_pelotons p
-            JOIN roll_skaters s ON p.skater_id = s.id
-            LEFT JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
-            WHERE p.event_id = ?
-        ");
-        $stmtPeloton->execute([$eventId]);
+        try {
+            $stmtPeloton = $db->prepare("
+                SELECT p.race_class_id, p.round, p.skater_id, e.team_name, e.team_group_id, e.bib_number,
+                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.club_name, c.city_province, c.province as club_province
+                FROM roll_pelotons p
+                JOIN roll_skaters s ON p.skater_id = s.id
+                LEFT JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                WHERE p.event_id = ?
+            ");
+            $stmtPeloton->execute([$eventId]);
+            $pelotonRows = $stmtPeloton->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $ex) {
+            $stmtPeloton = $db->prepare("
+                SELECT p.race_class_id, p.round, p.skater_id, e.team_name, '' as team_group_id, e.bib_number,
+                       s.club_id, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.club_name, c.city_province, '' as club_province
+                FROM roll_pelotons p
+                JOIN roll_skaters s ON p.skater_id = s.id
+                LEFT JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                LEFT JOIN roll_clubs c ON s.club_id = c.id
+                WHERE p.event_id = ?
+            ");
+            $stmtPeloton->execute([$eventId]);
+            $pelotonRows = $stmtPeloton->fetchAll(\PDO::FETCH_ASSOC);
+        }
+
         $pelotonByClassRound = [];
-        foreach ($stmtPeloton->fetchAll(\PDO::FETCH_ASSOC) as $pr) {
+        foreach ($pelotonRows as $pr) {
             $pelotonByClassRound[(int)$pr['race_class_id']][$pr['round']][] = $pr;
         }
 
-        // Fallback entri lunas (Paid) jika kelas belum memiliki data peloton
-        $stmtPaidEntries = $db->prepare("
-            SELECT e.race_class_id, e.skater_id, e.team_name, e.bib_number, s.club_id
-            FROM roll_entries e
-            JOIN roll_skaters s ON e.skater_id = s.id
-            LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-            LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
-            WHERE e.event_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
-        ");
-        $stmtPaidEntries->execute([$eventId]);
+        try {
+            $stmtPaidEntries = $db->prepare("
+                SELECT e.race_class_id, e.skater_id, e.team_name, e.team_group_id, e.bib_number,
+                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.club_name, c.city_province, c.province as club_province
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+                WHERE e.event_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
+            ");
+            $stmtPaidEntries->execute([$eventId]);
+            $paidRows = $stmtPaidEntries->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $ex) {
+            $stmtPaidEntries = $db->prepare("
+                SELECT e.race_class_id, e.skater_id, e.team_name, '' as team_group_id, e.bib_number,
+                       s.club_id, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.club_name, c.city_province, '' as club_province
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                LEFT JOIN roll_clubs c ON s.club_id = c.id
+                LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+                WHERE e.event_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
+            ");
+            $stmtPaidEntries->execute([$eventId]);
+            $paidRows = $stmtPaidEntries->fetchAll(\PDO::FETCH_ASSOC);
+        }
+
         $paidByClass = [];
         $teamClubsByClass = [];
-        foreach ($stmtPaidEntries->fetchAll(\PDO::FETCH_ASSOC) as $pe) {
+        foreach ($paidRows as $pe) {
             $cid = (int)$pe['race_class_id'];
             $paidByClass[$cid][] = $pe;
-            $tKey = self::buildTeamKey($pe['team_name'] ?? '', $pe['club_id'] ?? 0, $pe['bib_number'] ?? '', $pe['skater_id'] ?? 0);
+            $tKey = self::buildTeamKey($pe['team_name'] ?? '', $pe['club_id'] ?? 0, $pe['bib_number'] ?? '', $pe['skater_id'] ?? 0, $pe['team_group_id'] ?? null);
             if (!empty($pe['club_id'])) {
                 $teamClubsByClass[$cid][$tKey][(int)$pe['club_id']] = true;
             }
         }
 
-        // Juga cek seluruh roll_entries untuk peta klub anggota tim (antisipasi tim belum ditandai Paid atau manual entry)
-        $stmtAllTeamEntries = $db->prepare("
-            SELECT e.race_class_id, e.skater_id, e.team_name, e.bib_number, s.club_id
-            FROM roll_entries e
-            JOIN roll_skaters s ON e.skater_id = s.id
-            WHERE e.event_id = ?
-        ");
-        $stmtAllTeamEntries->execute([$eventId]);
-        foreach ($stmtAllTeamEntries->fetchAll(\PDO::FETCH_ASSOC) as $ae) {
+        try {
+            $stmtAllTeamEntries = $db->prepare("
+                SELECT e.race_class_id, e.skater_id, e.team_name, e.team_group_id, e.bib_number,
+                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                WHERE e.event_id = ?
+            ");
+            $stmtAllTeamEntries->execute([$eventId]);
+            $allEntryRows = $stmtAllTeamEntries->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $ex) {
+            $stmtAllTeamEntries = $db->prepare("
+                SELECT e.race_class_id, e.skater_id, e.team_name, '' as team_group_id, e.bib_number, s.club_id
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                WHERE e.event_id = ?
+            ");
+            $stmtAllTeamEntries->execute([$eventId]);
+            $allEntryRows = $stmtAllTeamEntries->fetchAll(\PDO::FETCH_ASSOC);
+        }
+
+        foreach ($allEntryRows as $ae) {
             $cid = (int)$ae['race_class_id'];
-            $tKey = self::buildTeamKey($ae['team_name'] ?? '', $ae['club_id'] ?? 0, $ae['bib_number'] ?? '', $ae['skater_id'] ?? 0);
+            $tKey = self::buildTeamKey($ae['team_name'] ?? '', $ae['club_id'] ?? 0, $ae['bib_number'] ?? '', $ae['skater_id'] ?? 0, $ae['team_group_id'] ?? null);
             if (!empty($ae['club_id'])) {
                 $teamClubsByClass[$cid][$tKey][(int)$ae['club_id']] = true;
             }
@@ -791,30 +982,76 @@ class RollMedalHelper {
             }
         }
 
-        // Ambil hasil perlombaan
-        $stmtRes = $db->prepare("
-            SELECT r.race_class_id, r.round, r.heat_name, r.skater_id, r.time, r.rank, r.point, r.status,
-                   e.team_name, e.bib_number,
-                   s.club_id, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
-                   c.club_name, c.city_province
-            FROM roll_event_results r
-            JOIN roll_skaters s ON r.skater_id = s.id
-            LEFT JOIN roll_clubs c ON s.club_id = c.id
-            LEFT JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
-            WHERE r.event_id = ?
-        ");
-        $stmtRes->execute([$eventId]);
+        try {
+            $stmtRes = $db->prepare("
+                SELECT r.race_class_id, r.round, r.heat_name, r.skater_id, r.time, r.rank, r.point, r.status,
+                       e.team_name, e.team_group_id, e.bib_number,
+                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.club_name, c.city_province, c.province as club_province
+                FROM roll_event_results r
+                JOIN roll_skaters s ON r.skater_id = s.id
+                LEFT JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                WHERE r.event_id = ?
+            ");
+            $stmtRes->execute([$eventId]);
+            $resRows = $stmtRes->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $ex) {
+            $stmtRes = $db->prepare("
+                SELECT r.race_class_id, r.round, r.heat_name, r.skater_id, r.time, r.rank, r.point, r.status,
+                       e.team_name, '' as team_group_id, e.bib_number,
+                       s.club_id, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.club_name, c.city_province, '' as club_province
+                FROM roll_event_results r
+                JOIN roll_skaters s ON r.skater_id = s.id
+                LEFT JOIN roll_clubs c ON s.club_id = c.id
+                LEFT JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
+                WHERE r.event_id = ?
+            ");
+            $stmtRes->execute([$eventId]);
+            $resRows = $stmtRes->fetchAll(\PDO::FETCH_ASSOC);
+        }
+
         $resultsByClass = [];
-        foreach ($stmtRes->fetchAll(\PDO::FETCH_ASSOC) as $rr) {
+        foreach ($resRows as $rr) {
             $cid = (int)$rr['race_class_id'];
             $rnd = $rr['round'] ?: 'Final';
             $resultsByClass[$cid][$rnd][] = $rr;
-            $tKey = self::buildTeamKey($rr['team_name'] ?? '', $rr['club_id'] ?? 0, $rr['bib_number'] ?? '', $rr['skater_id'] ?? 0);
+            $tKey = self::buildTeamKey($rr['team_name'] ?? '', $rr['club_id'] ?? 0, $rr['bib_number'] ?? '', $rr['skater_id'] ?? 0, $rr['team_group_id'] ?? null);
             if (!empty($rr['club_id'])) {
                 $teamClubsByClass[$cid][$tKey][(int)$rr['club_id']] = true;
             }
         }
 
+        return [$classes, $startingParticipantsByClass, $resultsByClass, $teamClubsByClass];
+    }
+
+    /**
+     * Ambil data event dari database dan hitung klasemen Juara Umum Klub.
+     */
+    public static function calculateStandings($db, int $eventId, array $options = []): array {
+        $groupBy = $options['groupBy'] ?? 'club';
+        $publishedOnly = !empty($options['publishedOnly']);
+        $thbRules = $options['thbRules'] ?? self::getThbRules($db, $eventId);
+
+        list($classes, $startingParticipantsByClass, $resultsByClass, $teamClubsByClass) =
+            self::loadStandingsDataset($db, $eventId, $publishedOnly);
+
         return self::computeStandingsFromData($classes, $startingParticipantsByClass, $resultsByClass, $teamClubsByClass, $groupBy, $thbRules);
+    }
+
+    /**
+     * Hitung klasemen aktif sekaligus perbandingan/review seluruh mode THB dalam 1 kali query DB.
+     */
+    public static function calculateStandingsWithReview($db, int $eventId, array $options = []): array {
+        $groupBy = $options['groupBy'] ?? 'club';
+        $publishedOnly = !empty($options['publishedOnly']);
+        $thbRules = $options['thbRules'] ?? self::getThbRules($db, $eventId);
+
+        list($classes, $startingParticipantsByClass, $resultsByClass, $teamClubsByClass) =
+            self::loadStandingsDataset($db, $eventId, $publishedOnly);
+
+        return self::buildModeReviewFromData($classes, $startingParticipantsByClass, $resultsByClass, $teamClubsByClass, $groupBy, $thbRules);
     }
 }

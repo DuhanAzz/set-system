@@ -98,20 +98,58 @@
     </div>
 
     <?php
-    $thbRules = $thbRules ?? ['min_rule_enabled' => 1, 'min_gold' => 3, 'min_silver' => 4, 'min_bronze' => 5, 'exclude_mix_club' => 1];
+    $thbRules = $thbRules ?? ['min_rule_enabled' => 1, 'min_gold' => 3, 'min_silver' => 4, 'min_bronze' => 5, 'exclude_mix_club' => 1, 'count_mode' => 'participant'];
+    $savedThbRules = $savedThbRules ?? $thbRules;
+    $previewMode = $previewMode ?? '';
     $minRuleOn = !empty($thbRules['min_rule_enabled']);
     $mixRuleOn = !empty($thbRules['exclude_mix_club']);
+    $countMode = ($thbRules['count_mode'] ?? 'participant') === 'contingent' ? 'contingent' : 'participant';
+    $unitLabelText = $countMode === 'contingent' ? 'kontingen' : 'peserta';
+    $classReview = $classReview ?? [];
+    $diffClassCount = count(array_filter($classReview, fn($cr) => !empty($cr['differs_by_mode'])));
     ?>
+    <?php if ($previewMode !== ''): ?>
+    <div class="bg-amber-50 border-2 border-amber-300 text-amber-900 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div class="text-xs">
+            <span class="font-black uppercase">👁️ Mode Preview Aktif:</span>
+            Menampilkan simulasi
+            <strong><?= $previewMode === 'contingent' ? 'Per Kontingen Unik' : ($previewMode === 'off' ? 'Tanpa Batas Minimal (OFF)' : 'Per Peserta') ?></strong>
+            (belum disimpan ke hasil publik).
+        </div>
+        <div class="flex items-center gap-2">
+            <form method="POST" action="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/save_rules" class="inline">
+                <input type="hidden" name="group_by" value="<?= htmlspecialchars($currGrp) ?>">
+                <input type="hidden" name="quick_mode" value="<?= htmlspecialchars($previewMode) ?>">
+                <button type="submit" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black uppercase cursor-pointer">
+                    ✅ Terapkan Permanen
+                </button>
+            </form>
+            <a href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally?group_by=<?= urlencode($currGrp) ?>" class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-800 text-[11px] font-bold uppercase">
+                ↺ Kembali ke Tersimpan
+            </a>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <div class="flex flex-wrap justify-between items-center gap-2 mt-4 no-print">
-        <button type="button" onclick="document.getElementById('thbRulesPanel').classList.toggle('hidden')"
-                class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 px-4 py-2 rounded text-xs font-bold uppercase shadow-sm flex items-center gap-2 cursor-pointer">
-            ⚙️ Setting Aturan THB
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-black <?= ($minRuleOn || $mixRuleOn) ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600' ?>">
-                <?= $minRuleOn ? ("Min " . (int)$thbRules['min_gold'] . "/" . (int)$thbRules['min_silver'] . "/" . (int)$thbRules['min_bronze']) : 'Min OFF' ?>
-                &bull;
-                <?= $mixRuleOn ? 'Mix Eksklusif' : 'Mix Dihitung' ?>
-            </span>
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="document.getElementById('thbRulesPanel').classList.toggle('hidden')"
+                    class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 px-4 py-2 rounded text-xs font-bold uppercase shadow-sm flex items-center gap-2 cursor-pointer">
+                ⚙️ Setting Aturan THB
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-black <?= ($minRuleOn || $mixRuleOn) ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600' ?>">
+                    <?= $minRuleOn ? ("Min " . (int)$thbRules['min_gold'] . "/" . (int)$thbRules['min_silver'] . "/" . (int)$thbRules['min_bronze'] . " • " . ($countMode === 'contingent' ? 'Per Kontingen' : 'Per Peserta')) : 'Min OFF' ?>
+                    &bull;
+                    <?= $mixRuleOn ? 'Mix Eksklusif' : 'Mix Dihitung' ?>
+                </span>
+            </button>
+            <button type="button" onclick="document.getElementById('thbReviewPanel').classList.toggle('hidden')"
+                    class="bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 px-4 py-2 rounded text-xs font-bold uppercase shadow-sm flex items-center gap-2 cursor-pointer">
+                🔍 Review Per Mode
+                <?php if ($diffClassCount > 0): ?>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-600 text-white"><?= $diffClassCount ?> beda</span>
+                <?php endif; ?>
+            </button>
+        </div>
         <button onclick="window.print()" class="bg-slate-900 hover:bg-slate-800 text-white px-6 py-2 rounded text-xs font-bold uppercase shadow flex items-center gap-2 no-print cursor-pointer">
             🖨️ Cetak Laporan
         </button>
@@ -124,7 +162,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
                 <h3 class="text-xs font-black text-slate-900 uppercase tracking-wider">⚙️ Pengaturan Aturan Hitung Medali (THB)</h3>
-                <p class="text-[11px] text-slate-500 mt-0.5">Hidup/matikan aturan atau sesuaikan jumlah peserta minimal untuk perhitungan Juara Umum (berlaku juga di Export &amp; Live Public).</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">Atur batas minimal, basis hitungan (Per Peserta / Per Kontingen), serta aturan Relay Mix Club (berlaku juga di Export &amp; Live Public).</p>
             </div>
             <button type="button" id="btnResetThbDefault"
                     class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-black uppercase cursor-pointer self-start sm:self-auto">
@@ -133,36 +171,46 @@
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <!-- Aturan 1: Batas Minimal Peserta -->
+            <!-- Aturan 1: Batas Minimal Peserta / Kontingen -->
             <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
                 <label class="flex items-center justify-between gap-3 cursor-pointer">
                     <div>
-                        <div class="text-xs font-black text-slate-800 uppercase">1. Batas Minimal Peserta per Nomor</div>
-                        <div class="text-[11px] text-slate-500">Jika dimatikan (OFF), seluruh medali Emas, Perak &amp; Perunggu tetap dihitung berapapun jumlah pesertanya.</div>
+                        <div class="text-xs font-black text-slate-800 uppercase">1. Batas Minimal per Nomor</div>
+                        <div class="text-[11px] text-slate-500">Jika dimatikan (OFF), seluruh medali Emas, Perak &amp; Perunggu tetap dihitung berapapun jumlahnya.</div>
                     </div>
                     <input type="checkbox" id="thbMinRuleCb" name="thb_min_rule_enabled" value="1" <?= $minRuleOn ? 'checked' : '' ?>
                            class="w-5 h-5 accent-blue-600 cursor-pointer flex-shrink-0">
                 </label>
 
-                <div id="thbThresholdInputs" class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200 <?= $minRuleOn ? '' : 'opacity-50 pointer-events-none' ?>">
+                <div id="thbThresholdInputs" class="space-y-3 pt-2 border-t border-slate-200 <?= $minRuleOn ? '' : 'opacity-50 pointer-events-none' ?>">
                     <div>
-                        <label class="block text-[10px] font-black text-amber-700 uppercase mb-1">Min 🥇 Emas</label>
-                        <input type="number" id="thbMinGold" name="thb_min_gold" min="1" value="<?= (int)$thbRules['min_gold'] ?>"
-                               class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black text-center text-slate-800">
+                        <label for="thbCountMode" class="block text-[10px] font-black text-slate-700 uppercase mb-1">Basis Hitungan Batas Minimal:</label>
+                        <select id="thbCountMode" name="thb_count_mode"
+                                class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800">
+                            <option value="participant" <?= ($savedThbRules['count_mode'] ?? 'participant') === 'participant' ? 'selected' : '' ?>>Per Peserta (Jumlah Atlet / Unit Tim)</option>
+                            <option value="contingent" <?= ($savedThbRules['count_mode'] ?? 'participant') === 'contingent' ? 'selected' : '' ?>>Per Kontingen (Jumlah Klub / Sekolah / Daerah Unik)</option>
+                        </select>
                     </div>
-                    <div>
-                        <label class="block text-[10px] font-black text-slate-600 uppercase mb-1">Min 🥈 Perak</label>
-                        <input type="number" id="thbMinSilver" name="thb_min_silver" min="1" value="<?= (int)$thbRules['min_silver'] ?>"
-                               class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black text-center text-slate-800">
-                    </div>
-                    <div>
-                        <label class="block text-[10px] font-black text-orange-700 uppercase mb-1">Min 🥉 Perunggu</label>
-                        <input type="number" id="thbMinBronze" name="thb_min_bronze" min="1" value="<?= (int)$thbRules['min_bronze'] ?>"
-                               class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black text-center text-slate-800">
+                    <div class="grid grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-black text-amber-700 uppercase mb-1">Min 🥇 Emas</label>
+                            <input type="number" id="thbMinGold" name="thb_min_gold" min="1" value="<?= (int)$thbRules['min_gold'] ?>"
+                                   class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black text-center text-slate-800">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-black text-slate-600 uppercase mb-1">Min 🥈 Perak</label>
+                            <input type="number" id="thbMinSilver" name="thb_min_silver" min="1" value="<?= (int)$thbRules['min_silver'] ?>"
+                                   class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black text-center text-slate-800">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-black text-orange-700 uppercase mb-1">Min 🥉 Perunggu</label>
+                            <input type="number" id="thbMinBronze" name="thb_min_bronze" min="1" value="<?= (int)$thbRules['min_bronze'] ?>"
+                                   class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black text-center text-slate-800">
+                        </div>
                     </div>
                 </div>
                 <p class="text-[10px] text-slate-500">
-                    Standar THB: Min Emas <strong>3</strong> (1–2 peserta tidak dihitung), Min Perak <strong>4</strong>, Min Perunggu <strong>5</strong>.
+                    Standar THB: Min Emas <strong>3</strong> (1–2 tidak dihitung), Min Perak <strong>4</strong>, Min Perunggu <strong>5</strong>.
                 </p>
             </div>
 
@@ -198,6 +246,7 @@
         const minCb = document.getElementById('thbMinRuleCb');
         const box = document.getElementById('thbThresholdInputs');
         const btnReset = document.getElementById('btnResetThbDefault');
+        const modeSel = document.getElementById('thbCountMode');
         if (minCb && box) {
             minCb.addEventListener('change', function () {
                 box.classList.toggle('opacity-50', !minCb.checked);
@@ -208,6 +257,7 @@
             btnReset.addEventListener('click', function () {
                 if (minCb) minCb.checked = true;
                 if (box) { box.classList.remove('opacity-50', 'pointer-events-none'); }
+                if (modeSel) modeSel.value = 'participant';
                 document.getElementById('thbMinGold').value = 3;
                 document.getElementById('thbMinSilver').value = 4;
                 document.getElementById('thbMinBronze').value = 5;
@@ -258,15 +308,19 @@
     <?php if (!empty($classAudit) || !empty($mixExclusions)): ?>
     <details class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm no-print">
         <summary class="cursor-pointer text-xs font-black text-slate-700 uppercase tracking-wider">
-            ℹ️ Audit Aturan THB (<?= count($classAudit ?? []) ?> nomor &lt; <?= (int)$thbRules['min_bronze'] ?> peserta, <?= count($mixExclusions ?? []) ?> medali Relay Mix Club dikecualikan)
+            ℹ️ Audit Aturan THB [Mode <?= $countMode === 'contingent' ? 'Per Kontingen' : 'Per Peserta' ?>] (<?= count($classAudit ?? []) ?> nomor &lt; <?= (int)$thbRules['min_bronze'] ?> <?= $unitLabelText ?>, <?= count($mixExclusions ?? []) ?> medali Relay Mix Club dikecualikan)
         </summary>
         <div class="mt-3 space-y-3 text-xs">
             <?php if (!empty($classAudit)): ?>
             <div>
-                <div class="font-bold text-slate-600 uppercase text-[10px] mb-1">Penyesuaian Jumlah Peserta (&lt; <?= (int)$thbRules['min_bronze'] ?>):</div>
+                <div class="font-bold text-slate-600 uppercase text-[10px] mb-1">Penyesuaian Jumlah <?= ucfirst($unitLabelText) ?> (&lt; <?= (int)$thbRules['min_bronze'] ?>):</div>
                 <ul class="list-disc pl-5 space-y-0.5 text-slate-600">
                     <?php foreach ($classAudit as $ca): ?>
-                        <li><span class="font-bold text-slate-800"><?= htmlspecialchars($ca['label']) ?></span> (<?= (int)$ca['participants'] ?> peserta) — <?= htmlspecialchars($ca['note']) ?></li>
+                        <li>
+                            <span class="font-bold text-slate-800"><?= htmlspecialchars($ca['label']) ?></span>
+                            (<?= (int)($ca['participants_count'] ?? $ca['participants']) ?> peserta &bull; <?= (int)($ca['contingents_count'] ?? 0) ?> kontingen)
+                            — <?= htmlspecialchars($ca['note']) ?>
+                        </li>
                     <?php endforeach; ?>
                 </ul>
             </div>
@@ -284,6 +338,217 @@
         </div>
     </details>
     <?php endif; ?>
+
+    <!-- PANEL REVIEW PERBANDINGAN MODE THB -->
+    <?php
+    $modeCards = [
+        'participant' => ['title' => 'Mode Per Peserta', 'desc' => 'Batas ' . (int)$thbRules['min_gold'] . '/' . (int)$thbRules['min_silver'] . '/' . (int)$thbRules['min_bronze'] . ' dihitung per atlet / unit tim'],
+        'contingent'  => ['title' => 'Mode Per Kontingen', 'desc' => 'Batas ' . (int)$thbRules['min_gold'] . '/' . (int)$thbRules['min_silver'] . '/' . (int)$thbRules['min_bronze'] . ' dihitung per kontingen unik (' . strtolower($labelTitle ?? 'klub') . ')'],
+        'off'         => ['title' => 'Tanpa Batas Min (OFF)', 'desc' => 'Semua Emas, Perak & Perunggu dihitung tanpa batas minimal'],
+    ];
+    $savedKey = empty($savedThbRules['min_rule_enabled'])
+        ? 'off'
+        : (($savedThbRules['count_mode'] ?? 'participant') === 'contingent' ? 'contingent' : 'participant');
+    $reviewModes = $modeReview['modes'] ?? [];
+    $entityDiffs = $modeReview['entity_diffs'] ?? ['Speed' => [], 'Standart' => []];
+    ?>
+    <div id="thbReviewPanel" class="<?= $previewMode !== '' ? '' : 'hidden' ?> bg-white border-2 border-indigo-200 rounded-xl p-5 shadow-md space-y-4 no-print">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+                <h3 class="text-xs font-black text-indigo-950 uppercase tracking-wider">🔍 Review &amp; Simulasi Perbandingan Mode THB</h3>
+                <p class="text-[11px] text-slate-500 mt-0.5">Bandingkan hasil Juara Umum, perolehan medali per klub/kontingen, dan status kelayakan tiap nomor lomba sebelum menerapkan mode.</p>
+            </div>
+            <button type="button" onclick="document.getElementById('thbReviewPanel').classList.add('hidden')"
+                    class="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-black uppercase cursor-pointer self-start">
+                ✕ Tutup
+            </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <?php foreach ($modeCards as $mKey => $mMeta):
+                $mData = $reviewModes[$mKey] ?? ['champions' => [], 'class_audit' => []];
+                $mSpeed = $mData['champions']['Speed'][0] ?? null;
+                $mStd = $mData['champions']['Standart'][0] ?? null;
+                $isSavedMode = ($savedKey === $mKey);
+                $isPreviewing = ($previewMode === $mKey);
+            ?>
+            <div class="p-3.5 rounded-xl border <?= $isSavedMode ? 'border-blue-400 bg-blue-50/40' : ($isPreviewing ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200 bg-slate-50/60') ?> flex flex-col justify-between gap-3">
+                <div>
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="text-xs font-black text-slate-900"><?= htmlspecialchars($mMeta['title']) ?></div>
+                        <?php if ($isSavedMode): ?>
+                            <span class="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[9px] font-black uppercase">Aktif</span>
+                        <?php elseif ($isPreviewing): ?>
+                            <span class="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black uppercase">Preview</span>
+                        <?php endif; ?>
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-0.5"><?= htmlspecialchars($mMeta['desc']) ?></p>
+
+                    <div class="mt-2.5 space-y-1.5 text-[11px]">
+                        <div class="bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                            <span class="text-[9px] font-black text-fuchsia-700 uppercase">JU Speed:</span>
+                            <?php if ($mSpeed): ?>
+                                <div class="font-black text-slate-800 truncate"><?= htmlspecialchars($mSpeed['club_name']) ?></div>
+                                <div class="text-[10px] text-slate-500">🥇<?= (int)$mSpeed['gold'] ?> 🥈<?= (int)$mSpeed['silver'] ?> 🥉<?= (int)$mSpeed['bronze'] ?></div>
+                            <?php else: ?>
+                                <div class="text-slate-400 italic">-</div>
+                            <?php endif; ?>
+                        </div>
+                        <div class="bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                            <span class="text-[9px] font-black text-amber-700 uppercase">JU Standart:</span>
+                            <?php if ($mStd): ?>
+                                <div class="font-black text-slate-800 truncate"><?= htmlspecialchars($mStd['club_name']) ?></div>
+                                <div class="text-[10px] text-slate-500">🥇<?= (int)$mStd['gold'] ?> 🥈<?= (int)$mStd['silver'] ?> 🥉<?= (int)$mStd['bronze'] ?></div>
+                            <?php else: ?>
+                                <div class="text-slate-400 italic">-</div>
+                            <?php endif; ?>
+                        </div>
+                        <div class="text-[10px] text-slate-600 font-bold">
+                            Penyesuaian: <?= count($mData['class_audit'] ?? []) ?> nomor terdampak
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 pt-2 border-t border-slate-200/80">
+                    <a href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally?group_by=<?= urlencode($currGrp) ?>&preview_mode=<?= urlencode($mKey) ?>"
+                       class="flex-1 text-center px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-black uppercase">
+                        👁️ Preview
+                    </a>
+                    <?php if (!$isSavedMode): ?>
+                    <form method="POST" action="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/save_rules" class="flex-1">
+                        <input type="hidden" name="group_by" value="<?= htmlspecialchars($currGrp) ?>">
+                        <input type="hidden" name="quick_mode" value="<?= htmlspecialchars($mKey) ?>">
+                        <button type="submit" class="w-full px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase cursor-pointer">
+                            ✅ Terapkan
+                        </button>
+                    </form>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php endforeach; ?>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+            <div class="flex gap-2">
+                <button type="button" data-review-tab="classes" class="thb-rev-tab px-3 py-1.5 rounded-lg text-[11px] font-black uppercase bg-indigo-600 text-white cursor-pointer">
+                    📋 Review Per Nomor (<?= count($classReview) ?>)
+                </button>
+                <button type="button" data-review-tab="standings" class="thb-rev-tab px-3 py-1.5 rounded-lg text-[11px] font-black uppercase bg-slate-100 text-slate-700 cursor-pointer">
+                    🏅 Selisih Medali Per Kontingen
+                </button>
+            </div>
+            <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" id="thbReviewOnlyDiff" class="accent-indigo-600 w-4 h-4">
+                Tampilkan hanya yang berubah antar mode
+            </label>
+        </div>
+
+        <!-- TAB 1: REVIEW PER NOMOR -->
+        <div id="thbRevPaneClasses" class="overflow-x-auto max-h-96 border border-slate-200 rounded-lg">
+            <table class="w-full text-left border-collapse text-[11px]">
+                <thead class="bg-slate-100 sticky top-0 text-[10px] uppercase text-slate-700">
+                    <tr>
+                        <th class="p-2 border-b">Nomor Lomba</th>
+                        <th class="p-2 border-b text-center">Peserta</th>
+                        <th class="p-2 border-b text-center">Kontingen</th>
+                        <th class="p-2 border-b">Hasil Mode Peserta</th>
+                        <th class="p-2 border-b">Hasil Mode Kontingen</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    <?php if (empty($classReview)): ?>
+                        <tr><td colspan="5" class="p-4 text-center text-slate-400 italic">Belum ada nomor lomba Speed / Standart.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($classReview as $cr): ?>
+                        <tr class="thb-rev-row <?= !empty($cr['differs_by_mode']) ? 'bg-amber-50/70' : '' ?>" data-diff="<?= !empty($cr['differs_by_mode']) ? '1' : '0' ?>">
+                            <td class="p-2 font-bold text-slate-800">
+                                <?= htmlspecialchars($cr['label']) ?>
+                                <?php if (!empty($cr['differs_by_mode'])): ?>
+                                    <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 text-[9px] font-black uppercase">Berbeda</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="p-2 text-center font-black"><?= (int)$cr['participants_count'] ?></td>
+                            <td class="p-2 text-center font-black"><?= (int)$cr['contingents_count'] ?></td>
+                            <td class="p-2 text-slate-700"><?= htmlspecialchars($cr['note_participant']) ?></td>
+                            <td class="p-2 text-slate-700 font-semibold"><?= htmlspecialchars($cr['note_contingent']) ?></td>
+                        </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- TAB 2: PERBANDINGAN KLASEMEN -->
+        <div id="thbRevPaneStandings" class="hidden space-y-4 max-h-96 overflow-y-auto">
+            <?php foreach (['Speed' => 'Kategori SPEED', 'Standart' => 'Kategori STANDARD'] as $catKey => $catLabel):
+                $diffRows = $entityDiffs[$catKey] ?? [];
+            ?>
+            <div>
+                <div class="text-[10px] font-black uppercase text-slate-600 mb-1"><?= $catLabel ?></div>
+                <div class="overflow-x-auto border border-slate-200 rounded-lg">
+                    <table class="w-full text-left border-collapse text-[11px]">
+                        <thead class="bg-slate-100 text-[10px] uppercase text-slate-700">
+                            <tr>
+                                <th class="p-2 border-b"><?= htmlspecialchars($labelTitle ?? 'Kontingen') ?></th>
+                                <th class="p-2 border-b text-center">Mode Peserta (E/P/B)</th>
+                                <th class="p-2 border-b text-center">Mode Kontingen (E/P/B)</th>
+                                <th class="p-2 border-b text-center">Tanpa Batas (E/P/B)</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <?php if (empty($diffRows)): ?>
+                                <tr><td colspan="4" class="p-3 text-center text-slate-400 italic">Belum ada data medali.</td></tr>
+                            <?php else: ?>
+                                <?php foreach ($diffRows as $dr): ?>
+                                <tr class="thb-rev-row <?= !empty($dr['has_diff']) ? 'bg-amber-50/70' : '' ?>" data-diff="<?= !empty($dr['has_diff']) ? '1' : '0' ?>">
+                                    <td class="p-2 font-bold text-slate-800"><?= htmlspecialchars($dr['entity_name']) ?></td>
+                                    <td class="p-2 text-center font-mono"><?= $dr['participant']['gold'] ?> / <?= $dr['participant']['silver'] ?> / <?= $dr['participant']['bronze'] ?></td>
+                                    <td class="p-2 text-center font-mono font-bold"><?= $dr['contingent']['gold'] ?> / <?= $dr['contingent']['silver'] ?> / <?= $dr['contingent']['bronze'] ?></td>
+                                    <td class="p-2 text-center font-mono text-slate-500"><?= $dr['off']['gold'] ?> / <?= $dr['off']['silver'] ?> / <?= $dr['off']['bronze'] ?></td>
+                                </tr>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        const tabs = document.querySelectorAll('.thb-rev-tab');
+        const paneClasses = document.getElementById('thbRevPaneClasses');
+        const paneStandings = document.getElementById('thbRevPaneStandings');
+        const diffCb = document.getElementById('thbReviewOnlyDiff');
+
+        tabs.forEach((btn) => {
+            btn.addEventListener('click', function () {
+                const target = btn.getAttribute('data-review-tab');
+                tabs.forEach((b) => {
+                    b.classList.remove('bg-indigo-600', 'text-white');
+                    b.classList.add('bg-slate-100', 'text-slate-700');
+                });
+                btn.classList.remove('bg-slate-100', 'text-slate-700');
+                btn.classList.add('bg-indigo-600', 'text-white');
+                if (paneClasses && paneStandings) {
+                    paneClasses.classList.toggle('hidden', target !== 'classes');
+                    paneStandings.classList.toggle('hidden', target !== 'standings');
+                }
+            });
+        });
+
+        if (diffCb) {
+            diffCb.addEventListener('change', function () {
+                document.querySelectorAll('#thbReviewPanel .thb-rev-row').forEach((row) => {
+                    const isDiff = row.getAttribute('data-diff') === '1';
+                    row.classList.toggle('hidden', diffCb.checked && !isDiff);
+                });
+            });
+        }
+    })();
+    </script>
 </div>
 
 <?php

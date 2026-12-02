@@ -53,17 +53,39 @@ class RollMedalTallyController extends Controller {
             $labelTitle = "NAMA KLUB / TIM";
         }
 
-        // Rekap Medali Juara Umum Klub (Speed & Standart) sesuai aturan THB
-        $calc = \App\Helpers\RollMedalHelper::calculateStandings($db, (int)$eventId, [
-            'groupBy' => $groupBy,
+        // Ambil aturan tersimpan, lalu dukung preview mode sementara di admin (?preview_mode=participant|contingent|off)
+        $savedRules = \App\Helpers\RollMedalHelper::getThbRules($db, (int)$eventId);
+        $previewMode = $_GET['preview_mode'] ?? '';
+        $effectiveRules = $savedRules;
+        if ($previewMode === 'participant') {
+            $effectiveRules['min_rule_enabled'] = 1;
+            $effectiveRules['count_mode'] = 'participant';
+        } elseif ($previewMode === 'contingent') {
+            $effectiveRules['min_rule_enabled'] = 1;
+            $effectiveRules['count_mode'] = 'contingent';
+        } elseif ($previewMode === 'off') {
+            $effectiveRules['min_rule_enabled'] = 0;
+        } else {
+            $previewMode = '';
+        }
+
+        // Rekap Medali Juara Umum (Speed & Standart) + review perbandingan antar mode THB
+        $reviewBundle = \App\Helpers\RollMedalHelper::calculateStandingsWithReview($db, (int)$eventId, [
+            'groupBy'  => $groupBy,
+            'thbRules' => $effectiveRules,
         ]);
+        $calc = $reviewBundle['active'];
 
         return $this->view('roll/admin/medal_tally/index', [
             'standings'     => $calc['standings'],
             'champions'     => $calc['champions'],
             'classAudit'    => $calc['class_audit'],
+            'classReview'   => $calc['class_review'] ?? [],
             'mixExclusions' => $calc['mix_exclusions'],
-            'thbRules'      => $calc['thb_rules'] ?? \App\Helpers\RollMedalHelper::normalizeThbRules([]),
+            'thbRules'      => $calc['thb_rules'] ?? $savedRules,
+            'savedThbRules' => $savedRules,
+            'previewMode'   => $previewMode,
+            'modeReview'    => $reviewBundle,
             'medalTally'    => $calc['standings']['Speed'] ?? [],
             'eventInfo'     => $eventInfo,
             'labelTitle'    => $labelTitle,
@@ -86,24 +108,37 @@ class RollMedalTallyController extends Controller {
         }
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            // Pastikan kolom THB sudah tersedia sebelum update
-            \App\Helpers\RollMedalHelper::getThbRules($db, $eventId);
+            $current = \App\Helpers\RollMedalHelper::getThbRules($db, $eventId);
+            $quickMode = $_POST['quick_mode'] ?? '';
 
-            $rules = \App\Helpers\RollMedalHelper::normalizeThbRules([
-                'min_rule_enabled' => isset($_POST['thb_min_rule_enabled']) ? 1 : 0,
-                'min_gold'         => $_POST['thb_min_gold'] ?? 3,
-                'min_silver'       => $_POST['thb_min_silver'] ?? 4,
-                'min_bronze'       => $_POST['thb_min_bronze'] ?? 5,
-                'exclude_mix_club' => isset($_POST['thb_exclude_mix_club']) ? 1 : 0,
-            ]);
+            if (in_array($quickMode, ['participant', 'contingent', 'off'], true)) {
+                $rules = \App\Helpers\RollMedalHelper::normalizeThbRules([
+                    'min_rule_enabled' => $quickMode === 'off' ? 0 : 1,
+                    'min_gold'         => $current['min_gold'],
+                    'min_silver'       => $current['min_silver'],
+                    'min_bronze'       => $current['min_bronze'],
+                    'exclude_mix_club' => $current['exclude_mix_club'],
+                    'count_mode'       => $quickMode === 'contingent' ? 'contingent' : 'participant',
+                ]);
+            } else {
+                $rules = \App\Helpers\RollMedalHelper::normalizeThbRules([
+                    'min_rule_enabled' => isset($_POST['thb_min_rule_enabled']) ? 1 : 0,
+                    'min_gold'         => $_POST['thb_min_gold'] ?? 3,
+                    'min_silver'       => $_POST['thb_min_silver'] ?? 4,
+                    'min_bronze'       => $_POST['thb_min_bronze'] ?? 5,
+                    'exclude_mix_club' => isset($_POST['thb_exclude_mix_club']) ? 1 : 0,
+                    'count_mode'       => $_POST['thb_count_mode'] ?? ($current['count_mode'] ?? 'participant'),
+                ]);
+            }
 
-            $stmt = $db->prepare("UPDATE roll_events SET thb_min_rule_enabled = ?, thb_min_gold = ?, thb_min_silver = ?, thb_min_bronze = ?, thb_exclude_mix_club = ? WHERE id = ?");
+            $stmt = $db->prepare("UPDATE roll_events SET thb_min_rule_enabled = ?, thb_min_gold = ?, thb_min_silver = ?, thb_min_bronze = ?, thb_exclude_mix_club = ?, thb_count_mode = ? WHERE id = ?");
             $stmt->execute([
                 $rules['min_rule_enabled'],
                 $rules['min_gold'],
                 $rules['min_silver'],
                 $rules['min_bronze'],
                 $rules['exclude_mix_club'],
+                $rules['count_mode'],
                 $eventId,
             ]);
 
