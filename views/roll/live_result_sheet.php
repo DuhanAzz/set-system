@@ -516,12 +516,6 @@
                                         
                                         <table style="table-layout: fixed; width: 100%; border-collapse: collapse; font-size: 10pt; margin-bottom: 2mm; margin-top: 1mm; border: 1px solid #000;">
                                             <thead>
-                                                <?php
-                                                $prevRoundName = 'SEBELUMNYA';
-                                                if (!empty($heatMembers) && !empty($heatMembers[0]['prev_round'])) {
-                                                    $prevRoundName = $heatMembers[0]['prev_round'];
-                                                }
-                                                ?>
                                                 <tr>
                                                     <th style="width: 40px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">NO</th>
                                                     <?php if(isset($isRelay) && $isRelay): ?>
@@ -530,33 +524,14 @@
                                                     <th style="width: 60px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">NO. BIB</th>
                                                     <th style="width: <?= isset($isRelay) && $isRelay ? '25%' : '40%' ?>; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">NAMA ATLET</th>
                                                     <th style="border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">KLUB / KONTINGEN</th>
-                                                    <th style="width: 160px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">HASIL <?= strtoupper(htmlspecialchars($prevRoundName)) ?></th>
+                                                    <th style="width: 160px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">HASIL</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                                <?php 
-                                                $finalHeatMembers = [];
-                                                if (isset($isRelay) && $isRelay) {
-                                                    $grouped = [];
-                                                    foreach ($heatMembers as $r) {
-                                                        $teamKey = ($r['team_name'] ?: $r['club_name'] ?: $r['bib_number']);
-                                                        if (!isset($grouped[$teamKey])) {
-                                                            $grouped[$teamKey] = $r;
-                                                            $grouped[$teamKey]['members'] = [];
-                                                        }
-                                                        $grouped[$teamKey]['members'][] = [
-                                                            'name' => $r['skater_name'],
-                                                            'bib' => $r['bib_number']
-                                                        ];
-                                                    }
-                                                    $finalList = array_values($grouped);
-                                                    foreach ($finalList as &$g) {
-                                                        $g['is_team_grouped'] = true;
-                                                    }
-                                                    $finalHeatMembers = $finalList;
-                                                } else {
-                                                    $finalHeatMembers = $heatMembers;
-                                                }
+                                                <?php
+                                                $finalHeatMembers = (isset($isRelay) && $isRelay)
+                                                    ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatMembers, true)
+                                                    : $heatMembers;
                                                 
                                                 foreach ($finalHeatMembers as $idx => $res): 
                                                 ?>
@@ -588,16 +563,7 @@
                                                         <?php endif; ?>
                                                     </td>
                                                     <td style="border: 1px solid #000; padding: 4px; font-weight: bold; color: #444; vertical-align: middle;"><?= htmlspecialchars($res['club_name'] ?? '-') ?></td>
-                                                    <td style="text-align: center; border: 1px solid #000; padding: 4px; vertical-align: middle;">
-                                                        <?php if(!empty($res['prev_time'])): ?>
-                                                            <span style="font-weight: bold; font-size: 11pt;"><?= htmlspecialchars($res['prev_time']) ?></span>
-                                                            <?php if(!empty($res['has_fs'])): ?>
-                                                                <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 3px; vertical-align: baseline;">fs1</span>
-                                                            <?php endif; ?>
-                                                        <?php else: ?>
-                                                            <span style="color: #cbd5e1;">-</span>
-                                                        <?php endif; ?>
-                                                    </td>
+                                                    <td style="text-align: center; border: 1px solid #000; padding: 4px; vertical-align: middle;">&nbsp;</td>
                                                 </tr>
                                                 <?php endforeach; ?>
                                             </tbody>
