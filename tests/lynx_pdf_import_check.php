@@ -1,0 +1,110 @@
+<?php
+require_once __DIR__ . '/../app/Helpers/RollMedalHelper.php';
+
+use App\Helpers\RollMedalHelper;
+
+$passed = 0;
+$check = function (bool $cond, string $label) use (&$passed) {
+    if (!$cond) {
+        fwrite(STDERR, "FAIL: {$label}\n");
+        exit(1);
+    }
+    $passed++;
+};
+
+// 1. parseLynxTimeAndStatus cases
+$t1 = RollMedalHelper::parseLynxTimeAndStatus('15.132', '1');
+$check($t1['time'] === '00.15.132', '15.132 -> 00.15.132');
+$check($t1['status'] === 'OK', '15.132 status is OK');
+$check($t1['rank'] === 1, 'place 1 -> rank 1');
+$check($t1['keep_status_if_existing'] === false, '15.132 does not force keep_status_if_existing');
+
+$t2 = RollMedalHelper::parseLynxTimeAndStatus('1:37.675', '2');
+$check($t2['time'] === '01.37.675', '1:37.675 -> 01.37.675');
+$check($t2['status'] === 'OK', '1:37.675 status is OK');
+$check($t2['rank'] === 2, 'place 2 -> rank 2');
+
+$t3 = RollMedalHelper::parseLynxTimeAndStatus('00.21.911*', '1');
+$check($t3['time'] === '00.21.911', '00.21.911* strips trailing marker');
+$check($t3['status'] === 'OK', '00.21.911* status is OK');
+
+$tNt = RollMedalHelper::parseLynxTimeAndStatus('NT', '---');
+$check($tNt['time'] === '00.00.000', 'NT -> 00.00.000');
+$check($tNt['status'] === 'OK', 'NT default status OK');
+$check($tNt['rank'] === null, '--- place -> rank null');
+$check($tNt['keep_status_if_existing'] === true, 'NT + --- preserves existing non-OK status');
+
+$tDsq = RollMedalHelper::parseLynxTimeAndStatus('DSQ', '');
+$check($tDsq['status'] === 'DQ' && $tDsq['time'] === '00.00.000', 'DSQ normalizes to DQ');
+
+$tDns = RollMedalHelper::parseLynxTimeAndStatus('DNS', 'DNS');
+$check($tDns['status'] === 'DNS', 'DNS normalizes to DNS');
+
+$tScr = RollMedalHelper::parseLynxTimeAndStatus('', 'SCR');
+$check($tScr['status'] === 'DNS', 'SCR normalizes to DNS');
+
+$tDnf = RollMedalHelper::parseLynxTimeAndStatus('DNF', '');
+$check($tDnf['status'] === 'DNF', 'DNF normalizes to DNF');
+
+// 2. FinishLynx PDF template rows (Event 113 KU A PUTRI)
+$pdfTemplateRows = [
+    ['PIN 2026'],
+    ['JIRTA JAKARTA'],
+    ['Results'],
+    ['Event 113 KU A PUTRI'],
+    ['Final'],
+    ['Place', 'Name', 'Affiliation', 'Time', 'Points'],
+    ['1', '', '97 Final', '15.132', '10'],
+    ['---', '', '89 Final', 'NT', ''],
+    ['---', '', '42 Final', 'NT', ''],
+    ['Copyright (c) 2002-2022 Lynx System Developers, Inc.', 'Page 1 of 1'],
+];
+$parsedPdf = RollMedalHelper::parseLynxTableRows($pdfTemplateRows);
+$check($parsedPdf['header_found'] === true, 'PDF header Place/Name/Affiliation/Time/Points detected');
+$check(count($parsedPdf['entries']) === 3, 'PDF template extracts 3 athlete rows and skips metadata/footer');
+$e0 = $parsedPdf['entries'][0];
+$check($e0['bib'] === '97' && $e0['heat'] === 'Final', 'Row 0 extracts bib=97 and heat=Final');
+$check($e0['time'] === '00.15.132' && $e0['status'] === 'OK', 'Row 0 time=00.15.132 and status=OK');
+$check($e0['rank'] === 1 && $e0['point'] === 10, 'Row 0 rank=1 and point=10');
+
+$e1 = $parsedPdf['entries'][1];
+$check($e1['bib'] === '89' && $e1['heat'] === 'Final', 'Row 1 extracts bib=89 and heat=Final');
+$check($e1['time'] === '00.00.000' && $e1['keep_status_if_existing'] === true, 'Row 1 NT preserves existing status');
+$check($e1['rank'] === null && $e1['point'] === null, 'Row 1 blank rank and point are null');
+
+// 3. Multi-page / repeated headers with Heat 1 & Heat 2
+$multiPageRows = [
+    ['Place', 'Name', 'Affiliation', 'Time', 'Points'],
+    ['1', 'ATHLETE A', '101 Heat 1', '14.500', ''],
+    ['DNS', 'ATHLETE B', '102 Heat 1', 'DNS', ''],
+    ['Copyright (c) 2002-2022 Lynx System Developers, Inc.', 'Page 1 of 2'],
+    ['Results'],
+    ['Event 114', 'Heat 2'],
+    ['Place', 'Name', 'Affiliation', 'Time', 'Points'],
+    ['1', 'ATHLETE C', '205 Heat 2', '13.980', ''],
+    ['Copyright (c) 2002-2022 Lynx System Developers, Inc.', 'Page 2 of 2'],
+];
+$parsedMulti = RollMedalHelper::parseLynxTableRows($multiPageRows);
+$check(count($parsedMulti['entries']) === 3, 'Multi-page ignores repeated headers and footers');
+$check($parsedMulti['entries'][0]['bib'] === '101' && $parsedMulti['entries'][0]['heat'] === 'Heat 1', 'Page 1 heat 1 parsed');
+$check($parsedMulti['entries'][1]['bib'] === '102' && $parsedMulti['entries'][1]['status'] === 'DNS', 'Page 1 DNS parsed');
+$check($parsedMulti['entries'][2]['bib'] === '205' && $parsedMulti['entries'][2]['heat'] === 'Heat 2', 'Page 2 heat 2 parsed');
+
+// 4. Standard FinishLynx CSV rows & collapsed token fallback
+$csvRows = [
+    ['Place', 'Id', 'First Name', 'Last Name', 'Affiliation', 'Time'],
+    ['1', '187', 'MAUZA', 'RAHMAN', 'SUMUT', '00.21.911*'],
+    ['2', '004', 'ARSHAKA', 'KEENANDRA', 'JAMBI', '1:37.675'],
+    ['', '054', 'TEST', 'DSQ', 'JATENG', 'DSQ'],
+    ['DNS', '222', 'TEST', 'DNS', 'JABAR', ''],
+    ['1', '97 Final', '15.132'], // fallback without matching header widths
+];
+$parsedCsv = RollMedalHelper::parseLynxTableRows($csvRows);
+$check(count($parsedCsv['entries']) === 5, 'CSV + collapsed fallback returns 5 entries');
+$check($parsedCsv['entries'][0]['bib'] === '187' && $parsedCsv['entries'][0]['time'] === '00.21.911', 'CSV row 0 ok');
+$check($parsedCsv['entries'][1]['bib'] === '004' && $parsedCsv['entries'][1]['time'] === '01.37.675', 'CSV row 1 ok');
+$check($parsedCsv['entries'][2]['bib'] === '054' && $parsedCsv['entries'][2]['status'] === 'DQ', 'CSV row 2 DSQ -> DQ');
+$check($parsedCsv['entries'][3]['bib'] === '222' && $parsedCsv['entries'][3]['status'] === 'DNS', 'CSV row 3 DNS -> DNS');
+$check($parsedCsv['entries'][4]['bib'] === '97' && $parsedCsv['entries'][4]['time'] === '00.15.132', 'Collapsed "97 Final" token fallback extracts bib=97 and time');
+
+echo "ALL {$passed} CHECKS PASSED\n";

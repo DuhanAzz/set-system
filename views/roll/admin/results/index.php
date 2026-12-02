@@ -239,12 +239,16 @@
                 <h4 class="text-sm font-black text-emerald-400 mb-1 uppercase tracking-widest flex items-center gap-2">
                     <span class="bg-emerald-500 text-white w-6 h-6 rounded flex items-center justify-center">L</span> Import FinishLynx
                 </h4>
-                <p class="text-xs text-slate-400 mb-4">Upload raw CSV atau Excel (.xlsx/.xls) keluaran dari hardware FinishLynx untuk race ini. Sistem akan mencocokkan otomatis berdasarkan BIB Number.</p>
-                <form method="POST" action="<?= getenv('APP_URL') ?>/roll/admin/results/import_lynx" enctype="multipart/form-data" class="flex flex-col sm:flex-row gap-3 items-center">
-                    <input type="hidden" name="race_class_id" value="<?= $filter_class_id ?>">
-                    <input type="hidden" name="round" value="<?= htmlspecialchars($structural_round_name) ?>">
-                    <input type="file" name="lynx_csv" accept=".csv,.xlsx,.xls" required class="text-sm w-full p-2 bg-slate-800 border border-slate-600 rounded-lg text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-emerald-500 file:text-white hover:file:bg-emerald-600 cursor-pointer">
-                    <button type="submit" class="w-full sm:w-auto bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white px-8 py-2.5 rounded-lg font-black text-xs uppercase tracking-widest whitespace-nowrap shadow-lg transition">🚀 PROSES LYNX</button>
+                <p class="text-xs text-slate-400 mb-4">Upload raw CSV, Excel (.xlsx/.xls), atau PDF (.pdf) keluaran dari hardware FinishLynx untuk race ini. Sistem akan mencocokkan otomatis berdasarkan BIB Number.</p>
+                <form id="lynxImportForm" method="POST" action="<?= getenv('APP_URL') ?>/roll/admin/results/import_lynx" enctype="multipart/form-data" class="flex flex-col gap-3">
+                    <div class="flex flex-col sm:flex-row gap-3 items-center w-full">
+                        <input type="hidden" name="race_class_id" value="<?= $filter_class_id ?>">
+                        <input type="hidden" name="round" value="<?= htmlspecialchars($structural_round_name) ?>">
+                        <input type="hidden" name="lynx_pdf_rows" id="lynxPdfRowsInput" value="">
+                        <input type="file" id="lynxFileInput" name="lynx_csv" accept=".csv,.xlsx,.xls,.pdf" required class="text-sm w-full p-2 bg-slate-800 border border-slate-600 rounded-lg text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-emerald-500 file:text-white hover:file:bg-emerald-600 cursor-pointer">
+                        <button type="submit" id="lynxSubmitBtn" class="w-full sm:w-auto bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white px-8 py-2.5 rounded-lg font-black text-xs uppercase tracking-widest whitespace-nowrap shadow-lg transition">🚀 PROSES LYNX</button>
+                    </div>
+                    <div id="lynxPdfStatus" class="hidden text-xs font-bold px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-emerald-300"></div>
                 </form>
             </div>
         </div>
@@ -711,6 +715,169 @@
                     }
                 }
             });
+
+            // FinishLynx PDF parser (lazy-loads pdf.js only when a .pdf file is chosen)
+            const lynxForm = document.getElementById('lynxImportForm');
+            const lynxFileInput = document.getElementById('lynxFileInput');
+            const lynxPdfRowsInput = document.getElementById('lynxPdfRowsInput');
+            const lynxPdfStatus = document.getElementById('lynxPdfStatus');
+            const lynxSubmitBtn = document.getElementById('lynxSubmitBtn');
+
+            if (lynxForm && lynxFileInput && lynxPdfRowsInput && lynxPdfStatus && lynxSubmitBtn) {
+                let pdfJsPromise = null;
+                let lynxParsingPdf = false;
+                const PDFJS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js';
+                const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+                const setLynxStatus = (message, isError = false) => {
+                    if (!message) {
+                        lynxPdfStatus.classList.add('hidden');
+                        lynxPdfStatus.textContent = '';
+                        return;
+                    }
+                    lynxPdfStatus.textContent = message;
+                    lynxPdfStatus.classList.remove('hidden', 'text-emerald-300', 'text-amber-300', 'text-rose-300', 'border-rose-500/50', 'border-slate-700');
+                    lynxPdfStatus.classList.add(isError ? 'text-rose-300' : 'text-emerald-300', isError ? 'border-rose-500/50' : 'border-slate-700');
+                };
+
+                const ensurePdfJs = () => {
+                    if (window.pdfjsLib) {
+                        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+                        return Promise.resolve(window.pdfjsLib);
+                    }
+                    if (!pdfJsPromise) {
+                        pdfJsPromise = new Promise((resolve, reject) => {
+                            const s = document.createElement('script');
+                            s.src = PDFJS_SRC;
+                            s.onload = () => {
+                                if (!window.pdfjsLib) return reject(new Error('pdf.js gagal dimuat.'));
+                                window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+                                resolve(window.pdfjsLib);
+                            };
+                            s.onerror = () => reject(new Error('Gagal memuat library pdf.js dari CDN.'));
+                            document.head.appendChild(s);
+                        });
+                    }
+                    return pdfJsPromise;
+                };
+
+                const normHeader = (txt) => txt.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+                const extractLynxRowsFromPdf = async (file) => {
+                    const pdfjsLib = await ensurePdfJs();
+                    const buf = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+                    const allRows = [];
+                    let activeCols = null;
+
+                    for (let p = 1; p <= pdf.numPages; p++) {
+                        const page = await pdf.getPage(p);
+                        const content = await page.getTextContent();
+                        const items = content.items
+                            .map((it) => ({
+                                str: (it.str || '').trim(),
+                                x: it.transform ? it.transform[4] : 0,
+                                y: it.transform ? it.transform[5] : 0,
+                                w: it.width || 0
+                            }))
+                            .filter((it) => it.str !== '');
+
+                        items.sort((a, b) => (Math.abs(b.y - a.y) > 3 ? b.y - a.y : a.x - b.x));
+
+                        const lines = [];
+                        for (const it of items) {
+                            const last = lines[lines.length - 1];
+                            if (last && Math.abs(last.y - it.y) <= 3.5) {
+                                last.items.push(it);
+                            } else {
+                                lines.push({ y: it.y, items: [it] });
+                            }
+                        }
+
+                        for (const line of lines) {
+                            line.items.sort((a, b) => a.x - b.x);
+                            const tokens = line.items.map((it) => ({
+                                ...it,
+                                center: it.x + it.w / 2,
+                                key: normHeader(it.str)
+                            }));
+
+                            const hasPlace = tokens.some((t) => ['place', 'pos', 'rk', 'rank'].includes(t.key));
+                            const hasTime = tokens.some((t) => ['time', 'result', 'waktu', 'mark', 'nettime'].includes(t.key));
+
+                            if (hasPlace && hasTime) {
+                                activeCols = tokens.slice().sort((a, b) => a.center - b.center);
+                                allRows.push(activeCols.map((c) => c.str));
+                                continue;
+                            }
+
+                            if (activeCols && activeCols.length >= 2) {
+                                const row = new Array(activeCols.length).fill('');
+                                for (const tok of tokens) {
+                                    let bestIdx = 0;
+                                    let bestDist = Infinity;
+                                    for (let i = 0; i < activeCols.length; i++) {
+                                        const dist = Math.abs(tok.center - activeCols[i].center);
+                                        if (dist < bestDist) {
+                                            bestDist = dist;
+                                            bestIdx = i;
+                                        }
+                                    }
+                                    row[bestIdx] = row[bestIdx] ? `${row[bestIdx]} ${tok.str}` : tok.str;
+                                }
+                                if (row.some((cell) => cell !== '')) {
+                                    allRows.push(row);
+                                }
+                            } else {
+                                allRows.push(tokens.map((t) => t.str));
+                            }
+                        }
+                    }
+                    return allRows;
+                };
+
+                lynxFileInput.addEventListener('change', async () => {
+                    lynxPdfRowsInput.value = '';
+                    lynxSubmitBtn.disabled = false;
+                    const file = lynxFileInput.files && lynxFileInput.files[0];
+                    if (!file) {
+                        setLynxStatus('');
+                        return;
+                    }
+                    if (!file.name.toLowerCase().endsWith('.pdf')) {
+                        setLynxStatus('');
+                        return;
+                    }
+
+                    lynxParsingPdf = true;
+                    lynxSubmitBtn.disabled = true;
+                    setLynxStatus(`Membaca PDF "${file.name}"...`);
+
+                    try {
+                        const rows = await extractLynxRowsFromPdf(file);
+                        if (!rows.length) {
+                            setLynxStatus('PDF tidak berisi teks tabel FinishLynx yang bisa dibaca.', true);
+                            return;
+                        }
+                        lynxPdfRowsInput.value = JSON.stringify(rows);
+                        lynxSubmitBtn.disabled = false;
+                        setLynxStatus(`PDF siap diproses: ${rows.length} baris tabel terdeteksi. Klik PROSES LYNX untuk melanjutkan.`);
+                    } catch (err) {
+                        setLynxStatus(`Gagal membaca PDF: ${err && err.message ? err.message : 'Error tidak diketahui'}`, true);
+                    } finally {
+                        lynxParsingPdf = false;
+                    }
+                });
+
+                lynxForm.addEventListener('submit', (e) => {
+                    const file = lynxFileInput.files && lynxFileInput.files[0];
+                    if (!file || !file.name.toLowerCase().endsWith('.pdf')) return;
+                    if (lynxParsingPdf || !lynxPdfRowsInput.value) {
+                        e.preventDefault();
+                        setLynxStatus(lynxParsingPdf ? 'Tunggu sebentar, PDF masih sedang dibaca...' : 'Data PDF belum terbaca. Silakan pilih ulang file PDF FinishLynx.', true);
+                    }
+                });
+            }
         });
         </script>
         

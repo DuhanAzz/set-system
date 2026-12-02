@@ -1012,220 +1012,189 @@ class RollResultController extends Controller {
     }
 
     public function import_lynx() {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['lynx_csv'])) {
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_FILES['lynx_csv']) || !empty($_POST['lynx_pdf_rows']))) {
             $db = Database::getInstance()->getConnection();
-            $eventId = $_SESSION['roll_admin_active_event_id'] ?? 0;
-            $classId = $_POST['race_class_id'] ?? 0;
+            $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+            $classId = (int)($_POST['race_class_id'] ?? 0);
             $round = $_POST['round'] ?? 'Kualifikasi';
 
-            if ($eventId > 0 && $classId > 0 && $_FILES['lynx_csv']['error'] == UPLOAD_ERR_OK) {
-                // Cek apakah relay
+            $rawPdfJson = trim((string)($_POST['lynx_pdf_rows'] ?? ''));
+            $hasPdfPayload = ($rawPdfJson !== '');
+            $hasFileUpload = isset($_FILES['lynx_csv']) && ($_FILES['lynx_csv']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK;
+
+            if ($eventId > 0 && $classId > 0 && ($hasPdfPayload || $hasFileUpload)) {
                 $stmtC = $db->prepare("SELECT d.distance_name FROM roll_event_details ed LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id WHERE ed.id = ?");
                 $stmtC->execute([$classId]);
                 $distName = $stmtC->fetchColumn() ?: '';
-                $isRelay = stripos($distName, 'Relay') !== false || stripos($distName, 'Pair') !== false;
+                $dnLower = strtolower($distName);
+                $isRelay = (\App\Helpers\RollTeamHelper::classifyDistance($distName) !== null);
+                $isPtp = (strpos($dnLower, 'ptp') !== false || strpos($dnLower, 'point') !== false);
 
-                $filename = strtolower($_FILES['lynx_csv']['name']);
-                $ext = pathinfo($filename, PATHINFO_EXTENSION);
-                $isExcel = ($ext === 'xlsx' || $ext === 'xls');
-                
                 $rowsToProcess = [];
-                if ($isExcel) {
-                    require_once __DIR__ . '/../../../Core/SimpleXLSX.php';
-                    if ( $xlsx = \Shuchkin\SimpleXLSX::parse($_FILES['lynx_csv']['tmp_name']) ) {
-                        $rowsToProcess = $xlsx->rows();
-                    } else {
-                        $_SESSION['flash_message'] = "Gagal membaca file Excel: " . \Shuchkin\SimpleXLSX::parseError();
+                if ($hasPdfPayload) {
+                    $decoded = json_decode($rawPdfJson, true);
+                    if (!is_array($decoded) || empty($decoded)) {
+                        $_SESSION['flash_message'] = "Data tabel dari PDF FinishLynx kosong atau tidak terbaca.";
                         $_SESSION['flash_type'] = "error";
                         header("Location: " . getenv('APP_URL') . "/roll/admin/results?race_class_id={$classId}&round=" . urlencode($round));
                         exit;
                     }
+                    $rowsToProcess = $decoded;
                 } else {
-                    $file = fopen($_FILES['lynx_csv']['tmp_name'], 'r');
-                    while (($lineStr = fgets($file)) !== false) {
-                        $lineStr = trim($lineStr);
-                        if (empty($lineStr)) continue;
-                        
-                        $delimiter = (strpos($lineStr, ';') !== false && strpos($lineStr, ',') === false) ? ';' : ',';
-                        $rowsToProcess[] = str_getcsv($lineStr, $delimiter);
+                    $filename = strtolower($_FILES['lynx_csv']['name']);
+                    $ext = pathinfo($filename, PATHINFO_EXTENSION);
+                    if ($ext === 'pdf') {
+                        $_SESSION['flash_message'] = "File PDF belum selesai dibaca oleh browser. Pastikan JavaScript aktif lalu tunggu pesan 'PDF terbaca' muncul sebelum menekan PROSES LYNX.";
+                        $_SESSION['flash_type'] = "error";
+                        header("Location: " . getenv('APP_URL') . "/roll/admin/results?race_class_id={$classId}&round=" . urlencode($round));
+                        exit;
                     }
-                    fclose($file);
+                    $isExcel = ($ext === 'xlsx' || $ext === 'xls');
+                    if ($isExcel) {
+                        require_once __DIR__ . '/../../../Core/SimpleXLSX.php';
+                        if ($xlsx = \Shuchkin\SimpleXLSX::parse($_FILES['lynx_csv']['tmp_name'])) {
+                            $rowsToProcess = $xlsx->rows();
+                        } else {
+                            $_SESSION['flash_message'] = "Gagal membaca file Excel: " . \Shuchkin\SimpleXLSX::parseError();
+                            $_SESSION['flash_type'] = "error";
+                            header("Location: " . getenv('APP_URL') . "/roll/admin/results?race_class_id={$classId}&round=" . urlencode($round));
+                            exit;
+                        }
+                    } else {
+                        $file = fopen($_FILES['lynx_csv']['tmp_name'], 'r');
+                        while (($lineStr = fgets($file)) !== false) {
+                            $lineStr = trim($lineStr);
+                            if (empty($lineStr)) continue;
+                            $delimiter = (strpos($lineStr, ';') !== false && strpos($lineStr, ',') === false) ? ';' : ',';
+                            $rowsToProcess[] = str_getcsv($lineStr, $delimiter);
+                        }
+                        fclose($file);
+                    }
                 }
 
                 $db->beginTransaction();
                 try {
-                    $headerFound = false;
+                    $parsed = \App\Helpers\RollMedalHelper::parseLynxTableRows($rowsToProcess);
+                    if (empty($parsed['header_found'])) {
+                        throw new \Exception("File yang diunggah tidak memiliki header format FinishLynx (Place / Id / Affiliation / Time). Pastikan file berasal dari ekspor FinishLynx.");
+                    }
+
                     $matchedCount = 0;
-                    $idxBib = 1;
-                    $idxTime = 5;
-                    $idxAffiliation = 4;
-                    
-                    foreach ($rowsToProcess as $data) {
-                        // Normalize poorly formatted files where everything is in column A separated by spaces
-                        if (is_array($data) && count($data) === 1 && !empty($data[0])) {
-                            $split = preg_split('/\s{2,}/', trim($data[0]));
-                            if (count($split) >= 2) {
-                                $data = $split;
-                            }
-                        }
+                    $bibLookup = \App\Helpers\RollTeamHelper::buildEventBibLookup($db, $eventId);
 
-                        if (!$headerFound) {
-                            $col0 = strtolower(trim($data[0] ?? ''));
-                            $col1 = strtolower(trim($data[1] ?? ''));
-                            
-                            $isHeader = false;
-                            // Check for Place and Id/Bib in the first two columns
-                            if (strpos($col0, 'place') !== false && (strpos($col1, 'id') !== false || strpos($col1, 'bib') !== false)) {
-                                $isHeader = true;
-                            } else {
-                                // Fallback: sometimes columns get shifted or joined
-                                $lineRaw = strtolower(implode(',', $data));
-                                if (strpos($lineRaw, 'place') !== false && (strpos($lineRaw, 'id') !== false || strpos($lineRaw, 'bib') !== false)) {
-                                    $isHeader = true;
-                                }
-                            }
-                            
-                            if ($isHeader) {
-                                $headerFound = true;
-                                foreach ($data as $idx => $val) {
-                                    $valLower = strtolower(trim($val));
-                                    if ($valLower === 'id' || strpos($valLower, 'bib') !== false) {
-                                        $idxBib = $idx;
-                                    } elseif (strpos($valLower, 'time') !== false) {
-                                        $idxTime = $idx;
-                                    } elseif (strpos($valLower, 'affiliation') !== false || strpos($valLower, 'heat') !== false) {
-                                        $idxAffiliation = $idx;
-                                    }
-                                }
-                            }
-                            continue;
-                        }
-                        
-                        // Kolom Lynx: Place, Id(BIB), First Name, Last Name, Affiliation(Heat), Time (index dinamis)
-                        if (count($data) < 2) continue;
-                        
-                        $bib = trim($data[$idxBib] ?? '');
-                        if (empty($bib)) continue;
-                        
-                        $bibOriginal = $bib;
-                        $bibPadded = str_pad($bib, 3, '0', STR_PAD_LEFT);
-                        $bibLtrim = ltrim($bib, '0');
-                        if ($bibLtrim === '') $bibLtrim = '0'; // Handle '000' case
-                        
-                        $rawTime = trim($data[$idxTime] ?? '');
-                        $rawTimeLower = strtolower($rawTime);
-                        $status = 'OK';
-                        
-                        if (empty($rawTime) || $rawTimeLower === 'dns' || $rawTimeLower === 'dnf' || $rawTimeLower === 'dsq') {
-                            $time = '00.00.000';
-                            $status = empty($rawTime) ? 'DNF' : strtoupper($rawTime);
-                        } else {
-                            // Format Lynx seringkali: 1:37.675 atau 9.456 atau 12:34.567
-                            // Ubah titik dua (:) menjadi titik (.) agar sama
-                            // Hapus asterisk (*) jika ada
-                            $rawTime = str_replace('*', '', $rawTime);
-                            $timeStr = str_replace(':', '.', $rawTime);
-                            $parts = explode('.', $timeStr);
-                            
-                            if (count($parts) === 3) {
-                                // mm.ss.ms (e.g. 1.37.675 -> 01.37.675)
-                                $mm = str_pad($parts[0], 2, '0', STR_PAD_LEFT);
-                                $ss = str_pad($parts[1], 2, '0', STR_PAD_LEFT);
-                                $ms = str_pad(substr($parts[2], 0, 3), 3, '0', STR_PAD_RIGHT);
-                                $time = "$mm.$ss.$ms";
-                            } elseif (count($parts) === 2) {
-                                // ss.ms (e.g. 45.123 -> 00.45.123)
-                                $ss = str_pad($parts[0], 2, '0', STR_PAD_LEFT);
-                                $ms = str_pad(substr($parts[1], 0, 3), 3, '0', STR_PAD_RIGHT);
-                                $time = "00.$ss.$ms";
-                            } else {
-                                // Default/Fallback (hanya deteksi angka)
-                                $time = '00.00.000';
-                            }
-                        }
+                    foreach ($parsed['entries'] as $entry) {
+                        $bibOriginal = trim((string)$entry['bib']);
+                        $bibDigits = ltrim($bibOriginal, '0');
+                        if ($bibDigits === '') $bibDigits = '0';
+                        $bibPadded = str_pad($bibDigits, 3, '0', STR_PAD_LEFT);
 
-                        $heatNo = trim($data[4] ?? '');
-                        $heat = !empty($heatNo) ? "Heat " . ltrim($heatNo, 'Heat ') : '';
-
-                        // Find skater by bib (checking all padding variations)
                         $stmtS = $db->prepare("
-                            SELECT skater_id 
-                            FROM roll_entries 
-                            WHERE event_id = ? AND race_class_id = ? 
+                            SELECT skater_id
+                            FROM roll_entries
+                            WHERE event_id = ? AND race_class_id = ?
                               AND (bib_number = ? OR bib_number = ? OR bib_number = ?)
+                            LIMIT 1
                         ");
-                        $stmtS->execute([$eventId, $classId, $bibOriginal, $bibPadded, $bibLtrim]);
+                        $stmtS->execute([$eventId, $classId, $bibOriginal, $bibPadded, $bibDigits]);
                         $skater = $stmtS->fetch(PDO::FETCH_ASSOC);
-                        
-                        if ($skater) {
-                            $matchedCount++;
-                            $skaterId = $skater['skater_id'];
-                            
-                            // 1. Get heat from peloton as source of truth
-                            $stmtP = $db->prepare("SELECT heat_name FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ?");
-                            $stmtP->execute([$eventId, $classId, $skaterId, $round]);
-                            $dbHeat = $stmtP->fetchColumn();
-                            
-                            if ($dbHeat) {
-                                $heat = $dbHeat;
-                            } else {
-                                // 2. Fallback to Lynx data if it looks like a heat name
-                                $heatNo = trim($data[$idxAffiliation] ?? '');
-                                if (stripos($heatNo, 'heat') !== false) {
-                                    $heat = "Heat " . trim(str_ireplace('heat', '', $heatNo));
-                                } else {
-                                    $heat = 'Heat 1';
-                                }
-                            }
-                            
-                            $membersToProcess = [];
-                            if ($isRelay) {
-                                $stmtTeam = $db->prepare("
-                                    SELECT p.skater_id, r.id as result_id
-                                    FROM roll_pelotons p
-                                    JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
-                                    JOIN roll_skaters s ON p.skater_id = s.id
-                                    LEFT JOIN roll_clubs c ON s.club_id = c.id
-                                    LEFT JOIN roll_event_results r ON p.skater_id = r.skater_id AND p.race_class_id = r.race_class_id AND p.event_id = r.event_id AND p.heat_name = r.heat_name AND p.round = r.round
-                                    WHERE p.event_id = ? AND p.race_class_id = ? AND p.heat_name = ? AND p.round = ?
-                                      AND COALESCE(NULLIF(e.team_name, ''), c.club_name, e.bib_number) = (
-                                          SELECT COALESCE(NULLIF(e2.team_name, ''), c2.club_name, e2.bib_number)
-                                          FROM roll_entries e2
-                                          JOIN roll_skaters s2 ON e2.skater_id = s2.id
-                                          LEFT JOIN roll_clubs c2 ON s2.club_id = c2.id
-                                          WHERE e2.skater_id = ? AND e2.race_class_id = ?
-                                      )
-                                ");
-                                $stmtTeam->execute([$eventId, $classId, $heat, $round, $skaterId, $classId]);
-                                $membersToProcess = $stmtTeam->fetchAll(PDO::FETCH_ASSOC);
-                            } else {
-                                $stmtR = $db->prepare("SELECT id FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ?");
-                                $stmtR->execute([$eventId, $classId, $skaterId, $round]);
-                                $resRow = $stmtR->fetch(PDO::FETCH_ASSOC);
-                                $membersToProcess = [['skater_id' => $skaterId, 'result_id' => $resRow['id'] ?? null]];
-                            }
-                            
-                            foreach ($membersToProcess as $mem) {
-                                if (!empty($mem['result_id'])) {
-                                    $stmtUpd = $db->prepare("UPDATE roll_event_results SET time = ?, status = ? WHERE id = ?");
-                                    $stmtUpd->execute([$time, $status, $mem['result_id']]);
-                                } else {
-                                    $stmtIns = $db->prepare("INSERT INTO roll_event_results (event_id, race_class_id, round, skater_id, heat_name, time, status, is_official) VALUES (?, ?, ?, ?, ?, ?, ?, 0)");
-                                    $stmtIns->execute([$eventId, $classId, $round, $mem['skater_id'], $heat, $time, $status]);
+
+                        // Fallback bila BIB di baris Relay masih kosong (ambil dari lookup event)
+                        if (!$skater) {
+                            $stmtClsEnts = $db->prepare("SELECT e.skater_id, e.bib_number, s.skater_name FROM roll_entries e JOIN roll_skaters s ON e.skater_id = s.id WHERE e.event_id = ? AND e.race_class_id = ?");
+                            $stmtClsEnts->execute([$eventId, $classId]);
+                            foreach ($stmtClsEnts->fetchAll(PDO::FETCH_ASSOC) as $ce) {
+                                $effBib = \App\Helpers\RollTeamHelper::resolveBibFromLookup($ce, $bibLookup);
+                                if ($effBib !== '' && ltrim($effBib, '0') === $bibDigits) {
+                                    $skater = ['skater_id' => (int)$ce['skater_id']];
+                                    break;
                                 }
                             }
                         }
-                    }
-                    
-                    if (!$headerFound) {
-                        throw new \Exception("File yang diunggah tidak memiliki header format FinishLynx (Place;Id;...). Pastikan Anda mengekspor file yang benar dari kamera.");
+
+                        if (!$skater) continue;
+
+                        $matchedCount++;
+                        $skaterId = (int)$skater['skater_id'];
+                        $time = $entry['time'];
+                        $status = $entry['status'];
+                        $rankVal = $entry['rank'];
+                        $pointVal = ($isPtp && $entry['point'] !== null) ? $entry['point'] : null;
+
+                        $stmtP = $db->prepare("SELECT heat_name FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ?");
+                        $stmtP->execute([$eventId, $classId, $skaterId, $round]);
+                        $dbHeat = $stmtP->fetchColumn();
+
+                        if ($dbHeat) {
+                            $heat = $dbHeat;
+                        } else {
+                            $heatNo = trim((string)($entry['heat'] ?? ''));
+                            if (stripos($heatNo, 'final') !== false && $round === 'Final') {
+                                $heat = 'Final';
+                            } elseif (stripos($heatNo, 'heat') !== false) {
+                                $heat = "Heat " . trim(str_ireplace('heat', '', $heatNo));
+                            } else {
+                                $heat = ($round === 'Final') ? 'Final' : 'Heat 1';
+                            }
+                        }
+
+                        $membersToProcess = [];
+                        if ($isRelay) {
+                            $stmtTeam = $db->prepare("
+                                SELECT p.skater_id, r.id as result_id, r.status as cur_status, r.rank as cur_rank, r.point as cur_point
+                                FROM roll_pelotons p
+                                JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                                JOIN roll_skaters s ON p.skater_id = s.id
+                                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                                LEFT JOIN roll_event_results r ON p.skater_id = r.skater_id AND p.race_class_id = r.race_class_id AND p.event_id = r.event_id AND p.heat_name = r.heat_name AND p.round = r.round
+                                WHERE p.event_id = ? AND p.race_class_id = ? AND p.heat_name = ? AND p.round = ?
+                                  AND COALESCE(NULLIF(e.team_group_id, ''), NULLIF(e.team_name, ''), c.club_name, e.bib_number) = (
+                                      SELECT COALESCE(NULLIF(e2.team_group_id, ''), NULLIF(e2.team_name, ''), c2.club_name, e2.bib_number)
+                                      FROM roll_entries e2
+                                      JOIN roll_skaters s2 ON e2.skater_id = s2.id
+                                      LEFT JOIN roll_clubs c2 ON COALESCE(NULLIF(e2.club_id, 0), s2.club_id) = c2.id
+                                      WHERE e2.skater_id = ? AND e2.race_class_id = ? AND e2.event_id = ?
+                                      LIMIT 1
+                                  )
+                            ");
+                            $stmtTeam->execute([$eventId, $classId, $heat, $round, $skaterId, $classId, $eventId]);
+                            $membersToProcess = $stmtTeam->fetchAll(PDO::FETCH_ASSOC);
+                        } else {
+                            $stmtR = $db->prepare("SELECT id as result_id, status as cur_status, rank as cur_rank, point as cur_point FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ?");
+                            $stmtR->execute([$eventId, $classId, $skaterId, $round]);
+                            $resRow = $stmtR->fetch(PDO::FETCH_ASSOC);
+                            $membersToProcess = [[
+                                'skater_id'  => $skaterId,
+                                'result_id'  => $resRow['result_id'] ?? null,
+                                'cur_status' => $resRow['cur_status'] ?? 'OK',
+                                'cur_rank'   => $resRow['cur_rank'] ?? null,
+                                'cur_point'  => $resRow['cur_point'] ?? null,
+                            ]];
+                        }
+
+                        foreach ($membersToProcess as $mem) {
+                            $existingStatus = trim((string)($mem['cur_status'] ?? 'OK'));
+                            $finalStatus = $status;
+                            if (!empty($entry['keep_status_if_existing']) && $existingStatus !== '') {
+                                $finalStatus = $existingStatus;
+                            } elseif ($status === 'OK' && in_array(strtoupper($existingStatus), ['FS 1', 'FS'], true)) {
+                                // Pertahankan catatan FS 1 apabila sudah ada di hasil babak ini
+                                $finalStatus = 'FS 1';
+                            }
+                            $finalRank = $rankVal !== null ? $rankVal : ($mem['cur_rank'] ?? null);
+                            $finalPoint = $pointVal !== null ? $pointVal : (int)($mem['cur_point'] ?? 0);
+
+                            if (!empty($mem['result_id'])) {
+                                $stmtUpd = $db->prepare("UPDATE roll_event_results SET time = ?, status = ?, rank = ?, point = ? WHERE id = ?");
+                                $stmtUpd->execute([$time, $finalStatus, $finalRank, $finalPoint, $mem['result_id']]);
+                            } else {
+                                $stmtIns = $db->prepare("INSERT INTO roll_event_results (event_id, race_class_id, round, skater_id, heat_name, time, rank, point, status, is_official) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)");
+                                $stmtIns->execute([$eventId, $classId, $round, $mem['skater_id'], $heat, $time, $finalRank, $finalPoint, $finalStatus]);
+                            }
+                        }
                     }
 
-                    if (isset($file) && is_resource($file)) {
-                        fclose($file);
-                    }
                     $db->commit();
-                    
+
                     if ($matchedCount === 0) {
                         $_SESSION['flash_message'] = "File berhasil dibaca, tetapi TIDAK ADA BIB yang cocok di kelas ini. Apakah Anda yakin ini file untuk kelas yang benar?";
                         $_SESSION['flash_type'] = "warning";
@@ -1234,8 +1203,7 @@ class RollResultController extends Controller {
                         $_SESSION['flash_type'] = "success";
                     }
                 } catch (\Exception $e) {
-                    if (isset($file) && is_resource($file)) fclose($file);
-                    $db->rollBack();
+                    if ($db->inTransaction()) $db->rollBack();
                     $_SESSION['flash_message'] = "Gagal memproses file Lynx: " . $e->getMessage();
                     $_SESSION['flash_type'] = "error";
                 }

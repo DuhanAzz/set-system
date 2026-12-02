@@ -150,6 +150,203 @@ class RollMedalHelper {
         return "ORDER BY {$heatPrefix}{$statusCase}, {$emptyTimeCase}, REPLACE(r.time, ':', '.') ASC, {$emptyRankCase}, r.rank ASC, {$heatTie}";
     }
 
+    /**
+     * Parse waktu & status dari keluaran FinishLynx (CSV, Excel, atau PDF).
+     * Mendukung format 15.132, 1:37.675, NT, DNS, DNF, DSQ/DQ, serta kolom Place.
+     */
+    public static function parseLynxTimeAndStatus(?string $rawTime, ?string $rawPlace = null): array {
+        $timeRaw = trim((string)$rawTime);
+        $timeClean = str_replace('*', '', $timeRaw);
+        $timeUpper = strtoupper($timeClean);
+        $placeTrim = trim((string)$rawPlace);
+        $placeUpper = strtoupper($placeTrim);
+        $rank = (ctype_digit($placeTrim) && (int)$placeTrim > 0) ? (int)$placeTrim : null;
+
+        if (in_array($placeUpper, ['DNS', 'DNF', 'DSQ', 'DQ', 'SCR', 'ELIM'], true)) {
+            $st = ($placeUpper === 'DSQ') ? 'DQ' : (($placeUpper === 'SCR') ? 'DNS' : $placeUpper);
+            return ['time' => '00.00.000', 'status' => $st, 'rank' => null, 'keep_status_if_existing' => false];
+        }
+
+        if (in_array($timeUpper, ['DNS', 'DNF', 'DSQ', 'DQ', 'SCR', 'ELIM'], true)) {
+            $st = ($timeUpper === 'DSQ') ? 'DQ' : (($timeUpper === 'SCR') ? 'DNS' : $timeUpper);
+            return ['time' => '00.00.000', 'status' => $st, 'rank' => null, 'keep_status_if_existing' => false];
+        }
+
+        if ($timeUpper === 'NT') {
+            return [
+                'time' => '00.00.000',
+                'status' => 'OK',
+                'rank' => $rank,
+                'keep_status_if_existing' => ($rank === null),
+            ];
+        }
+
+        if ($timeClean === '') {
+            return [
+                'time' => '00.00.000',
+                'status' => ($rank !== null) ? 'OK' : 'DNF',
+                'rank' => $rank,
+                'keep_status_if_existing' => false,
+            ];
+        }
+
+        $normalized = str_replace(':', '.', $timeClean);
+        $parts = explode('.', $normalized);
+        if (count($parts) === 3 && is_numeric($parts[0]) && is_numeric($parts[1])) {
+            $mm = str_pad((string)(int)$parts[0], 2, '0', STR_PAD_LEFT);
+            $ss = str_pad((string)(int)$parts[1], 2, '0', STR_PAD_LEFT);
+            $ms = str_pad(substr(preg_replace('/\D/', '', $parts[2]) ?? '', 0, 3), 3, '0', STR_PAD_RIGHT);
+            return ['time' => "{$mm}.{$ss}.{$ms}", 'status' => 'OK', 'rank' => $rank, 'keep_status_if_existing' => false];
+        }
+        if (count($parts) === 2 && is_numeric($parts[0])) {
+            $ss = str_pad((string)(int)$parts[0], 2, '0', STR_PAD_LEFT);
+            $ms = str_pad(substr(preg_replace('/\D/', '', $parts[1]) ?? '', 0, 3), 3, '0', STR_PAD_RIGHT);
+            return ['time' => "00.{$ss}.{$ms}", 'status' => 'OK', 'rank' => $rank, 'keep_status_if_existing' => false];
+        }
+
+        return ['time' => '00.00.000', 'status' => 'OK', 'rank' => $rank, 'keep_status_if_existing' => true];
+    }
+
+    /**
+     * Ekstrak daftar hasil FinishLynx dari tabel mentah (CSV / XLSX / hasil parse PDF).
+     * Mendukung header standar (`Place, Id/Bib, ..., Time`) maupun header PDF Lynx (`Place, Name, Affiliation, Time, Points`)
+     * di mana BIB berada bersama heat di kolom Affiliation (mis. "97 Final").
+     */
+    public static function parseLynxTableRows(array $rowsToProcess): array {
+        $headerFound = false;
+        $idxPlace = 0;
+        $idxBib = null;
+        $idxAffiliation = null;
+        $idxTime = null;
+        $idxPoints = null;
+        $entries = [];
+
+        foreach ($rowsToProcess as $data) {
+            if (!is_array($data)) continue;
+            if (count($data) === 1 && !empty($data[0])) {
+                $split = preg_split('/\s{2,}/', trim((string)$data[0]));
+                if (is_array($split) && count($split) >= 2) {
+                    $data = $split;
+                }
+            }
+
+            $joinedLower = strtolower(trim(implode(' ', array_map('strval', $data))));
+            if ($joinedLower === '') continue;
+
+            // Cek header (juga menangani header berulang di halaman PDF ke-2 dst.)
+            $isHeaderRow = false;
+            $hasPlace = false;
+            $hasTime = false;
+            $hasIdOrAffil = false;
+            foreach ($data as $cell) {
+                $c = strtolower(trim((string)$cell));
+                if (strpos($c, 'place') !== false) $hasPlace = true;
+                if (strpos($c, 'time') !== false) $hasTime = true;
+                if ($c === 'id' || strpos($c, 'bib') !== false || strpos($c, 'affiliation') !== false || strpos($c, 'heat') !== false) {
+                    $hasIdOrAffil = true;
+                }
+            }
+            if ($hasPlace && ($hasTime || $hasIdOrAffil)) {
+                $isHeaderRow = true;
+            }
+
+            if ($isHeaderRow) {
+                $headerFound = true;
+                $idxPlace = 0;
+                $idxBib = null;
+                $idxAffiliation = null;
+                $idxTime = null;
+                $idxPoints = null;
+                foreach ($data as $idx => $val) {
+                    $v = strtolower(trim((string)$val));
+                    if (strpos($v, 'place') !== false) {
+                        $idxPlace = $idx;
+                    } elseif ($v === 'id' || strpos($v, 'bib') !== false) {
+                        $idxBib = $idx;
+                    } elseif (strpos($v, 'affiliation') !== false || strpos($v, 'heat') !== false) {
+                        $idxAffiliation = $idx;
+                    } elseif (strpos($v, 'time') !== false) {
+                        $idxTime = $idx;
+                    } elseif (strpos($v, 'point') !== false || $v === 'pts') {
+                        $idxPoints = $idx;
+                    }
+                }
+                continue;
+            }
+
+            if (!$headerFound || count($data) < 2) continue;
+
+            // Abaikan baris footer/metadata PDF Lynx
+            if (strpos($joinedLower, 'copyright') !== false || preg_match('/^page\s+\d+\s+of\s+\d+/', $joinedLower)) {
+                continue;
+            }
+
+            $rawPlace = trim((string)($data[$idxPlace] ?? ''));
+            $bib = $idxBib !== null ? trim((string)($data[$idxBib] ?? '')) : '';
+            $affilRaw = $idxAffiliation !== null ? trim((string)($data[$idxAffiliation] ?? '')) : '';
+            $heatHint = $affilRaw;
+
+            if ($bib !== '' && preg_match('/^(\d+)\s+([A-Za-z].*)$/', $bib, $bm)) {
+                $bib = $bm[1];
+                if ($heatHint === '') $heatHint = trim($bm[2]);
+            }
+
+            // Pada template PDF Lynx, BIB sering berada di kolom Affiliation (mis. "97 Final" atau "97 Heat 1")
+            if ($bib === '' && $affilRaw !== '') {
+                if (preg_match('/^(\d+)\s*(.*)$/', $affilRaw, $m)) {
+                    $bib = $m[1];
+                    $heatHint = trim($m[2]);
+                }
+            }
+
+            // Fallback pencarian BIB/Time bila kolom bergeser saat parsing spasi
+            if ($bib === '') {
+                foreach ($data as $idx => $cell) {
+                    if ($idx === $idxPlace || $idx === $idxTime || $idx === $idxPoints) continue;
+                    $cTrim = trim((string)$cell);
+                    if (preg_match('/^(\d{1,4})(?:\s+(.+))?$/', $cTrim, $m)) {
+                        $bib = $m[1];
+                        if (!empty($m[2])) $heatHint = trim($m[2]);
+                        break;
+                    }
+                }
+            }
+            if ($bib === '' || !preg_match('/\d/', $bib)) continue;
+
+            $rawTime = $idxTime !== null ? trim((string)($data[$idxTime] ?? '')) : '';
+            if ($rawTime === '' && ($idxTime === null || !isset($data[$idxTime]))) {
+                foreach ($data as $idx => $cell) {
+                    if ($idx === $idxPlace) continue;
+                    $cTrim = trim((string)$cell);
+                    if (preg_match('/^(?:NT|DNS|DNF|DSQ|DQ|SCR|(?:\d+[:.])?\d+\.\d+\*?)$/i', $cTrim)) {
+                        $rawTime = $cTrim;
+                        break;
+                    }
+                }
+            }
+
+            $rawPoints = $idxPoints !== null ? trim((string)($data[$idxPoints] ?? '')) : '';
+            $pointVal = ($rawPoints !== '' && is_numeric($rawPoints)) ? (int)$rawPoints : null;
+
+            $parsed = self::parseLynxTimeAndStatus($rawTime, $rawPlace);
+            $entries[] = [
+                'place'                   => $rawPlace,
+                'bib'                     => $bib,
+                'heat'                    => $heatHint,
+                'time'                    => $parsed['time'],
+                'status'                  => $parsed['status'],
+                'rank'                    => $parsed['rank'],
+                'point'                   => $pointVal,
+                'keep_status_if_existing' => $parsed['keep_status_if_existing'],
+            ];
+        }
+
+        return [
+            'header_found' => $headerFound,
+            'entries'      => $entries,
+        ];
+    }
+
     private static function parseTimeSortable(?string $time): int {
         $t = trim((string)$time);
         if ($t === '' || $t === '00.00.000' || $t === '00:00.000') {
