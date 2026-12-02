@@ -223,7 +223,7 @@ class RollResultController extends Controller {
                 $heatsData[$row['heat_name']][] = $row;
             }
             
-            $stmtCountElim = $db->prepare("SELECT heat_name, COUNT(*) as cnt FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND status != 'OK' GROUP BY heat_name");
+            $stmtCountElim = $db->prepare("SELECT heat_name, COUNT(*) as cnt FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND COALESCE(status, 'OK') NOT IN ('OK', 'FS 1', 'FS') GROUP BY heat_name");
             $stmtCountElim->execute([$eventId, $filter_class_id]);
             $elimData = $stmtCountElim->fetchAll(PDO::FETCH_ASSOC);
             foreach ($elimData as $ed) {
@@ -238,17 +238,13 @@ class RollResultController extends Controller {
                 $stmtFS->execute([$eventId, $filter_class_id, $current_round_name]);
                 $prevFSSkaters = $stmtFS->fetchAll(PDO::FETCH_COLUMN) ?: [];
 
-                // Jika atlet ada di prevFSSkaters dan pada babak ini status masih OK dan belum input waktu,
-                // sinkronkan statusnya agar otomatis muncul FS 1
+                // Bila baris babak ini masih kosong waktunya dan sebelumnya auto-prefill jadi 'FS 1', kembalikan ke 'OK'
+                // agar atlet yang start bersih tidak keliru ter-DQ saat simpan (catatan FS sebelumnya tetap tampil via badge).
                 if (!empty($prevFSSkaters)) {
-                    $stmtSyncFS = $db->prepare("UPDATE roll_event_results SET status = 'FS 1' WHERE event_id = ? AND race_class_id = ? AND round = ? AND skater_id = ? AND status = 'OK' AND (time IS NULL OR time = '' OR time = '00.00.000')");
-                    foreach ($prevFSSkaters as $fsSkaterId) {
-                        $stmtSyncFS->execute([$eventId, $filter_class_id, $current_round_name, $fsSkaterId]);
-                    }
                     foreach ($heatsData as &$hRows) {
                         foreach ($hRows as &$hRow) {
-                            if (in_array($hRow['skater_id'], $prevFSSkaters) && $hRow['status'] === 'OK' && (empty($hRow['time']) || $hRow['time'] === '00.00.000')) {
-                                $hRow['status'] = 'FS 1';
+                            if (in_array($hRow['skater_id'], $prevFSSkaters) && in_array($hRow['status'], ['FS 1', 'FS'], true) && (empty($hRow['time']) || $hRow['time'] === '00.00.000') && empty($hRow['rank'])) {
+                                $hRow['status'] = 'OK';
                             }
                         }
                     }
@@ -375,15 +371,13 @@ class RollResultController extends Controller {
                         $h_name = trim($heat_names[$index] ?? '');
                         if (empty($h_name)) continue;
                         
-                        $curStatus = trim($statuses[$index] ?? 'OK');
-                        // Cek akumulasi false start: jika atlet sudah memiliki FS di babak sebelumnya dan babak ini dapat FS lagi -> otomatis DQ
-                        if (in_array($curStatus, ['FS 1', 'FS'])) {
+                        $rawStatus = trim($statuses[$index] ?? 'OK');
+                        $priorFS = 0;
+                        if (\App\Helpers\RollMedalHelper::isFalseStartStatus($rawStatus)) {
                             $stmtCheckPriorFS->execute([$eventId, $filter_class_id, $s_id, $structural_round]);
                             $priorFS = (int)$stmtCheckPriorFS->fetchColumn();
-                            if ($priorFS >= 1) {
-                                $curStatus = 'DQ';
-                            }
                         }
+                        $curStatus = \App\Helpers\RollMedalHelper::resolveSubmittedResultStatus($rawStatus, $priorFS);
 
                         $isFinishOk = in_array($curStatus, ['OK', 'FS 1', 'FS']);
                         $heatsGrouped[$h_name][] = [
@@ -1302,18 +1296,18 @@ class RollResultController extends Controller {
             $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, p.start_grid ASC";
         } else if ($isPerHeat) {
             if ($raceFormat === 'ELIMINASI') {
-                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.time ASC, p.start_grid ASC";
+                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.time ASC, p.start_grid ASC";
             } else if ($raceFormat === 'DTT') {
-                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, p.start_grid ASC";
+                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, p.start_grid ASC";
             } else {
-                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, r.point DESC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, p.start_grid ASC";
+                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, r.point DESC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, p.start_grid ASC";
             }
         } else if ($raceFormat === 'ELIMINASI') {
-            $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.time ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
+            $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.time ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
         } else if ($raceFormat === 'DTT') {
-            $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
+            $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
         } else {
-            $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, r.point DESC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
+            $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, r.point DESC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
         }
 
         // Ambil semua hasil, lalu urutkan secara global
@@ -1796,10 +1790,7 @@ class RollResultController extends Controller {
                                 $gridIdx + 1
                             ]);
 
-                            $stmtCheckPriorFS->execute([$eventId, $classId, $skaterId]);
-                            $hasPriorFS = ((int)$stmtCheckPriorFS->fetchColumn()) > 0;
-                            $initialStatus = $hasPriorFS ? 'FS 1' : 'OK';
-
+                            // Awal babak baru tetap 'OK' agar tidak ter-DQ palsu saat start bersih; catatan FS sebelumnya tetap dibawa via histori.
                             $stmtInsertResult->execute([
                                 $eventId,
                                 $classId,
@@ -1807,7 +1798,7 @@ class RollResultController extends Controller {
                                 $next_round, // print round name
                                 $skaterId,
                                 $heatName,
-                                $initialStatus
+                                'OK'
                             ]);
                         }
                     }

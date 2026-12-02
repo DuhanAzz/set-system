@@ -649,7 +649,7 @@ class RollExportController extends Controller {
                         SELECT COUNT(*) 
                         FROM roll_event_results r2 
                         WHERE r2.event_id = r.event_id AND r2.race_class_id = r.race_class_id 
-                          AND r2.round = 'Final' AND r2.status = 'OK'
+                          AND r2.round = 'Final' AND COALESCE(r2.status, 'OK') IN ('OK', 'FS 1', 'FS')
                           AND (
                               (COALESCE(LOWER(d.distance_name), '') LIKE '%eliminasi%' AND r2.rank > 0 AND (r.rank IS NULL OR r.rank = 0 OR r2.rank < r.rank OR (r2.rank = r.rank AND CAST(REPLACE(r2.heat_name, 'Heat ', '') AS UNSIGNED) < CAST(REPLACE(r.heat_name, 'Heat ', '') AS UNSIGNED))))
                               OR (COALESCE(LOWER(d.distance_name), '') LIKE '%dtt%' AND (
@@ -680,7 +680,7 @@ class RollExportController extends Controller {
                 FROM roll_event_results r
                 JOIN roll_event_details ed ON r.race_class_id = ed.id
                 LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
-                WHERE r.event_id = ? AND r.round = 'Final' AND r.status = 'OK'
+                WHERE r.event_id = ? AND r.round = 'Final' AND COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS')
                   AND (ed.category_name != 'EKSEBISI' OR ed.category_name IS NULL)
                   AND LOWER(d.distance_name) NOT LIKE '%relay%'
                   AND LOWER(d.distance_name) NOT LIKE '%team%'
@@ -748,11 +748,11 @@ class RollExportController extends Controller {
             foreach ($rounds as $round) {
                 // Logic urutan sama persis dengan print_result
                 if ($raceFormat === 'ELIMINASI') {
-                    $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN '99:99.999' ELSE r.time END ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
+                    $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN '99:99.999' ELSE r.time END ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
                 } else if ($raceFormat === 'DTT') {
-                    $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
+                    $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
                 } else {
-                    $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.point DESC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
+                    $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.point DESC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
                 }
 
                 $stmtResults = $db->prepare("
@@ -770,6 +770,13 @@ class RollExportController extends Controller {
                 $roundResults = $stmtResults->fetchAll(PDO::FETCH_ASSOC);
 
                 if (empty($roundResults)) continue;
+
+                $stmtCheckFSBook = $db->prepare("SELECT COUNT(*) FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND status IN ('FS 1', 'FS')");
+                foreach ($roundResults as &$rr) {
+                    $stmtCheckFSBook->execute([$eventId, $classInfo['id'], $rr['skater_id'] ?? 0]);
+                    $rr['has_fs'] = ((int)$stmtCheckFSBook->fetchColumn() > 0) || in_array($rr['status'] ?? '', ['FS 1', 'FS'], true);
+                }
+                unset($rr);
 
                 $comprehensiveResults[] = [
                     'classInfo' => $classInfo,

@@ -448,8 +448,8 @@
                                         $statusClass = $isRowFS ? 'text-amber-700 bg-amber-100 border-amber-300 font-bold' : ($r['status']!=='OK' ? 'text-red-600 bg-red-100 border-red-200 font-bold' : 'text-slate-500 bg-slate-100 hover:bg-slate-200');
                                     ?>
                                     <select name="status[]" class="input-status <?= $statusClass ?>" onchange="handleStatusChange(this, '<?= $r['skater_id'] ?>')">
-                                        <?php foreach(['OK', 'FS 1', 'DNS', 'DNF', 'DQ', 'ELIM'] as $s): ?>
-                                            <option value="<?= $s ?>" <?= ($r['status'] === $s || ($s === 'FS 1' && $r['status'] === 'FS')) ? 'selected' : '' ?> <?= $s === 'FS 1' ? 'class="text-amber-600 font-bold"' : ($s !== 'OK' ? 'class="text-red-600"' : '') ?>><?= $s ?></option>
+                                        <?php foreach(['OK', 'FS 1', 'FS 2', 'DNS', 'DNF', 'DQ', 'ELIM'] as $s): ?>
+                                            <option value="<?= $s ?>" <?= ($r['status'] === $s || ($s === 'FS 1' && $r['status'] === 'FS')) ? 'selected' : '' ?> <?= $s === 'FS 1' ? 'class="text-amber-600 font-bold"' : ($s !== 'OK' ? 'class="text-red-600 font-bold"' : '') ?>><?= $s === 'FS 2' ? 'FS 2 (DQ)' : $s ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </td>
@@ -589,8 +589,12 @@
             let pointInput = document.querySelector(`#row_${skaterId} .input-point`);
             let row = document.getElementById('row_' + skaterId);
 
-            // Deteksi jika memilih FS 1 pada atlet yang sudah memiliki FS sebelumnya
-            if (val === 'FS 1' || val === 'FS') {
+            // Deteksi jika memilih FS 2 atau FS 1 pada atlet yang sudah memiliki FS sebelumnya -> otomatis DQ
+            if (val === 'FS 2') {
+                alert('2 kali False Start (FS 2) = Otomatis DISKUALIFIKASI (DQ)!');
+                selectObj.value = 'DQ';
+                val = 'DQ';
+            } else if (val === 'FS 1' || val === 'FS') {
                 let prevFS = parseInt(row ? (row.getAttribute('data-prev-fs') || '0') : '0');
                 if (prevFS >= 1) {
                     alert('PERINGATAN ATURAN LOMBA:\nAtlet ini sudah memiliki 1 catatan False Start dari babak sebelumnya.\n\nAkumulasi 2 kali False Start = Otomatis DISKUALIFIKASI (DQ)!');

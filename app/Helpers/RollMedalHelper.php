@@ -101,6 +101,30 @@ class RollMedalHelper {
         return in_array($s, ['', 'OK', 'FS 1', 'FS'], true);
     }
 
+    public static function isFalseStartStatus(?string $status): bool {
+        $s = strtoupper(trim((string)$status));
+        return in_array($s, ['FS 1', 'FS'], true);
+    }
+
+    /**
+     * Selesaikan status hasil berdasarkan input admin dan histori FS sebelumnya:
+     * - FS 1 pertama kali -> tetap 'FS 1' (tetap boleh start & diurutkan sesuai waktu/rank)
+     * - FS 2 atau FS 1 saat sudah ada >=1 FS sebelumnya -> otomatis 'DQ'
+     */
+    public static function resolveSubmittedResultStatus(?string $submittedStatus, int $priorFsCount = 0): string {
+        $raw = strtoupper(trim((string)$submittedStatus));
+        if ($raw === '' || $raw === 'OK') {
+            return 'OK';
+        }
+        if ($raw === 'FS 2' || $raw === 'FS2' || $raw === 'FS 2 (DQ)') {
+            return 'DQ';
+        }
+        if (self::isFalseStartStatus($raw)) {
+            return $priorFsCount >= 1 ? 'DQ' : 'FS 1';
+        }
+        return trim((string)$submittedStatus);
+    }
+
     private static function parseTimeSortable(?string $time): int {
         $t = trim((string)$time);
         if ($t === '' || $t === '00.00.000' || $t === '00:00.000') {

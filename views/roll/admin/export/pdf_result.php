@@ -370,15 +370,21 @@ $sponsors = !empty($event['sponsor_logos']) ? json_decode($event['sponsor_logos'
 
                                         $globalRank = 0;
                                         foreach ($finalList as $res): 
-                                            $globalRank++;
-                                            $displayRank = $globalRank;
-                                            
-                                            $statusStr = htmlspecialchars($res['status'] ?? 'OK');
+                                            $statusStr = strtoupper(trim((string)($res['status'] ?? 'OK')));
+                                            $isOkFinish = in_array($statusStr, ['', 'OK', 'FS 1', 'FS'], true);
+                                            $isFS = $isOkFinish && (in_array($statusStr, ['FS 1', 'FS'], true) || !empty($res['has_fs']));
+                                            if ($isOkFinish) {
+                                                $globalRank++;
+                                                $displayRank = (!empty($res['rank']) && (int)$res['rank'] > 0) ? (int)$res['rank'] : $globalRank;
+                                            } else {
+                                                $displayRank = $statusStr;
+                                            }
                                             
                                             $displayTime = htmlspecialchars($res['time'] ?? '00.00.000');
-                                            if ($statusStr !== 'OK') {
-                                                $displayTime = "<strong>" . strtoupper($statusStr) . "</strong>";
-                                                $displayRank = '-';
+                                            if ($isOkFinish && $isFS && !empty($res['time']) && $res['time'] !== '00.00.000') {
+                                                $displayTime .= ' <span style="font-size: 7pt; font-weight: bold; color: #dc2626;">fs1</span>';
+                                            } elseif (!$isOkFinish) {
+                                                $displayTime = "<strong>" . htmlspecialchars($statusStr) . "</strong>";
                                             }
                                     ?>
                                         <tr>

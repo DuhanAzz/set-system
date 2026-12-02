@@ -663,20 +663,23 @@
                                             
                                             $globalRank = 0;
                                             foreach ($finalList as $res): 
-                                                $globalRank++;
-                                                $isFS = in_array($res['status'], ['FS 1', 'FS']) || !empty($res['has_fs']);
-                                                $displayRank = ($res['rank'] > 0) ? $res['rank'] : '-';
-                                                if ($res['status'] !== 'OK' && !in_array($res['status'], ['FS 1', 'FS'])) {
+                                                $statusNorm = strtoupper(trim((string)($res['status'] ?? 'OK')));
+                                                $isOkFinish = in_array($statusNorm, ['', 'OK', 'FS 1', 'FS'], true);
+                                                $isFS = $isOkFinish && (in_array($statusNorm, ['FS 1', 'FS'], true) || !empty($res['has_fs']));
+                                                if ($isOkFinish) {
+                                                    $globalRank++;
+                                                    $displayRank = ($res['rank'] > 0) ? $res['rank'] : '-';
+                                                } else {
                                                     $displayRank = $res['status'];
                                                 }
 
                                                 $displayTime = '-';
-                                                if ($res['time']) {
+                                                if ($isOkFinish && $res['time']) {
                                                     $displayTime = htmlspecialchars($res['time']);
                                                     if ($isFS) {
                                                         $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 2px;">fs1</span>';
                                                     }
-                                                } else if ($res['status'] !== 'OK') {
+                                                } else if (!$isOkFinish) {
                                                     $displayTime = htmlspecialchars($res['status']);
                                                 }
                                         ?>
@@ -771,17 +774,21 @@
                                         
                                         $globalRank = 0;
                                         foreach ($finalList as $res): 
-                                            $globalRank++;
-                                            $displayRank = $globalRank;
-                                            
-                                            $statusStr = htmlspecialchars($res['status'] ?? 'OK');
-                                            $isFS = in_array($statusStr, ['FS 1', 'FS']) || !empty($res['has_fs']);
+                                            $statusStr = strtoupper(trim((string)($res['status'] ?? 'OK')));
+                                            $isOkFinish = in_array($statusStr, ['', 'OK', 'FS 1', 'FS'], true);
+                                            if ($isOkFinish) {
+                                                $globalRank++;
+                                                $displayRank = (!empty($res['rank']) && (int)$res['rank'] > 0) ? (int)$res['rank'] : $globalRank;
+                                            } else {
+                                                $displayRank = $statusStr;
+                                            }
+                                            $isFS = $isOkFinish && (in_array($statusStr, ['FS 1', 'FS'], true) || !empty($res['has_fs']));
                                             
                                             $displayTime = htmlspecialchars($res['time'] ?? '00.00.000');
-                                            if ($isFS && !empty($res['time']) && $res['time'] !== '00.00.000') {
+                                            if ($isOkFinish && $isFS && !empty($res['time']) && $res['time'] !== '00.00.000') {
                                                 $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 2px;">fs1</span>';
-                                            } elseif ($statusStr !== 'OK') {
-                                                $displayTime = "<strong>" . strtoupper($statusStr) . "</strong>";
+                                            } elseif (!$isOkFinish) {
+                                                $displayTime = "<strong>" . htmlspecialchars($statusStr) . "</strong>";
                                             }
                                     ?>
                                         <tr>
