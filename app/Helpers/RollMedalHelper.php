@@ -150,6 +150,79 @@ class RollMedalHelper {
         return "ORDER BY {$heatPrefix}{$statusCase}, {$emptyTimeCase}, REPLACE(r.time, ':', '.') ASC, {$emptyRankCase}, r.rank ASC, {$heatTie}";
     }
 
+    public static function detectRaceFormat(string $distanceName): string {
+        $dn = strtolower($distanceName);
+        if (strpos($dn, 'eliminasi') !== false) return 'ELIMINASI';
+        if (strpos($dn, 'ptp') !== false || strpos($dn, 'point') !== false) return 'PTP';
+        return 'DTT';
+    }
+
+    public static function hasRecordedResult(array $row): bool {
+        $time = trim((string)($row['time'] ?? ''));
+        $hasTime = ($time !== '' && $time !== '00.00.000' && $time !== '00:00.000' && $time !== '-');
+        $hasRank = !empty($row['rank']) && (int)$row['rank'] > 0;
+        $hasPoint = isset($row['point']) && (int)$row['point'] > 0;
+        return $hasTime || $hasRank || $hasPoint;
+    }
+
+    public static function selectHighestCompletedRound(array $rounds): ?string {
+        $unique = array_values(array_unique(array_filter(array_map('trim', $rounds), fn($r) => $r !== '')));
+        if (empty($unique)) return null;
+        if (in_array('Final', $unique, true)) return 'Final';
+        usort($unique, function ($a, $b) {
+            return (self::$ROUND_ORDER[$a] ?? 5) <=> (self::$ROUND_ORDER[$b] ?? 5);
+        });
+        return end($unique) ?: null;
+    }
+
+    /**
+     * Urutkan dan (untuk nomor beregu) kelompokkan baris hasil sesuai aturan resmi print_result & klasemen medali:
+     * - OK & FS 1/FS yang punya catatan hasil diutamakan; DQ/DNS/DNF dan baris kosong berada di bawah.
+     * - ELIMINASI: rank ASC -> time ASC; PTP: point DESC -> rank ASC -> time ASC; DTT/Sprint/Relay: time ASC -> rank ASC.
+     */
+    public static function sortAndGroupRaceResults(array $rows, string $raceFormat, bool $isTeam = false): array {
+        if (empty($rows)) return [];
+        $fmt = strtoupper(trim($raceFormat));
+
+        $cmp = static function (array $a, array $b) use ($fmt): int {
+            $aOk = self::isOkStatus($a['status'] ?? 'OK') && self::hasRecordedResult($a);
+            $bOk = self::isOkStatus($b['status'] ?? 'OK') && self::hasRecordedResult($b);
+            if ($aOk !== $bOk) return $aOk ? -1 : 1;
+
+            $aRank = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
+            $bRank = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
+            $aTime = self::parseTimeSortable($a['time'] ?? '');
+            $bTime = self::parseTimeSortable($b['time'] ?? '');
+
+            if ($fmt === 'ELIMINASI') {
+                if ($aRank !== $bRank) return $aRank <=> $bRank;
+                if ($aTime !== $bTime) return $aTime <=> $bTime;
+            } elseif ($fmt === 'PTP') {
+                $aPt = (int)($a['point'] ?? 0);
+                $bPt = (int)($b['point'] ?? 0);
+                if ($aPt !== $bPt) return $bPt <=> $aPt;
+                if ($aRank !== $bRank) return $aRank <=> $bRank;
+                if ($aTime !== $bTime) return $aTime <=> $bTime;
+            } else {
+                if ($aTime !== $bTime) return $aTime <=> $bTime;
+                if ($aRank !== $bRank) return $aRank <=> $bRank;
+            }
+
+            $aHeat = self::parseHeatNum($a['heat_name'] ?? '');
+            $bHeat = self::parseHeatNum($b['heat_name'] ?? '');
+            if ($aHeat !== $bHeat) return $aHeat <=> $bHeat;
+
+            return ((int)($a['start_grid'] ?? 0)) <=> ((int)($b['start_grid'] ?? 0));
+        };
+
+        usort($rows, $cmp);
+        if ($isTeam) {
+            $rows = RollTeamHelper::groupResultRowsForDisplay($rows, true);
+            usort($rows, $cmp);
+        }
+        return $rows;
+    }
+
     /**
      * Parse waktu & status dari keluaran FinishLynx (CSV, Excel, atau PDF).
      * Mendukung format 15.132, 1:37.675, NT, DNS, DNF, DSQ/DQ, serta kolom Place.
