@@ -1425,37 +1425,73 @@ class RollResultController extends Controller {
                         $stmtAdv->execute([$advancement_count, $next_round, $advancement_rule, $classId]);
                     }
 
-                    // Check if Relay
+                    // Check if Relay / Team class
                     $stmtC = $db->prepare("SELECT d.distance_name FROM roll_event_details ed LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id WHERE ed.id = ?");
                     $stmtC->execute([$classId]);
                     $distName = $stmtC->fetchColumn() ?: '';
-                    $isRelay = stripos($distName, 'Relay') !== false || stripos($distName, 'Pair') !== false;
+                    $isRelay = (\App\Helpers\RollTeamHelper::classifyDistance((string)$distName) !== null);
 
                     // 2. Ambil semua hasil pada current_round_name
-                    $stmtTimes = $db->prepare("
-                        SELECT r.id, r.skater_id, r.time, r.status, r.heat_name, r.rank, e.team_name, e.bib_number, c.club_name
-                        FROM roll_event_results r
-                        JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
-                        JOIN roll_skaters s ON r.skater_id = s.id
-                        LEFT JOIN roll_clubs c ON s.club_id = c.id
-                        WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
-                          AND r.status IN ('OK', 'FS 1', 'FS')
-                    ");
-                    $stmtTimes->execute([$eventId, $classId, $current_round_name]);
-                    $rawResults = $stmtTimes->fetchAll(PDO::FETCH_ASSOC);
+                    try {
+                        $stmtTimes = $db->prepare("
+                            SELECT r.id, r.skater_id, r.time, r.status, r.heat_name, r.rank,
+                                   e.team_name, e.team_group_id, e.bib_number,
+                                   COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id, c.club_name
+                            FROM roll_event_results r
+                            JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
+                            JOIN roll_skaters s ON r.skater_id = s.id
+                            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                            WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
+                              AND r.status IN ('OK', 'FS 1', 'FS')
+                        ");
+                        $stmtTimes->execute([$eventId, $classId, $current_round_name]);
+                        $rawResults = $stmtTimes->fetchAll(PDO::FETCH_ASSOC);
+                    } catch (\Exception $e) {
+                        $stmtTimes = $db->prepare("
+                            SELECT r.id, r.skater_id, r.time, r.status, r.heat_name, r.rank,
+                                   e.team_name, '' as team_group_id, e.bib_number,
+                                   s.club_id, c.club_name
+                            FROM roll_event_results r
+                            JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
+                            JOIN roll_skaters s ON r.skater_id = s.id
+                            LEFT JOIN roll_clubs c ON s.club_id = c.id
+                            WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
+                              AND r.status IN ('OK', 'FS 1', 'FS')
+                        ");
+                        $stmtTimes->execute([$eventId, $classId, $current_round_name]);
+                        $rawResults = $stmtTimes->fetchAll(PDO::FETCH_ASSOC);
+                    }
 
                     // Group results (By Team for Relay, By Skater for Individual)
                     $skaterToTeamIds = [];
                     if ($isRelay) {
-                        $stmtTeamFull = $db->prepare("
-                            SELECT e.id as entry_id, p.race_class_id, p.skater_id, e.team_name, e.team_group_id, e.team_role, e.created_at
-                            FROM roll_pelotons p
-                            JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
-                            WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
-                            ORDER BY p.start_grid ASC, e.id ASC
-                        ");
-                        $stmtTeamFull->execute([$eventId, $classId, $current_round_name]);
-                        $pelTeamRows = $stmtTeamFull->fetchAll(PDO::FETCH_ASSOC);
+                        try {
+                            $stmtTeamFull = $db->prepare("
+                                SELECT e.id as entry_id, p.race_class_id, p.skater_id, e.team_name, e.team_group_id, e.team_role,
+                                       e.bib_number, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id, c.club_name, e.created_at
+                                FROM roll_pelotons p
+                                JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                                JOIN roll_skaters s ON p.skater_id = s.id
+                                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                                WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
+                                ORDER BY p.start_grid ASC, e.id ASC
+                            ");
+                            $stmtTeamFull->execute([$eventId, $classId, $current_round_name]);
+                            $pelTeamRows = $stmtTeamFull->fetchAll(PDO::FETCH_ASSOC);
+                        } catch (\Exception $e) {
+                            $stmtTeamFull = $db->prepare("
+                                SELECT e.id as entry_id, p.race_class_id, p.skater_id, e.team_name, '' as team_group_id, '' as team_role,
+                                       e.bib_number, s.club_id, c.club_name, e.created_at
+                                FROM roll_pelotons p
+                                JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                                JOIN roll_skaters s ON p.skater_id = s.id
+                                LEFT JOIN roll_clubs c ON s.club_id = c.id
+                                WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
+                                ORDER BY p.start_grid ASC, e.id ASC
+                            ");
+                            $stmtTeamFull->execute([$eventId, $classId, $current_round_name]);
+                            $pelTeamRows = $stmtTeamFull->fetchAll(PDO::FETCH_ASSOC);
+                        }
                         foreach ($pelTeamRows as &$ptr) {
                             $ptr['distance_name'] = $distName;
                         }
@@ -1469,25 +1505,7 @@ class RollResultController extends Controller {
                         }
                     }
 
-                    $groupedResults = [];
-                    foreach ($rawResults as $r) {
-                        if ($isRelay) {
-                            $teamKey = $r['heat_name'] . '_' . ($r['team_name'] ?: $r['club_name'] ?: $r['bib_number']);
-                        } else {
-                            $teamKey = $r['skater_id'];
-                        }
-                        
-                        if (!isset($groupedResults[$teamKey])) {
-                            $groupedResults[$teamKey] = $r;
-                            $groupedResults[$teamKey]['group_skater_ids'] = $isRelay && !empty($skaterToTeamIds[(int)$r['skater_id']])
-                                ? $skaterToTeamIds[(int)$r['skater_id']]
-                                : [];
-                        }
-                        if (!in_array((int)$r['skater_id'], array_map('intval', $groupedResults[$teamKey]['group_skater_ids']), true)) {
-                            $groupedResults[$teamKey]['group_skater_ids'][] = $r['skater_id'];
-                        }
-                    }
-                    $results = array_values($groupedResults);
+                    $results = \App\Helpers\RollMedalHelper::groupQualifyingEntries($rawResults, $isRelay, $skaterToTeamIds);
 
                     $passed_skater_ids = [];
                     $passed_groups = [];
@@ -1507,14 +1525,7 @@ class RollResultController extends Controller {
                             
                             // 1. Auto Qualifiers (Top N from each heat)
                             foreach ($heats as $heatName => &$heatResults) {
-                                usort($heatResults, function($a, $b) {
-                                    $aTime = $a['time'] ? (int)str_replace(['.', ':'], '', $a['time']) : 9999999;
-                                    $bTime = $b['time'] ? (int)str_replace(['.', ':'], '', $b['time']) : 9999999;
-                                    if ($aTime !== $bTime) return $aTime <=> $bTime;
-                                    $aRank = (int)$a['rank'] ?: 999;
-                                    $bRank = (int)$b['rank'] ?: 999;
-                                    return $aRank <=> $bRank;
-                                });
+                                usort($heatResults, [\App\Helpers\RollMedalHelper::class, 'compareAdvancementRows']);
                                 
                                 $heatQuota = 0;
                                 foreach ($heatResults as $r) {
@@ -1536,17 +1547,11 @@ class RollResultController extends Controller {
                                     }
                                 }
                             }
+                            unset($heatResults);
                             
                             // 2. Fastest Losers (Fill the rest of the quota from remaining pool based on overall time)
                             if ($addedToQuota < $advancement_count && !empty($remainingPool)) {
-                                usort($remainingPool, function($a, $b) {
-                                    $aTime = $a['time'] ? (int)str_replace(['.', ':'], '', $a['time']) : 9999999;
-                                    $bTime = $b['time'] ? (int)str_replace(['.', ':'], '', $b['time']) : 9999999;
-                                    if ($aTime !== $bTime) return $aTime <=> $bTime;
-                                    $aRank = (int)$a['rank'] ?: 999;
-                                    $bRank = (int)$b['rank'] ?: 999;
-                                    return $aRank <=> $bRank;
-                                });
+                                usort($remainingPool, [\App\Helpers\RollMedalHelper::class, 'compareAdvancementRows']);
                                 
                                 foreach ($remainingPool as $r) {
                                     if ($addedToQuota < $advancement_count) {
@@ -1568,22 +1573,15 @@ class RollResultController extends Controller {
                             }
                         } else {
                             // Overall fastest
-                            usort($results, function($a, $b) {
-                                $aTime = $a['time'] ? (int)str_replace(['.', ':'], '', $a['time']) : 9999999;
-                                $bTime = $b['time'] ? (int)str_replace(['.', ':'], '', $b['time']) : 9999999;
-                                if ($aTime !== $bTime) return $aTime <=> $bTime;
-                                $aRank = (int)$a['rank'] ?: 999;
-                                $bRank = (int)$b['rank'] ?: 999;
-                                return $aRank <=> $bRank;
-                            });
+                            usort($results, [\App\Helpers\RollMedalHelper::class, 'compareAdvancementRows']);
                             
                             if (count($results) > $advancement_count) {
                                 $lastQualifiedTime = $results[$advancement_count - 1]['time'] ?: '';
                                 $firstEliminatedTime = $results[$advancement_count]['time'] ?: '';
                                 
-                                if ($lastQualifiedTime !== '' && $lastQualifiedTime === $firstEliminatedTime && $tie_breaker_skater_id == 0) {
+                                if (\App\Helpers\RollMedalHelper::parseTimeSortable($lastQualifiedTime) !== PHP_INT_MAX && $lastQualifiedTime === $firstEliminatedTime && $tie_breaker_skater_id == 0) {
                                     $db->rollBack();
-                                    $_SESSION['flash_message'] = "TIE BREAKER! Ada atlet dengan waktu sama persis (" . $lastQualifiedTime . ") pada batas kelolosan. Silakan pilih manual dengan form Edit Hasil!";
+                                    $_SESSION['flash_message'] = "TIE BREAKER! Ada " . ($isRelay ? "tim" : "atlet") . " dengan waktu sama persis (" . $lastQualifiedTime . ") pada batas kelolosan. Silakan pilih manual dengan form Edit Hasil!";
                                     $_SESSION['flash_type'] = "warning";
                                     header("Location: " . getenv('APP_URL') . "/roll/admin/results?race_class_id=" . $classId . "&round=" . urlencode($current_round_name));
                                     exit;
@@ -1602,9 +1600,9 @@ class RollResultController extends Controller {
                                     ];
                                     
                                     $shouldAdd = false;
-                                    if (isset($lastQualifiedTime) && isset($firstEliminatedTime) && $lastQualifiedTime !== '' && $lastQualifiedTime === $firstEliminatedTime) {
+                                    if (isset($lastQualifiedTime) && isset($firstEliminatedTime) && \App\Helpers\RollMedalHelper::parseTimeSortable($lastQualifiedTime) !== PHP_INT_MAX && $lastQualifiedTime === $firstEliminatedTime) {
                                         if ($r['time'] === $lastQualifiedTime) {
-                                            if ($r['skater_id'] == $tie_breaker_skater_id) { // Still use single skater_id for tie breaker form for simplicity
+                                            if ($r['skater_id'] == $tie_breaker_skater_id) {
                                                 $shouldAdd = true;
                                             }
                                         } else {
@@ -1627,10 +1625,11 @@ class RollResultController extends Controller {
                     }
 
                     if (empty($passed_skater_ids)) {
-                        throw new \Exception("Tidak ada atlet yang memenuhi syarat lolos. Pastikan Anda sudah menyimpan hasil terlebih dahulu.");
+                        throw new \Exception("Tidak ada " . ($isRelay ? "tim" : "atlet") . " yang memenuhi syarat lolos. Pastikan Anda sudah menyimpan hasil terlebih dahulu.");
                     }
 
                     // 3. Update status kelolosan
+                    $passed_skater_ids = array_values(array_unique(array_map('intval', $passed_skater_ids)));
                     $stmtUpdateQ = $db->prepare("UPDATE roll_entries SET status = 'Qualified' WHERE event_id = ? AND race_class_id = ? AND skater_id = ?");
                     foreach ($passed_skater_ids as $sid) {
                         $stmtUpdateQ->execute([$eventId, $classId, $sid]);
@@ -1648,7 +1647,7 @@ class RollResultController extends Controller {
                     $stmtMax->execute([$classId]);
                     $maxPerHeat = (int)$stmtMax->fetchColumn();
                     $isDttFinalPairing = \App\Helpers\RollScheduleHelper::isDttClass((string)$distName);
-                    $isRelayClassAdv = \App\Helpers\RollScheduleHelper::isRelayClass((string)$distName);
+                    $isRelayClassAdv = $isRelay || \App\Helpers\RollScheduleHelper::isRelayClass((string)$distName);
                     if ($isDttFinalPairing && ($maxPerHeat <= 0 || $maxPerHeat > 2)) {
                         $maxPerHeat = 2;
                     } elseif ($maxPerHeat <= 0) {
@@ -1686,14 +1685,7 @@ class RollResultController extends Controller {
                     
                     // Pass 2: Remaining Groups (DTT: pair tercepat start terakhir; lainnya: Snake Seeding)
                     if (!empty($unassignedGroups)) {
-                        usort($unassignedGroups, function($a, $b) {
-                            $aTime = $a['time'] ? (int)str_replace(['.', ':'], '', $a['time']) : 9999999;
-                            $bTime = $b['time'] ? (int)str_replace(['.', ':'], '', $b['time']) : 9999999;
-                            if ($aTime !== $bTime) return $aTime <=> $bTime;
-                            $aRank = (int)$a['rank'] ?: 999;
-                            $bRank = (int)$b['rank'] ?: 999;
-                            return $aRank <=> $bRank;
-                        });
+                        usort($unassignedGroups, [\App\Helpers\RollMedalHelper::class, 'compareAdvancementRows']);
 
                         if ($isDttFinalPairing && !$useBracket) {
                             // DTT Final: Heat 1 (8,7), Heat 2 (6,5), Heat 3 (4,3), Heat 4 (2,1)

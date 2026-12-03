@@ -134,7 +134,11 @@
                 $firstHeat = !empty($heatsData) ? array_key_first($heatsData) : null;
                 $is_official = (!empty($firstHeat) && !empty($heatsData[$firstHeat][0])) ? ($heatsData[$firstHeat][0]['is_official'] ?? 0) : 0; 
                 
-                if ($isConfigurableRound) {
+                if ($isRelayConfig) {
+                    // Relay dapat selalu lanjut dari Kualifikasi/Semi/Perempat Final ke Final selama babak aktif belum Final
+                    $isDTT = (($structural_round_name ?? 'Kualifikasi') === 'Final' || isset($heatsData['Final']));
+                    $isSprint = !$isDTT;
+                } elseif ($isConfigurableRound) {
                     // Jika mode Langsung Final atau peloton sudah bertanda 'Final', panel saring babak tidak ditampilkan
                     $isDTT = (!$dttHasPrelim || isset($heatsData['Final']));
                     $isSprint = !$isDTT;
@@ -472,13 +476,14 @@
             <?php endforeach; ?>
             
             <!-- PANEL LANGKAH SELANJUTNYA (UX BARU) -->
-            <?php if (!$isDTT && $current_round_name !== 'Final'): ?>
+            <?php $isRelayUnitUI = ($isRelayConfig || \App\Helpers\RollTeamHelper::classifyDistance($distNameRes) !== null); ?>
+            <?php if (!$isDTT && ($isRelayConfig || $current_round_name !== 'Final')): ?>
             <div class="mt-12 bg-white rounded-2xl border border-indigo-200 shadow-xl overflow-hidden mb-12">
                 <div class="bg-indigo-600 p-4 text-white">
                     <h3 class="text-lg font-black uppercase tracking-widest flex items-center gap-2">
                         <i class="fas fa-arrow-circle-right"></i> Langkah Selanjutnya: Buat Babak Baru
                     </h3>
-                    <p class="text-xs text-indigo-200 font-medium mt-1">Sistem akan menyaring atlet terbaik dari babak Kualifikasi ini untuk bertanding di babak selanjutnya.</p>
+                    <p class="text-xs text-indigo-200 font-medium mt-1">Sistem akan menyaring <?= $isRelayUnitUI ? 'tim' : 'atlet' ?> terbaik dari babak <?= htmlspecialchars($structural_round_name ?? $current_round_name ?? 'Kualifikasi') ?> ini untuk bertanding di babak selanjutnya.</p>
                 </div>
                 <div class="p-6 bg-indigo-50/30 flex flex-col xl:flex-row gap-6 items-center">
                     
@@ -518,7 +523,7 @@
                         
                         <span>dengan mengambil</span>
                         <input type="number" name="advancement_count" value="<?= htmlspecialchars((string)$savedAdvCount) ?>" class="w-20 h-10 px-2 text-center text-lg font-black text-indigo-700 border-slate-300 rounded-xl shadow-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white" placeholder="0" min="0">
-                        <span>atlet tercepat dari</span>
+                        <span><?= $isRelayUnitUI ? 'tim tercepat dari' : 'atlet tercepat dari' ?></span>
                         
                         <select name="advancement_rule" class="h-10 px-4 text-sm font-black text-indigo-700 border-slate-300 rounded-xl shadow-sm focus:ring-indigo-500 focus:border-indigo-500 bg-white">
                             <option value="overall" <?= $savedAdvRule === 'overall' ? 'selected' : '' ?>>Total Keseluruhan (Overall Time)</option>
@@ -535,7 +540,7 @@
                 </div>
             </div>
             <?php else: ?>
-                <?php if ($current_round_name === 'Final'): ?>
+                <?php if ($current_round_name === 'Final' || ($structural_round_name ?? '') === 'Final' || !empty($heatsData['Final'])): ?>
                 <div class="mt-8 text-center p-8 bg-emerald-50 rounded-2xl border border-emerald-200 shadow-sm mb-12">
                     <span class="text-4xl block mb-3">🏆</span>
                     <h3 class="text-base font-black text-emerald-800 uppercase tracking-widest">Babak Final</h3>

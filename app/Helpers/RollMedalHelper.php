@@ -432,13 +432,68 @@ class RollMedalHelper {
         ];
     }
 
-    private static function parseTimeSortable(?string $time): int {
+    public static function parseTimeSortable(?string $time): int {
         $t = trim((string)$time);
         if ($t === '' || $t === '00.00.000' || $t === '00:00.000') {
             return PHP_INT_MAX;
         }
         $digits = preg_replace('/\D+/', '', $t);
         return $digits === '' ? PHP_INT_MAX : (int)$digits;
+    }
+
+    public static function compareAdvancementRows(array $a, array $b): int {
+        $aTime = self::parseTimeSortable($a['time'] ?? '');
+        $bTime = self::parseTimeSortable($b['time'] ?? '');
+        if ($aTime !== $bTime) return $aTime <=> $bTime;
+        $aRank = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
+        $bRank = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
+        return $aRank <=> $bRank;
+    }
+
+    /**
+     * Kelompokkan hasil babak penyisihan per unit tanding (tim beregu atau skater individu)
+     * sambil menjaga pemisahan tim via team_group_id / club_id dan memilih catatan waktu/rank terbaik antar anggota tim.
+     */
+    public static function groupQualifyingEntries(array $rawResults, bool $isRelay, array $skaterToTeamIds = []): array {
+        $grouped = [];
+        foreach ($rawResults as $r) {
+            if ($isRelay) {
+                $heat = trim((string)($r['heat_name'] ?? ''));
+                $tgId = trim((string)($r['team_group_id'] ?? ''));
+                if ($tgId !== '') {
+                    $teamKey = $heat . '|tg:' . $tgId;
+                } else {
+                    $cId = (int)($r['club_id'] ?? 0);
+                    $tName = strtolower(trim((string)($r['team_name'] ?? '')));
+                    $cName = strtolower(trim((string)($r['club_name'] ?? '')));
+                    $fallback = $tName !== '' ? $tName : ($cName !== '' ? $cName : (string)($r['bib_number'] ?? $r['skater_id'] ?? ''));
+                    $teamKey = $heat . '|c' . $cId . '|' . $fallback;
+                }
+            } else {
+                $teamKey = (string)($r['skater_id'] ?? '');
+            }
+
+            if (!isset($grouped[$teamKey])) {
+                $grouped[$teamKey] = $r;
+                $grouped[$teamKey]['group_skater_ids'] = ($isRelay && !empty($skaterToTeamIds[(int)($r['skater_id'] ?? 0)]))
+                    ? array_values(array_map('intval', $skaterToTeamIds[(int)$r['skater_id']]))
+                    : [];
+            } else {
+                // Jika baris awal anggota tim belum punya waktu/rank sah, ambil dari anggota tim yang punya catatan sah
+                if (self::parseTimeSortable($grouped[$teamKey]['time'] ?? '') === PHP_INT_MAX && self::parseTimeSortable($r['time'] ?? '') !== PHP_INT_MAX) {
+                    $grouped[$teamKey]['time'] = $r['time'];
+                }
+                if (empty($grouped[$teamKey]['rank']) && !empty($r['rank'])) {
+                    $grouped[$teamKey]['rank'] = $r['rank'];
+                }
+            }
+
+            $sid = (int)($r['skater_id'] ?? 0);
+            if ($sid > 0 && !in_array($sid, $grouped[$teamKey]['group_skater_ids'], true)) {
+                $grouped[$teamKey]['group_skater_ids'][] = $sid;
+            }
+        }
+        return array_values($grouped);
     }
 
     private static function parseHeatNum(?string $heatName): int {

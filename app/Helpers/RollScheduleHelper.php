@@ -940,6 +940,9 @@ class RollScheduleHelper {
         $isTeamPair = (strpos($dist, 'pair') !== false || strpos($dist, 'team sprint') !== false);
 
         if (self::isConfigurableRoundClass($distanceName) && $rndLower === 'kualifikasi') {
+            if (empty($classInfo['distance_name'])) {
+                $classInfo['distance_name'] = $distanceName;
+            }
             $roundCfg = self::resolveRoundModeConfig($classInfo, $eventCfg);
             return [
                 'next_round' => 'Final',
@@ -954,7 +957,7 @@ class RollScheduleHelper {
         if ($rndLower === 'semi final' || $rndLower === 'final') {
             return [
                 'next_round' => 'Final',
-                'count'      => ($is500Solo || $isTeamPair) ? 4 : 6,
+                'count'      => ($is500Solo || $isTeamPair || self::isRelayClass($distanceName)) ? 4 : 6,
                 'rule'       => 'per_heat',
             ];
         }
