@@ -43,6 +43,17 @@ if ($usePost && !empty($_FILES['schedule_image']['tmp_name']) && $_FILES['schedu
 
 $showScheduleAuto = ($isSubmitted ? isset($_REQUEST['show_schedule_auto']) : true) && empty($scheduleImage);
 $showScheduleTime = $isSubmitted ? isset($_REQUEST['show_schedule_time']) : true;
+$pemulaMode = \App\Helpers\RollScheduleHelper::resolvePemulaMode($_REQUEST['pemula_mode'] ?? null);
+$mergePemula = ($pemulaMode === 'merged');
+
+$existingCoverFile = '';
+$rawExistingCover = basename((string)($_POST['existing_cover_file'] ?? ''));
+if ($rawExistingCover !== '' && preg_match('/^cover_\d+\.[A-Za-z0-9]{2,5}$/', $rawExistingCover)) {
+    $candCoverPath = __DIR__ . '/../../../../public/uploads/temp/' . $rawExistingCover;
+    if (is_file($candCoverPath)) {
+        $existingCoverFile = $rawExistingCover;
+    }
+}
 
 $coverImage = null;
 if ($usePost && !empty($_FILES['cover_image']['tmp_name']) && $_FILES['cover_image']['error'] === UPLOAD_ERR_OK) {
@@ -51,9 +62,27 @@ if ($usePost && !empty($_FILES['cover_image']['tmp_name']) && $_FILES['cover_ima
     $targetPath = __DIR__ . '/../../../../public/uploads/temp/' . $filename;
     if (!is_dir(dirname($targetPath))) mkdir(dirname($targetPath), 0777, true);
     move_uploaded_file($_FILES['cover_image']['tmp_name'], $targetPath);
+    $existingCoverFile = $filename;
     $coverImage = getenv('APP_URL') . '/public/uploads/temp/' . $filename;
 } elseif ($usePost && isset($_FILES['cover_image']['error']) && $_FILES['cover_image']['error'] == UPLOAD_ERR_INI_SIZE) {
     die("<div style='text-align:center; padding:50px; font-family:sans-serif;'><h2>Ukuran File Terlalu Besar</h2><p>Gambar Cover melebihi batas 2MB. Silakan perkecil ukuran file gambar.</p><button onclick='window.close()'>Tutup</button></div>");
+} elseif ($existingCoverFile !== '') {
+    $coverImage = getenv('APP_URL') . '/public/uploads/temp/' . $existingCoverFile;
+}
+
+$existingScheduleFile = '';
+$rawExistingSchedule = basename((string)($_POST['existing_schedule_file'] ?? ''));
+if ($rawExistingSchedule !== '' && preg_match('/^sched_\d+\.[A-Za-z0-9]{2,5}$/', $rawExistingSchedule)) {
+    $candSchedPath = __DIR__ . '/../../../../public/uploads/temp/' . $rawExistingSchedule;
+    if (is_file($candSchedPath)) {
+        $existingScheduleFile = $rawExistingSchedule;
+    }
+}
+if ($scheduleImage !== null && isset($filename)) {
+    $existingScheduleFile = basename($scheduleImage);
+} elseif ($scheduleImage === null && $existingScheduleFile !== '') {
+    $scheduleImage = getenv('APP_URL') . '/public/uploads/temp/' . $existingScheduleFile;
+    $showScheduleAuto = ($isSubmitted ? isset($_REQUEST['show_schedule_auto']) : true) && empty($scheduleImage);
 }
 
 // === AMBIL DATA ===
@@ -136,7 +165,8 @@ $scheduleByDay = [];
 
 // Organisasi Data
 foreach ($rawData as $row) {
-    $isPemula = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($row['roller_name'] ?? ''), (string)($row['group_name'] ?? ''), (string)($row['distance_name'] ?? ''));
+    $isPemulaClass = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($row['roller_name'] ?? ''), (string)($row['group_name'] ?? ''), (string)($row['distance_name'] ?? ''));
+    $isPemula = $mergePemula && $isPemulaClass;
     
     if ($isPemula) {
         $genderTitle = strtoupper($row['gender'] === 'pa' ? 'Putra' : ($row['gender'] === 'pi' ? 'Putri' : $row['gender']));
@@ -176,6 +206,7 @@ foreach ($rawData as $row) {
                 'jadwal'          => $dateRange,
                 'waktu'           => $row['race_time'] ?? '00:00',
                 'is_pemula'       => $isPemula,
+                'is_pemula_class' => $isPemulaClass,
                 'groups'          => []
             ],
             'rounds' => []
@@ -390,11 +421,26 @@ if ($cc['klub']) $activeColumnsCount++;
 
         .btn-print { position: fixed; top: 20px; right: 20px; z-index: 999999; background: #0f172a; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-weight: bold; cursor: pointer; text-transform: uppercase; }
         .btn-close { position: fixed; top: 20px; right: 180px; z-index: 999999; background: #475569; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-weight: bold; cursor: pointer; text-transform: uppercase; }
+        .btn-switch-wrap {
+            position: fixed; top: 20px; left: 20px; z-index: 999999;
+            display: inline-flex; gap: 4px; padding: 4px;
+            background: rgba(15, 23, 42, 0.92); border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .btn-switch {
+            border: none; background: transparent; cursor: pointer;
+            padding: 8px 14px; border-radius: 7px; font-size: 9pt; font-weight: bold;
+            text-decoration: none; text-transform: uppercase; letter-spacing: 0.4px;
+            color: #cbd5e1; transition: all 0.15s ease; white-space: nowrap;
+        }
+        .btn-switch:hover { color: #fff; background: rgba(255,255,255,0.1); }
+        .btn-switch.active { background: #2563eb; color: #fff; }
+        .btn-switch.active-split { background: #d97706; color: #fff; }
         
         @media print {
             body { background: white; margin: 0; }
             table.master-layout { margin: 0; max-width: 100%; min-height: auto; width: 100%; }
-            .btn-print, .btn-close { display: none !important; }
+            .btn-print, .btn-close, .btn-switch-wrap, .no-print { display: none !important; }
             @page { margin: 0; size: A4 portrait; }
         }
     </style>
@@ -408,6 +454,28 @@ if ($cc['klub']) $activeColumnsCount++;
 </head>
 <body>
     
+    <form method="POST" action="" class="btn-switch-wrap no-print" title="Mode Tampilan Kategori Pemula">
+        <?php if ($pc['show_date']): ?><input type="hidden" name="cfg_date" value="1"><?php endif; ?>
+        <?php if ($pc['show_est_time']): ?><input type="hidden" name="cfg_est_time" value="1"><?php endif; ?>
+        <?php if ($pc['show_event_name']): ?><input type="hidden" name="cfg_event_name" value="1"><?php endif; ?>
+        <?php if ($pc['show_group']): ?><input type="hidden" name="cfg_group" value="1"><?php endif; ?>
+        <?php if ($pc['show_gender']): ?><input type="hidden" name="cfg_gender" value="1"><?php endif; ?>
+        <?php if ($pc['show_distance']): ?><input type="hidden" name="cfg_distance" value="1"><?php endif; ?>
+        <?php if ($cc['lane']): ?><input type="hidden" name="col_lane" value="1"><?php endif; ?>
+        <?php if ($cc['bib']): ?><input type="hidden" name="col_bib" value="1"><?php endif; ?>
+        <?php if ($cc['nama']): ?><input type="hidden" name="col_nama" value="1"><?php endif; ?>
+        <?php if ($cc['klub']): ?><input type="hidden" name="col_klub" value="1"><?php endif; ?>
+        <?php if (!isset($_REQUEST['show_schedule_auto']) || !empty($_REQUEST['show_schedule_auto'])): ?><input type="hidden" name="show_schedule_auto" value="1"><?php endif; ?>
+        <?php if ($showScheduleTime): ?><input type="hidden" name="show_schedule_time" value="1"><?php endif; ?>
+        <?php if ($existingCoverFile !== ''): ?><input type="hidden" name="existing_cover_file" value="<?= htmlspecialchars($existingCoverFile) ?>"><?php endif; ?>
+        <?php if ($existingScheduleFile !== ''): ?><input type="hidden" name="existing_schedule_file" value="<?= htmlspecialchars($existingScheduleFile) ?>"><?php endif; ?>
+        <button type="submit" name="pemula_mode" value="merged" class="btn-switch <?= $pemulaMode === 'merged' ? 'active' : '' ?>">
+            🔗 Gabung Pemula
+        </button>
+        <button type="submit" name="pemula_mode" value="split" class="btn-switch <?= $pemulaMode === 'split' ? 'active-split' : '' ?>">
+            ✂️ Pisah Sesuai Jadwal
+        </button>
+    </form>
     <button onclick="window.print()" class="btn-print"><i class="fas fa-print"></i> Print PDF</button>
     <button onclick="window.close()" class="btn-close"><i class="fas fa-times"></i> Tutup</button>
 
@@ -462,7 +530,7 @@ if ($cc['klub']) $activeColumnsCount++;
                         <!-- JADWAL OTOMATIS (Sesuai dengan print_schedule) -->
                         <!-- ============================================== -->
                     <?php
-                        $timelineDayRows = \App\Helpers\RollScheduleHelper::buildDisplayTimelineForDay((int)$day, $eventInfo['schedule_timeline_json'] ?? null);
+                        $timelineDayRows = \App\Helpers\RollScheduleHelper::buildDisplayTimelineForDay((int)$day, $eventInfo['schedule_timeline_json'] ?? null, [], $mergePemula);
                         $hasPhaseTimeline = ($timelineDayRows !== null);
                     ?>
                     <?php if ($showScheduleAuto && empty($scheduleImage) && (!empty($dayClasses) || $hasPhaseTimeline)): ?>
@@ -594,7 +662,7 @@ if ($cc['klub']) $activeColumnsCount++;
                                             };
                                             
                                             foreach($dayClasses as $c) {
-                                                $isPemula = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($c['roller_name'] ?? ''), (string)($c['group_name'] ?? ''), (string)($c['distance_name'] ?? ''));
+                                                $isPemula = $mergePemula && \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($c['roller_name'] ?? ''), (string)($c['group_name'] ?? ''), (string)($c['distance_name'] ?? ''));
                                                 
                                                 if ($isPemula) {
                                                     $pemulaGroup[] = $c;
@@ -636,7 +704,7 @@ if ($cc['klub']) $activeColumnsCount++;
                         <div style="text-align:center; padding: 50px; font-weight:bold;">BELUM ADA DATA RACE BOOK</div>
                     <?php else: ?>
                         <?php
-                        $dayFullBook = \App\Helpers\RollScheduleHelper::sortRaceBookEntriesForDay($dayFullBook);
+                        $dayFullBook = \App\Helpers\RollScheduleHelper::sortRaceBookEntriesForDay($dayFullBook, $mergePemula);
                         foreach($dayFullBook as $cid => $data): 
                             $meta = $data['meta'];
 

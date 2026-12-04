@@ -233,6 +233,10 @@ class RollScheduleHelper {
      * Pemula jarak non-300m (50/100/200m) digabung sebagai blok timed Starting List,
      * sedangkan Pemula 300m mengikuti aturan 300m (heat <=6 Final, >6 Kualifikasi) seperti kategori lain.
      */
+    public static function resolvePemulaMode(?string $rawMode): string {
+        return strtolower(trim((string)$rawMode)) === 'split' ? 'split' : 'merged';
+    }
+
     public static function isPemulaTimedBlock(string $rollerName, string $groupName, string $distanceName): bool {
         $hasPemula = (stripos($rollerName, 'pemula') !== false || stripos($groupName, 'pemula') !== false);
         return $hasPemula && stripos($distanceName, '300') === false;
@@ -1008,7 +1012,7 @@ class RollScheduleHelper {
      * Urutkan daftar halaman Race Book per hari berdasarkan blok jarak+kategori lalu urutan fase babak:
      * Kualifikasi -> Perempat Final -> Semi Final -> Final (agar yang masih Kualifikasi selalu di depan Semi/Final).
      */
-    public static function sortRaceBookEntriesForDay(array $dayFullBook): array {
+    public static function sortRaceBookEntriesForDay(array $dayFullBook, bool $mergePemula = true): array {
         $blockOrder = [];
         $rankMap = [
             'KUALIFIKASI'    => 1,
@@ -1022,9 +1026,22 @@ class RollScheduleHelper {
             $meta = $data['meta'] ?? [];
             $dKey = strtolower(trim((string)($meta['distance_name'] ?? '')));
             $rKey = strtolower(trim((string)($meta['roller_name'] ?? '')));
-            $blockKey = !empty($meta['is_pemula'])
-                ? '__PEMULA_BLOCK__'
-                : ($dKey . '||' . $rKey);
+            $isSplitPemula = !$mergePemula && (
+                !empty($meta['is_pemula_class'])
+                || self::isPemulaTimedBlock(
+                    (string)($meta['roller_name'] ?? ''),
+                    (string)($meta['group_name'] ?? ''),
+                    (string)($meta['distance_name'] ?? '')
+                )
+            );
+            if ($mergePemula && !empty($meta['is_pemula'])) {
+                $blockKey = '__PEMULA_BLOCK__';
+            } elseif ($isSplitPemula) {
+                // Pisah sesuai jadwal: jaga tiap kelas Pemula terurut langsung menurut No. Lomba + gender
+                $blockKey = '__PEMULA_SPLIT__||' . (string)$cid;
+            } else {
+                $blockKey = $dKey . '||' . $rKey;
+            }
 
             $raceNo = (string)($meta['nomor'] ?? '');
             if (!isset($blockOrder[$blockKey])) {
@@ -1065,7 +1082,10 @@ class RollScheduleHelper {
 
         usort($items, function ($a, $b) use ($blockOrder) {
             if ($a['block_key'] !== $b['block_key']) {
-                return strnatcmp((string)$blockOrder[$a['block_key']], (string)$blockOrder[$b['block_key']]);
+                $cmpBlock = strnatcmp((string)$blockOrder[$a['block_key']], (string)$blockOrder[$b['block_key']]);
+                if ($cmpBlock !== 0) {
+                    return $cmpBlock;
+                }
             }
             if ($a['phase_rank'] !== $b['phase_rank']) {
                 return $a['phase_rank'] <=> $b['phase_rank'];
@@ -1090,7 +1110,7 @@ class RollScheduleHelper {
      * Ambil baris jadwal tersusun per fase babak untuk satu hari dari schedule_timeline_json,
      * menggabungkan blok Pemula timed menjadi satu baris ringkasan bila perlu.
      */
-    public static function buildDisplayTimelineForDay(int $day, ?string $timelineJson, array $athleteCountsByClass = []): ?array {
+    public static function buildDisplayTimelineForDay(int $day, ?string $timelineJson, array $athleteCountsByClass = [], bool $mergePemula = true): ?array {
         if (empty($timelineJson)) return null;
         $decoded = json_decode($timelineJson, true);
         if (!is_array($decoded) || empty($decoded['by_day'])) return null;
@@ -1139,13 +1159,16 @@ class RollScheduleHelper {
         };
 
         foreach ($dayItems as $it) {
-            if (!empty($it['is_pemula_block'])) {
+            if ($mergePemula && !empty($it['is_pemula_block'])) {
                 $pemulaBuf[] = $it;
                 continue;
             }
             $flushPemula();
             $cid = (int)($it['class_id'] ?? 0);
             $it['total_athletes'] = (int)($athleteCountsByClass[$cid] ?? ($it['total_athletes'] ?? 0));
+            if (!$mergePemula) {
+                $it['is_pemula_block'] = false;
+            }
             $rows[] = $it;
         }
         $flushPemula();

@@ -85,6 +85,20 @@
             transition: transform 0.2s ease;
         }
         .btn-print:hover, .btn-close:hover { transform: scale(1.05); }
+        .btn-switch-wrap {
+            position: fixed; top: 20px; left: 20px; z-index: 9999;
+            display: inline-flex; gap: 4px; padding: 4px;
+            background: rgba(15, 23, 42, 0.92); border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .btn-switch {
+            padding: 8px 14px; border-radius: 7px; font-size: 9pt; font-weight: bold;
+            text-decoration: none; text-transform: uppercase; letter-spacing: 0.4px;
+            color: #cbd5e1; transition: all 0.15s ease; white-space: nowrap;
+        }
+        .btn-switch:hover { color: #fff; background: rgba(255,255,255,0.1); }
+        .btn-switch.active { background: #2563eb; color: #fff; }
+        .btn-switch.active-split { background: #d97706; color: #fff; }
 
         @media print {
             body { background: white; margin: 0; }
@@ -107,7 +121,7 @@
                 display: block;
                 height: 80px; /* Jarak kosong di akhir tabel agar tidak tertimpa footer fixed */
             }
-            .btn-print, .btn-close { display: none; }
+            .btn-print, .btn-close, .btn-switch-wrap, .no-print { display: none !important; }
             /* Matikan margin bawaan browser agar menggunakan padding dari .sheet */
             @page { margin: 0; size: A4; }
             * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
@@ -116,6 +130,22 @@
 </head>
 <body>
 
+    <?php
+        $pemulaMode = \App\Helpers\RollScheduleHelper::resolvePemulaMode($_GET['pemula_mode'] ?? null);
+        $mergePemula = ($pemulaMode === 'merged');
+        $switchParams = $_GET;
+        unset($switchParams['pemula_mode']);
+        $mergedUrl = '?' . http_build_query(array_merge($switchParams, ['pemula_mode' => 'merged']));
+        $splitUrl  = '?' . http_build_query(array_merge($switchParams, ['pemula_mode' => 'split']));
+    ?>
+    <div class="btn-switch-wrap no-print" title="Mode tampilan kategori Pemula">
+        <a href="<?= htmlspecialchars($mergedUrl) ?>" class="btn-switch <?= $pemulaMode === 'merged' ? 'active' : '' ?>">
+            🔗 Gabung Pemula
+        </a>
+        <a href="<?= htmlspecialchars($splitUrl) ?>" class="btn-switch <?= $pemulaMode === 'split' ? 'active-split' : '' ?>">
+            ✂️ Pisah Sesuai Jadwal
+        </a>
+    </div>
     <button onclick="window.print()" class="btn-print"><i class="fas fa-print"></i> Cetak Dokumen</button>
     <button onclick="window.close()" class="btn-close"><i class="fas fa-times"></i> Tutup</button>
 
@@ -234,7 +264,7 @@
                                     <!-- Header Hari -->
                                     <?php
                                         $dayTimelineRows = $hasTimelineSchedule
-                                            ? \App\Helpers\RollScheduleHelper::buildDisplayTimelineForDay((int)$day, $event['schedule_timeline_json'] ?? null)
+                                            ? \App\Helpers\RollScheduleHelper::buildDisplayTimelineForDay((int)$day, $event['schedule_timeline_json'] ?? null, [], $mergePemula)
                                             : null;
                                         $colCount = ($showTimeCol ? 6 : 5) + ($hasTimelineSchedule ? 1 : 0);
                                     ?>
@@ -302,7 +332,7 @@
                                         };
 
                                         foreach($dayClasses as $c) {
-                                            $isPemula = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($c['roller_name'] ?? ''), (string)($c['group_name'] ?? ''), (string)($c['distance_name'] ?? $c['distance'] ?? ''));
+                                            $isPemula = $mergePemula && \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($c['roller_name'] ?? ''), (string)($c['group_name'] ?? ''), (string)($c['distance_name'] ?? $c['distance'] ?? ''));
 
                                             if ($isPemula) {
                                                 $pemulaGroup[] = $c;

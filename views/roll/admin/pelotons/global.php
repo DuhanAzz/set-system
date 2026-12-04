@@ -146,6 +146,13 @@
                                     <span class="block text-[10px] font-medium text-slate-500">Hapus centang untuk menyembunyikan kolom Pukul di Susunan Acara</span>
                                 </div>
                             </label>
+                            <div class="mt-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                                <label class="block text-sm font-bold text-slate-700 mb-1">Mode Tampilan Pemula (Jadwal &amp; Race Book)</label>
+                                <select name="pemula_mode" class="w-full rounded-lg border-slate-300 text-xs font-bold text-slate-700">
+                                    <option value="merged">🔗 Gabung Pemula (Blok per Jarak &amp; Gender)</option>
+                                    <option value="split">✂️ Pisah Sesuai Jadwal (Per No. Lomba &amp; KU)</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -537,7 +544,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let savedState = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
 
     // Restore state
-    // 1. Checkboxes for Print PDF
+    // 1. Checkboxes & Select for Print PDF
     document.querySelectorAll('input[type="checkbox"]').forEach(cb => {
         if(savedState[cb.name] !== undefined) {
             cb.checked = savedState[cb.name];
@@ -547,6 +554,16 @@ document.addEventListener('DOMContentLoaded', function() {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState));
         });
     });
+    const pemulaModeSelect = document.querySelector('select[name="pemula_mode"]');
+    if (pemulaModeSelect) {
+        if (savedState['pemula_mode']) {
+            pemulaModeSelect.value = savedState['pemula_mode'];
+        }
+        pemulaModeSelect.addEventListener('change', () => {
+            savedState['pemula_mode'] = pemulaModeSelect.value;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState));
+        });
+    }
 
     // 2. Select and Input for Class Generation
     document.querySelectorAll('.form-generate-single').forEach((form, index) => {

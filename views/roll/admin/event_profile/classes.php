@@ -374,10 +374,31 @@ ksort($scheduleByDay);
 <?php include __DIR__ . '/../partials/race_reorder_panel.php'; ?>
 <?php include __DIR__ . '/../partials/schedule_calculator_panel.php'; ?>
 
-<div class="mt-8 bg-white rounded-2xl border border-slate-200/50 shadow-xl overflow-hidden">
-    <div class="p-6 border-b border-slate-200 bg-slate-50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <h3 class="text-lg font-bold text-slate-800 uppercase tracking-widest">Jadwal Lomba Tergenerate</h3>
+<?php
+$pemulaMode = \App\Helpers\RollScheduleHelper::resolvePemulaMode($_GET['pemula_mode'] ?? null);
+$mergePemula = ($pemulaMode === 'merged');
+$pemulaSwitchParams = $_GET;
+unset($pemulaSwitchParams['pemula_mode']);
+$pemulaMergedUrl = '?' . http_build_query(array_merge($pemulaSwitchParams, ['pemula_mode' => 'merged'])) . '#generatedScheduleSection';
+$pemulaSplitUrl  = '?' . http_build_query(array_merge($pemulaSwitchParams, ['pemula_mode' => 'split'])) . '#generatedScheduleSection';
+?>
+<div id="generatedScheduleSection" class="mt-8 bg-white rounded-2xl border border-slate-200/50 shadow-xl overflow-hidden">
+    <div class="p-6 border-b border-slate-200 bg-slate-50 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+            <h3 class="text-lg font-bold text-slate-800 uppercase tracking-widest">Jadwal Lomba Tergenerate</h3>
+            <div class="inline-flex items-center gap-1 p-1 bg-slate-200/80 rounded-lg border border-slate-200">
+                <a href="<?= htmlspecialchars($pemulaMergedUrl) ?>"
+                   class="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider transition <?= $pemulaMode === 'merged' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900' ?>">
+                    🔗 Gabung Pemula
+                </a>
+                <a href="<?= htmlspecialchars($pemulaSplitUrl) ?>"
+                   class="px-3 py-1.5 rounded-md text-[11px] font-black uppercase tracking-wider transition <?= $pemulaMode === 'split' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900' ?>">
+                    ✂️ Pisah Sesuai Jadwal
+                </a>
+            </div>
+        </div>
         <form action="<?= getenv('APP_URL') ?>/roll/admin/events/print_schedule" target="_blank" method="GET" class="flex items-center gap-4 bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-sm">
+            <input type="hidden" name="pemula_mode" value="<?= htmlspecialchars($pemulaMode) ?>">
             <label class="flex items-center gap-2 cursor-pointer text-[11px] font-bold text-slate-600 uppercase tracking-widest">
                 <input type="checkbox" name="show_time" value="1" checked class="rounded border-slate-300 text-indigo-600 shadow-sm focus:ring-indigo-500 w-4 h-4">
                 Tampilkan Waktu
@@ -411,7 +432,7 @@ ksort($scheduleByDay);
                     foreach ($dayClasses as $dc) {
                         $athleteCounts[(int)$dc['id']] = (int)($dc['total_athletes'] ?? 0);
                     }
-                    $dayTimelineRows = \App\Helpers\RollScheduleHelper::buildDisplayTimelineForDay((int)$day, $row['schedule_timeline_json'] ?? null, $athleteCounts);
+                    $dayTimelineRows = \App\Helpers\RollScheduleHelper::buildDisplayTimelineForDay((int)$day, $row['schedule_timeline_json'] ?? null, $athleteCounts, $mergePemula);
                 ?>
                 <table class="w-full text-left text-sm text-slate-600">
                     <thead class="bg-slate-50 border-b border-slate-200 text-[10px] uppercase font-black tracking-wider text-slate-400">
@@ -526,7 +547,7 @@ ksort($scheduleByDay);
                         };
 
                         foreach ($dayClasses as $c) {
-                            $isPemula = \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($c['roller_name'] ?? ''), (string)($c['group_name'] ?? ''), (string)($c['distance_name'] ?? $c['distance'] ?? ''));
+                            $isPemula = $mergePemula && \App\Helpers\RollScheduleHelper::isPemulaTimedBlock((string)($c['roller_name'] ?? ''), (string)($c['group_name'] ?? ''), (string)($c['distance_name'] ?? $c['distance'] ?? ''));
 
                             if ($isPemula) {
                                 $pemulaGroup[] = $c;
