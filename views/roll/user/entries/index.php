@@ -456,10 +456,10 @@
                     <select id="relay_athlete_dropdown" disabled class="w-full text-xs font-bold bg-white border border-slate-300 rounded-xl px-4 py-3 text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none transition-shadow mb-2" onchange="addRelayAthlete()">
                         <option value="">- Pilih Atlet -</option>
                         <?php foreach($athletes as $a): 
-                            $aAge = \App\Helpers\DateHelper::calculateAge($a['birth_date'], $event['event_date_start']);
+                            $aAge = \App\Helpers\DateHelper::getSkaterEventAge($a, $event['event_date_start'] ?? null);
                             $isPon = $a['is_pon_veteran'] ?? 0;
                         ?>
-                            <option value="<?= $a['id'] ?>" class="relay-athlete-option hidden" data-age="<?= $aAge ?>" data-gender="<?= $a['gender'] ?>" data-is-pon="<?= $isPon ?>" data-name="<?= htmlspecialchars($a['skater_name']) ?>"><?= htmlspecialchars($a['skater_name']) ?> (<?= $aAge ?> Thn - <?= $a['gender'] === 'M' ? 'Putra' : 'Putri' ?>) <?= $isPon ? '🏅' : '' ?></option>
+                            <option value="<?= $a['id'] ?>" class="relay-athlete-option hidden" data-age="<?= $aAge ?>" data-gender="<?= $a['gender'] ?>" data-is-pon="<?= $isPon ?>" data-level="<?= htmlspecialchars(strtolower($a['athlete_level'] ?? 'pemula')) ?>" data-name="<?= htmlspecialchars($a['skater_name']) ?>"><?= htmlspecialchars($a['skater_name']) ?> (<?= $aAge ?> Thn - <?= $a['gender'] === 'M' ? 'Putra' : 'Putri' ?>) <?= $isPon ? '🏅' : '' ?></option>
                         <?php endforeach; ?>
                     </select>
                     
@@ -865,26 +865,32 @@ const ageGroups = <?php
     echo json_encode(array_values($agList));
 ?>;
 
+const relayAthleteOptionsCache = Array.from(document.querySelectorAll('#relay_athlete_dropdown .relay-athlete-option'));
+
+function resetRelayAthleteDropdown() {
+    const dropdown = document.getElementById('relay_athlete_dropdown');
+    if (!dropdown) return;
+    dropdown.innerHTML = '<option value="">- Pilih Atlet -</option>';
+    dropdown.value = '';
+    dropdown.disabled = true;
+    relayAthleteOptionsCache.forEach(opt => {
+        opt.disabled = false;
+        opt.classList.add('hidden');
+    });
+}
+
 function filterRelayKU() {
     const catId = document.getElementById('relay_cat_select').value;
     const kuSelect = document.getElementById('relay_ku_select');
     kuSelect.innerHTML = '<option value="">- Pilih Kelompok Umur -</option>';
     document.getElementById('relay_class_select').innerHTML = '<option value="">- Pilih Nomor Lomba -</option>';
-    
-    const athleteDropdown = document.getElementById('relay_athlete_dropdown');
-    athleteDropdown.value = '';
-    athleteDropdown.disabled = true;
+
+    resetRelayAthleteDropdown();
 
     document.getElementById('relay_selected_list').innerHTML = '';
     const hintElKu = document.getElementById('relay_quota_hint');
     if (hintElKu) hintElKu.classList.add('hidden');
     document.getElementById('lbl_pilih_atlet').innerHTML = 'Pilih Atlet <span class="text-red-500">*</span>';
-    
-    // Reset options visibility
-    document.querySelectorAll('.relay-athlete-option').forEach(opt => {
-        opt.disabled = false;
-        opt.classList.add('hidden');
-    });
     
     validateRelaySelection();
 
@@ -920,20 +926,13 @@ function filterRelayClasses() {
     const classSelect = document.getElementById('relay_class_select');
     
     classSelect.innerHTML = '<option value="">- Pilih Nomor Lomba -</option>';
-    
-    const athleteDropdown = document.getElementById('relay_athlete_dropdown');
-    athleteDropdown.value = '';
-    athleteDropdown.disabled = true;
+
+    resetRelayAthleteDropdown();
 
     document.getElementById('relay_selected_list').innerHTML = '';
     const hintElKu = document.getElementById('relay_quota_hint');
     if (hintElKu) hintElKu.classList.add('hidden');
     document.getElementById('lbl_pilih_atlet').innerHTML = 'Pilih Atlet <span class="text-red-500">*</span>';
-    
-    document.querySelectorAll('.relay-athlete-option').forEach(opt => {
-        opt.disabled = false;
-        opt.classList.add('hidden');
-    });
     
     validateRelaySelection();
 
@@ -960,14 +959,12 @@ function filterRelayAthletes() {
     const classSelect = document.getElementById('relay_class_select');
     const classId = classSelect.value;
     const dropdown = document.getElementById('relay_athlete_dropdown');
-    const options = document.querySelectorAll('.relay-athlete-option');
     const noAthlete = document.getElementById('relay_no_athlete');
     const selectedList = document.getElementById('relay_selected_list');
     
-    // Reset selections
+    // Reset selections & bangun ulang opsi dropdown (agar kompatibel Safari/iOS serta semua browser)
     selectedList.innerHTML = '';
-    dropdown.value = '';
-    options.forEach(opt => opt.disabled = false);
+    resetRelayAthleteDropdown();
     validateRelaySelection();
 
     const hintEl = document.getElementById('relay_quota_hint');
@@ -982,7 +979,7 @@ function filterRelayAthletes() {
     }
 
     const optClass = classSelect.options[classSelect.selectedIndex];
-    const catGender = optClass.dataset.gender;
+    const catGender = (optClass && optClass.dataset.gender ? optClass.dataset.gender : '').toLowerCase();
 
     // Hitung existing team races per atlet & per kategori
     const athleteTeamCountByGroup = {};
@@ -998,10 +995,24 @@ function filterRelayAthletes() {
         }
     });
 
-    // Enforce category locking & team quota
+    // Enforce category locking, batas KU & team quota
     let targetGroup = '';
+    const kuSelect = document.getElementById('relay_ku_select');
+    const optKu = kuSelect && kuSelect.selectedIndex >= 0 ? kuSelect.options[kuSelect.selectedIndex] : null;
+    let minAge = optKu && optKu.dataset.min !== undefined && optKu.dataset.min !== '' ? parseInt(optKu.dataset.min, 10) : 0;
+    let maxAge = optKu && optKu.dataset.max !== undefined && optKu.dataset.max !== '' ? parseInt(optKu.dataset.max, 10) : 99;
+    let isEksebisi = false;
+
     const catClass = allClasses.find(c => c.id == classId);
     if (catClass) {
+        if (catClass.min_year !== null && catClass.min_year !== undefined && catClass.min_year !== '') {
+            minAge = parseInt(catClass.min_year, 10);
+        }
+        if (catClass.max_year !== null && catClass.max_year !== undefined && catClass.max_year !== '') {
+            maxAge = parseInt(catClass.max_year, 10);
+        }
+        isEksebisi = ((catClass.category_name || '').toUpperCase() === 'EKSEBISI');
+
         const q = getTeamQuotaForDistance(catClass.distance_name);
         currentTeamInti = q.inti;
         currentTeamCadangan = q.cadangan;
@@ -1027,30 +1038,43 @@ function filterRelayAthletes() {
     const catTeamLimit = (targetGroup && teamCategoryLimits[targetGroup] !== undefined) ? teamCategoryLimits[targetGroup] : maxTeamRaces;
 
     let visibleCount = 0;
-    options.forEach(opt => {
+    relayAthleteOptionsCache.forEach(opt => {
         const gender = opt.dataset.gender;
+        const age = parseInt(opt.dataset.age || '0', 10);
+        const isPon = opt.dataset.isPon == '1';
         const sId = opt.value;
         
-        let genderMatch = (catGender === 'campuran') || 
-                          (catGender === 'putra' && gender === 'M') || 
-                          (catGender === 'putri' && gender === 'F');
+        const genderMatch = (catGender === 'campuran' || catGender === 'mix') || 
+                            ((catGender === 'putra' || catGender === 'pa') && gender === 'M') || 
+                            ((catGender === 'putri' || catGender === 'pi') && gender === 'F');
 
-        // BYPASS: Izinkan lintas umur untuk kelas Relay (misal: gabungan Junior & Senior di satu tim)
-        let ageMatch = true;
+        // Ketat sesuai rentang Kelompok Umur terpilih (kecuali kelas Eksebisi)
+        const ageMatch = isEksebisi ? true : (age >= minAge && age <= maxAge);
         
-        // Cek existing group (kategori atlet)
+        // Cek existing group (kategori atlet di event ini + status PON veteran)
+        let hasSpeed = false, hasStandar = false, hasAnyEntry = false;
+        existingEntriesData.forEach(e => {
+            if (e.skater_id == sId && e.skate_class) {
+                hasAnyEntry = true;
+                const eCatStr = (e.skate_class || '').toLowerCase();
+                if (eCatStr.includes('speed')) hasSpeed = true;
+                else if (eCatStr.includes('standar')) hasStandar = true;
+            }
+        });
         let eGroup = '';
-        const existing = existingEntriesData.find(e => e.skater_id == sId && e.skate_class);
-        if (existing) {
-            const eCatStr = (existing.skate_class || '').toLowerCase();
-            if (eCatStr.includes('speed')) eGroup = 'speed';
-            else if (eCatStr.includes('standar')) eGroup = 'standar';
-            else if (eCatStr.includes('pemula')) eGroup = 'pemula';
+        if (hasAnyEntry) {
+            eGroup = (opt.dataset.level || 'pemula').toLowerCase();
+            if (isPon) eGroup = 'speed';
+            if (hasSpeed) eGroup = 'speed';
+            else if (hasStandar && eGroup !== 'speed') eGroup = 'standar';
+        } else if (isPon) {
+            eGroup = 'speed';
         }
+
         let categoryMatch = true;
         if (eGroup && targetGroup && eGroup !== targetGroup) {
             if (allowPemulaStandarMix) {
-                const isMixable = (eGroup === 'pemula' || eGroup === 'standar') && (targetGroup === 'pemula' || targetGroup === 'standar');
+                const isMixable = (eGroup === 'pemula' && targetGroup === 'standar');
                 if (!isMixable) categoryMatch = false;
             } else {
                 categoryMatch = false;
@@ -1062,10 +1086,10 @@ function filterRelayAthletes() {
         const teamRaceCount = (athleteTeamCountByGroup[sId] && targetGroup) ? (athleteTeamCountByGroup[sId][targetGroup] || 0) : 0;
 
         if (genderMatch && ageMatch && categoryMatch && !isAlreadyInThisClass && teamRaceCount < catTeamLimit) {
+            opt.disabled = false;
             opt.classList.remove('hidden');
+            dropdown.appendChild(opt);
             visibleCount++;
-        } else {
-            opt.classList.add('hidden');
         }
     });
 
@@ -1094,7 +1118,8 @@ function addRelayAthlete() {
         return;
     }
     
-    const opt = document.querySelector(`.relay-athlete-option[value="${athleteId}"]`);
+    const opt = dropdown.querySelector(`.relay-athlete-option[value="${athleteId}"]`);
+    if (!opt) return;
     const athleteName = opt.dataset.name;
     const age = opt.dataset.age;
     const gender = opt.dataset.gender === 'M' ? 'Putra' : 'Putri';
@@ -1133,7 +1158,7 @@ function removeRelayAthlete(btn, athleteId) {
     if (item) item.remove();
     
     // Enable option
-    const opt = document.querySelector(`.relay-athlete-option[value="${athleteId}"]`);
+    const opt = document.querySelector(`#relay_athlete_dropdown .relay-athlete-option[value="${athleteId}"]`);
     if (opt) opt.disabled = false;
     
     validateRelaySelection();

@@ -725,6 +725,7 @@ function populateAthleteSelect(targetSelectId, athletesList) {
     let minAge = 0; let maxAge = 99;
     let catGender = 'campuran';
     let targetGroup = '';
+    let isEksebisi = false;
     let mustFilter = false;
 
     if (targetSelectId === 'indv_skater_select') {
@@ -733,8 +734,9 @@ function populateAthleteSelect(targetSelectId, athletesList) {
             mustFilter = true;
             const c = allClasses.find(x => x.id == classId);
             if (c) {
-                minAge = parseInt(c.min_year) || 0;
-                maxAge = parseInt(c.max_year) || 99;
+                minAge = (c.min_year !== null && c.min_year !== undefined && c.min_year !== '') ? parseInt(c.min_year, 10) : 0;
+                maxAge = (c.max_year !== null && c.max_year !== undefined && c.max_year !== '') ? parseInt(c.max_year, 10) : 99;
+                isEksebisi = (c.category_name || '').toUpperCase() === 'EKSEBISI';
                 catGender = (c.gender || 'campuran').toLowerCase();
                 let catName = (c.class_name || '').toLowerCase();
                 if (catName.includes('speed')) targetGroup = 'speed';
@@ -752,8 +754,9 @@ function populateAthleteSelect(targetSelectId, athletesList) {
         mustFilter = true;
         const c = allClasses.find(x => x.id == classId);
         if (c) {
-            minAge = parseInt(c.min_year) || 0;
-            maxAge = parseInt(c.max_year) || 99;
+            minAge = (c.min_year !== null && c.min_year !== undefined && c.min_year !== '') ? parseInt(c.min_year, 10) : 0;
+            maxAge = (c.max_year !== null && c.max_year !== undefined && c.max_year !== '') ? parseInt(c.max_year, 10) : 99;
+            isEksebisi = (c.category_name || '').toUpperCase() === 'EKSEBISI';
             catGender = (c.gender || 'campuran').toLowerCase();
             let catName = (c.class_name || '').toLowerCase();
             if (catName.includes('speed')) targetGroup = 'speed';
@@ -769,8 +772,8 @@ function populateAthleteSelect(targetSelectId, athletesList) {
         const gender = s.gender; // 'M' or 'F'
         const lockedGroup = s.locked_group || '';
         
-        // BYPASS: Izinkan lintas umur untuk form Tim / Relay
-        let matchesAge = targetSelectId.startsWith('team_skater') ? true : (age >= minAge && age <= maxAge);
+        // Ketat sesuai rentang Kelompok Umur terpilih (termasuk form Tim / Relay, kecuali Eksebisi)
+        let matchesAge = isEksebisi ? true : (age >= minAge && age <= maxAge);
         
         let matchesGender = ((catGender === 'putra' && gender === 'M') || (catGender === 'putri' && gender === 'F') || catGender === 'campuran');
         

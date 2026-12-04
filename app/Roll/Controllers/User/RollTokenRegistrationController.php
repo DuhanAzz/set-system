@@ -427,12 +427,11 @@ class RollTokenRegistrationController extends Controller {
             foreach ($race_class_ids as $race_class_id) {
                 $race_class_id = (int)$race_class_id;
 
-                if (!$is_team_reg) {
-                    $ageErr = DateHelper::validateSkaterAgeForClass($db, $skater, $race_class_id, $evDate);
-                    if ($ageErr !== null) {
-                        $failMessages[] = $ageErr;
-                        continue;
-                    }
+                $ageErr = DateHelper::validateSkaterAgeForClass($db, $skater, $race_class_id, $evDate);
+                if ($ageErr !== null) {
+                    $failMessages[] = $ageErr;
+                    if ($is_team_reg) { $teamFail = true; }
+                    continue;
                 }
 
                 // Determine target category for limits
