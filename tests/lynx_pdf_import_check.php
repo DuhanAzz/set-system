@@ -164,4 +164,29 @@ $check($parsedNew['entries'][3]['bib'] === '1405' && $parsedNew['entries'][3]['h
 $check($parsedNew['entries'][4]['bib'] === '999' && $parsedNew['entries'][4]['keep_status_if_existing'] === true, 'New format NT row preserves existing status');
 $check($parsedNew['entries'][5]['bib'] === '888' && $parsedNew['entries'][5]['status'] === 'DNS' && $parsedNew['entries'][5]['heat'] === 'Heat 3', 'New format DNS row extracts BIB 888 & Heat 3');
 
+// 7. New Event 401 FinishLynx PDF format: BIB_NAME underscore separator ("716_NAZEA SYAQUILLA ZAHIN") + merged Heat + NT
+$underscoreRows = [
+    ['04/12/2026'],
+    ['19:42:33'],
+    ['INDONESIA OPEN'],
+    ['JIRTA JAKARTA'],
+    ['Results'],
+    ['Event 401 A PUTRI'],
+    ['Prelims'],
+    ['Place', 'Name', 'Affiliation', 'Time'],
+    ['1', '716_NAZEA SYAQUILLA ZAHIN', 'Heat 1', '12.445 q'],
+    ['2', '621_KEINARRA SHAQEENA PRIA', 'Heat 1', '13.233q'],
+    ['3', '773_INDIRA KHAWLA BAHIRA PARINDURI', 'Heat 1', '13.781 q'],
+    ['---', '708_ALMIRA CARABELLA BRILIANIHeat 2', '', 'NT'],
+    ['---', '1138_ZELMIRA SAVRINADHEA IQBALHeat 2', '', 'NT'],
+    ['Copyright (c) 2002-2022 Lynx System Developers, Inc.', 'Page 1 of 1'],
+];
+$parsedUnderscore = RollMedalHelper::parseLynxTableRows($underscoreRows);
+$check($parsedUnderscore['header_found'] === true, 'Event 401 header detected');
+$check(count($parsedUnderscore['entries']) === 5, 'Event 401 extracts all 5 rows');
+$check($parsedUnderscore['entries'][0]['bib'] === '716' && $parsedUnderscore['entries'][0]['heat'] === 'Heat 1' && $parsedUnderscore['entries'][0]['time'] === '00.12.445', 'Underscore row 1 BIB 716 ok');
+$check($parsedUnderscore['entries'][1]['bib'] === '621' && $parsedUnderscore['entries'][1]['time'] === '00.13.233', 'Underscore row 2 BIB 621 ok');
+$check($parsedUnderscore['entries'][3]['bib'] === '708' && $parsedUnderscore['entries'][3]['heat'] === 'Heat 2' && $parsedUnderscore['entries'][3]['keep_status_if_existing'] === true, 'Underscore merged Name+Heat 2 extracts BIB 708 & Heat 2');
+$check($parsedUnderscore['entries'][4]['bib'] === '1138' && $parsedUnderscore['entries'][4]['heat'] === 'Heat 2', 'Underscore merged BIB 1138 & Heat 2 ok');
+
 echo "ALL {$passed} CHECKS PASSED\n";

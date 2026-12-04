@@ -555,8 +555,8 @@ class RollMedalHelper {
                 if ($heatHint === '') $heatHint = trim($bm[2]);
             }
 
-            // Format PDF Lynx baru: BIB ada di depan kolom Name (mis. "1293, ASSYIFA NUHA SALSABILA") dan Heat di kolom Affiliation ("Heat 2")
-            if ($bib === '' && $nameRaw !== '' && preg_match('/^(\d{1,5})\s*,(.*)$/', $nameRaw, $nm)) {
+            // Format PDF Lynx baru: BIB ada di depan kolom Name (mis. "716_NAZEA..." atau "1293, ASSYIFA...") dan Heat di kolom Affiliation ("Heat 1")
+            if ($bib === '' && $nameRaw !== '' && preg_match('/^(\d{1,5})\s*[,_-](.*)$/', $nameRaw, $nm)) {
                 $bib = $nm[1];
                 if ($heatHint === '' && preg_match('/((?:Semi(?:final)?|Heat)\s*\d+|Final)\s*$/i', $nm[2], $hm)) {
                     $heatHint = trim($hm[1]);
@@ -584,7 +584,7 @@ class RollMedalHelper {
                 foreach ($data as $idx => $cell) {
                     if ($idx === $idxPlace || $idx === $idxTime || $idx === $idxPoints) continue;
                     $cTrim = trim((string)$cell);
-                    if (preg_match('/^(\d{1,5})(?:[,\s]+(.+))?$/', $cTrim, $m)) {
+                    if (preg_match('/^(\d{1,5})(?:[,_\s-]+(.+))?$/', $cTrim, $m)) {
                         $bib = $m[1];
                         if ($heatHint === '' && !empty($m[2])) $heatHint = trim($m[2]);
                         break;
