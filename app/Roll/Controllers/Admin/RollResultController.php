@@ -1376,6 +1376,7 @@ class RollResultController extends Controller {
         }
 
         $isRelay = (\App\Helpers\RollTeamHelper::classifyDistance((string)($classInfo['distance_name'] ?? '')) !== null);
+        $mixMode = (($_GET['mix_mode'] ?? '') === 'split') ? 'split' : 'combined';
 
         return $this->view('roll/admin/results/print_result', [
             'event' => $event,
@@ -1383,6 +1384,7 @@ class RollResultController extends Controller {
             'results' => $results,
             'raceFormat' => $raceFormat,
             'isRelay' => $isRelay,
+            'mixMode' => $mixMode,
             'isRaceBook' => $isRaceBook,
             'isPerHeat' => $isPerHeat
         ]);

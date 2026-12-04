@@ -511,8 +511,10 @@ class RollTeamHelper {
             if ($sid <= 0 || empty($grouped[$teamKey]['_seen_skaters'][$sid])) {
                 if ($sid > 0) $grouped[$teamKey]['_seen_skaters'][$sid] = true;
                 $grouped[$teamKey]['members'][] = [
-                    'name' => $r['skater_name'] ?? '-',
-                    'bib'  => $r['bib_number'] ?? '-',
+                    'name'      => $r['skater_name'] ?? '-',
+                    'bib'       => $r['bib_number'] ?? '-',
+                    'club_id'   => (int)($r['club_id'] ?? 0),
+                    'club_name' => trim((string)($r['club_name'] ?? '')) ?: '-',
                 ];
             }
         }
@@ -520,7 +522,39 @@ class RollTeamHelper {
         foreach ($out as &$g) {
             unset($g['_seen_skaters']);
             $g['is_team_grouped'] = true;
+
+            $clubIds = [];
+            $clubNames = [];
+            foreach ($g['members'] as $mem) {
+                $mcId = (int)($mem['club_id'] ?? 0);
+                if ($mcId > 0) $clubIds[$mcId] = true;
+                $mcName = trim((string)($mem['club_name'] ?? ''));
+                if ($mcName !== '' && $mcName !== '-') {
+                    $clubNames[mb_strtolower($mcName)] = $mcName;
+                }
+            }
+            $g['club_ids'] = array_keys($clubIds);
+            $g['club_names'] = array_values($clubNames);
+            $g['is_mix_club'] = (count($clubIds) > 1 || count($clubNames) > 1);
         }
         return $out;
+    }
+
+    /**
+     * Pisahkan daftar tim beregu menjadi dua kelompok: Relay Murni (1 klub) dan Relay Mix (>1 klub).
+     *
+     * @return array{pure: array, mix: array}
+     */
+    public static function partitionMixAndPureTeams(array $groupedRows): array {
+        $pure = [];
+        $mix = [];
+        foreach ($groupedRows as $row) {
+            if (!empty($row['is_mix_club'])) {
+                $mix[] = $row;
+            } else {
+                $pure[] = $row;
+            }
+        }
+        return ['pure' => $pure, 'mix' => $mix];
     }
 }
