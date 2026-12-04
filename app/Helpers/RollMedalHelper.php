@@ -939,13 +939,13 @@ class RollMedalHelper {
         try {
             $stmtPeloton = $db->prepare("
                 SELECT p.race_class_id, p.round, p.skater_id, e.team_name, e.team_group_id, e.bib_number,
-                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                        s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                        c.club_name, c.city_province, c.province as club_province
                 FROM roll_pelotons p
                 JOIN roll_skaters s ON p.skater_id = s.id
                 LEFT JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
-                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                 WHERE p.event_id = ?
             ");
             $stmtPeloton->execute([$eventId]);
@@ -973,12 +973,12 @@ class RollMedalHelper {
         try {
             $stmtPaidEntries = $db->prepare("
                 SELECT e.race_class_id, e.skater_id, e.team_name, e.team_group_id, e.bib_number,
-                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                        s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                        c.club_name, c.city_province, c.province as club_province
                 FROM roll_entries e
                 JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                 LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
                 LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
                 WHERE e.event_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
@@ -1015,7 +1015,7 @@ class RollMedalHelper {
         try {
             $stmtAllTeamEntries = $db->prepare("
                 SELECT e.race_class_id, e.skater_id, e.team_name, e.team_group_id, e.bib_number,
-                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id
                 FROM roll_entries e
                 JOIN roll_skaters s ON e.skater_id = s.id
                 WHERE e.event_id = ?
@@ -1062,13 +1062,13 @@ class RollMedalHelper {
             $stmtRes = $db->prepare("
                 SELECT r.race_class_id, r.round, r.heat_name, r.skater_id, r.time, r.rank, r.point, r.status,
                        e.team_name, e.team_group_id, e.bib_number,
-                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                        s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                        c.club_name, c.city_province, c.province as club_province
                 FROM roll_event_results r
                 JOIN roll_skaters s ON r.skater_id = s.id
                 LEFT JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
-                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                 WHERE r.event_id = ?
             ");
             $stmtRes->execute([$eventId]);

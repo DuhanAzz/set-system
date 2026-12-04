@@ -173,7 +173,7 @@ class RollResultController extends Controller {
                            p.heat_name, e.id as entry_id, e.team_name, e.team_group_id, e.team_role, e.created_at, p.race_class_id, r.print_round_name
                     FROM roll_pelotons p
                     JOIN roll_skaters s ON p.skater_id = s.id
-                    LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                    LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                     LEFT JOIN roll_event_results r ON p.skater_id = r.skater_id AND p.race_class_id = r.race_class_id AND p.event_id = r.event_id AND p.heat_name = r.heat_name AND p.round = r.round
                     LEFT JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
                     WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
@@ -1267,7 +1267,7 @@ class RollResultController extends Controller {
         $results = [];
         try {
             $stmtResults = $db->prepare("
-                SELECT p.skater_id, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                SELECT p.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                        e.bib_number, e.team_name, e.team_group_id, e.team_role,
                        s.skater_name, s.gender, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                        c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name,
@@ -1276,7 +1276,7 @@ class RollResultController extends Controller {
                 FROM roll_pelotons p
                 JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
                 JOIN roll_skaters s ON p.skater_id = s.id
-                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                 LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
                 WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
                 $orderBy
@@ -1436,11 +1436,11 @@ class RollResultController extends Controller {
                         $stmtTimes = $db->prepare("
                             SELECT r.id, r.skater_id, r.time, r.status, r.heat_name, r.rank,
                                    e.team_name, e.team_group_id, e.bib_number,
-                                   COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id, c.club_name
+                                   COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id, c.club_name
                             FROM roll_event_results r
                             JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
                             JOIN roll_skaters s ON r.skater_id = s.id
-                            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                             WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
                               AND r.status IN ('OK', 'FS 1', 'FS')
                         ");
@@ -1468,11 +1468,11 @@ class RollResultController extends Controller {
                         try {
                             $stmtTeamFull = $db->prepare("
                                 SELECT e.id as entry_id, p.race_class_id, p.skater_id, e.team_name, e.team_group_id, e.team_role,
-                                       e.bib_number, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id, c.club_name, e.created_at
+                                       e.bib_number, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id, c.club_name, e.created_at
                                 FROM roll_pelotons p
                                 JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
                                 JOIN roll_skaters s ON p.skater_id = s.id
-                                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                                 WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
                                 ORDER BY p.start_grid ASC, e.id ASC
                             ");

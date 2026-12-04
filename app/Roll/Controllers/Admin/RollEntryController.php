@@ -483,7 +483,7 @@ class RollEntryController extends Controller {
         $sqlEntries = "SELECT e.id as entry_id, s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, e.team_group_id, e.created_at, c.club_name
                        FROM roll_entries e
                        JOIN roll_skaters s ON e.skater_id = s.id
-                       LEFT JOIN roll_clubs c ON s.club_id = c.id
+                       LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                        LEFT JOIN roll_event_details ed ON e.race_class_id = ed.id
                        LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
                        LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
@@ -1068,7 +1068,7 @@ class RollEntryController extends Controller {
         $sqlEntries = "SELECT s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, c.club_name
                        FROM roll_entries e
                        JOIN roll_skaters s ON e.skater_id = s.id
-                       LEFT JOIN roll_clubs c ON s.club_id = c.id
+                       LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                        LEFT JOIN roll_event_details ed ON e.race_class_id = ed.id
                        LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
                        LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
@@ -1164,7 +1164,7 @@ class RollEntryController extends Controller {
         $sqlEntries = "SELECT e.id as entry_id, s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, ed.gender as class_gender, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, e.team_group_id, e.created_at, c.club_name
                        FROM roll_entries e
                        JOIN roll_skaters s ON e.skater_id = s.id
-                       LEFT JOIN roll_clubs c ON s.club_id = c.id
+                       LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                        LEFT JOIN roll_event_details ed ON e.race_class_id = ed.id
                        LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
                        LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id

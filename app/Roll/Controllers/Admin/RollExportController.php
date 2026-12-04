@@ -388,7 +388,7 @@ class RollExportController extends Controller {
             JOIN roll_skaters s ON p.skater_id = s.id
             LEFT JOIN roll_event_details ed ON p.race_class_id = ed.id
             LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
-            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
             LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
             WHERE p.event_id = ?
             ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, p.start_grid ASC, e.id ASC
@@ -430,7 +430,7 @@ class RollExportController extends Controller {
                 JOIN roll_event_details ed ON e.race_class_id = ed.id
                 LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
                 JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                 LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
                 LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
                 LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
@@ -750,7 +750,7 @@ class RollExportController extends Controller {
                 $orderBy = \App\Helpers\RollMedalHelper::buildResultOrderBy($raceFormat, false, false);
 
                 $stmtResults = $db->prepare("
-                    SELECT p.skater_id, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                    SELECT p.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                            e.bib_number, e.team_name, e.team_group_id, e.team_role,
                            s.skater_name, s.gender, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                            c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name,
@@ -759,7 +759,7 @@ class RollExportController extends Controller {
                     FROM roll_pelotons p
                     JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
                     JOIN roll_skaters s ON p.skater_id = s.id
-                    LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                    LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                     LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
                     WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
                     $orderBy
@@ -1083,7 +1083,7 @@ class RollExportController extends Controller {
 
             try {
                 $stmtResults = $db->prepare("
-                    SELECT r.skater_id, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                    SELECT r.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                            e.bib_number, e.team_name, e.team_group_id, e.team_role,
                            s.skater_name, s.gender, s.uid, s.birth_date, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                            c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name,
@@ -1092,7 +1092,7 @@ class RollExportController extends Controller {
                     FROM roll_event_results r
                     JOIN roll_skaters s ON r.skater_id = s.id
                     LEFT JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
-                    LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                    LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                     LEFT JOIN roll_pelotons p ON r.event_id = p.event_id AND r.race_class_id = p.race_class_id AND r.skater_id = p.skater_id AND r.heat_name = p.heat_name AND r.round = p.round
                     WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
                     $orderBy

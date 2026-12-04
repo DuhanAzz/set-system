@@ -144,7 +144,7 @@ class RollPelotonController extends Controller {
                 : "mpay.invoice_code = e.manual_invoice_code";
             return "
                 SELECT e.id as entry_id, e.race_class_id, e.skater_id,
-                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                        e.team_name, e.team_group_id, e.team_role, e.created_at, d.distance_name
                 FROM roll_entries e
                 JOIN roll_event_details ed ON e.race_class_id = ed.id
@@ -630,7 +630,7 @@ class RollPelotonController extends Controller {
             // 2. Tarik atlet lunas lebih dulu agar jumlah peserta bisa menentukan mekanisme (mis. DTT Penyisihan vs Langsung Final)
             $stmtAthletes = $db->prepare("
                 SELECT DISTINCT e.id as entry_id, e.skater_id, e.race_class_id,
-                       COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                        e.team_name, e.team_role, e.team_group_id, e.created_at
                 FROM roll_entries e
                 JOIN roll_skaters s ON e.skater_id = s.id
@@ -924,13 +924,13 @@ class RollPelotonController extends Controller {
         // Fetch heats/entries
         $stmtEntries = $db->prepare("
             SELECT e.id as entry_id, e.race_class_id, e.skater_id, s.skater_name, s.gender,
-                   COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                   COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                    c.club_name, c.province as club_province, c.city_province as club_city,
                    s.asal_sekolah, s.kota_kabupaten, s.provinsi, e.bib_number,
                    p.heat_name, p.start_grid, p.round, e.team_name, e.team_group_id, e.team_role, e.created_at, a.group_name
             FROM roll_entries e
             JOIN roll_skaters s ON e.skater_id = s.id
-            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
             LEFT JOIN roll_pelotons p ON e.skater_id = p.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
             LEFT JOIN roll_event_details ed ON ed.id = e.race_class_id
             LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id

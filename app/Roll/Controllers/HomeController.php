@@ -342,7 +342,7 @@ class HomeController extends Controller {
         $results = [];
         try {
             $stmtResults = $db->prepare("
-                SELECT p.skater_id, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+                SELECT p.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                        e.bib_number, e.team_name, e.team_group_id, e.team_role,
                        s.skater_name, s.gender, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                        c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name,
@@ -351,7 +351,7 @@ class HomeController extends Controller {
                 FROM roll_pelotons p
                 JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
                 JOIN roll_skaters s ON p.skater_id = s.id
-                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                 LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
                 WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
                 $orderBy

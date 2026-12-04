@@ -516,7 +516,7 @@ class RollBibController extends Controller {
             SELECT DISTINCT e.bib_number, s.skater_name, s.gender, c.club_name
             FROM roll_entries e
             JOIN roll_skaters s ON e.skater_id = s.id
-            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
             WHERE e.event_id = ? AND e.bib_number IS NOT NULL AND e.bib_number != ''
             ORDER BY CAST(e.bib_number AS UNSIGNED) ASC
         ");
@@ -585,7 +585,7 @@ class RollBibController extends Controller {
             SELECT DISTINCT e.bib_number, s.skater_name, s.gender, c.club_name
             FROM roll_entries e
             JOIN roll_skaters s ON e.skater_id = s.id
-            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
+            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
             WHERE e.event_id = ? AND e.bib_number IS NOT NULL AND e.bib_number != ''
             ORDER BY CAST(e.bib_number AS UNSIGNED) ASC
         ");

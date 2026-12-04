@@ -114,7 +114,7 @@ $eventBibLookup = \App\Helpers\RollTeamHelper::buildEventBibLookup($db, (int)$ev
 $sqlAll = "SELECT 
             c.id as class_id, a.group_name, a.id as age_group_id, c.custom_name, sc.class_name as roller_name, d.distance_name, c.gender, c.race_number, c.race_time, c.dtt_mode, c.dtt_final_quota,
             p.round, p.heat_name, p.start_grid, 
-            e.id as entry_id, e.race_class_id, e.skater_id, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
+            e.id as entry_id, e.race_class_id, e.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
             s.skater_name, cl.club_name, cl.province as club_province, cl.city_province as club_city, s.asal_sekolah, s.kota_kabupaten, s.provinsi
            FROM roll_event_details c
            LEFT JOIN roll_ref_age_groups a ON c.age_group_id = a.id
@@ -123,7 +123,7 @@ $sqlAll = "SELECT
            JOIN roll_pelotons p ON p.race_class_id = c.id
            JOIN roll_entries e ON e.skater_id = p.skater_id AND e.race_class_id = c.id AND e.event_id = c.event_id
            JOIN roll_skaters s ON p.skater_id = s.id
-           LEFT JOIN roll_clubs cl ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = cl.id
+           LEFT JOIN roll_clubs cl ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = cl.id
            WHERE c.event_id = ?
            ORDER BY CAST(c.race_number AS UNSIGNED) ASC, c.gender DESC, a.id ASC, p.round ASC, LENGTH(p.heat_name) ASC, p.heat_name ASC, p.start_grid ASC";
 
@@ -248,7 +248,7 @@ $buildTeamEntriesSql = static function (bool $useUnicodeCollate): string {
         ? "mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci"
         : "mpay.invoice_code = e.manual_invoice_code";
     return "
-        SELECT e.id as entry_id, e.race_class_id, e.skater_id, COALESCE(NULLIF(e.club_id, 0), s.club_id) as club_id,
+        SELECT e.id as entry_id, e.race_class_id, e.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
                d.distance_name, s.skater_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi, a.group_name,
                cl.club_name, cl.province as club_province, cl.city_province as club_city
@@ -257,7 +257,7 @@ $buildTeamEntriesSql = static function (bool $useUnicodeCollate): string {
         LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
         LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
         JOIN roll_skaters s ON e.skater_id = s.id
-        LEFT JOIN roll_clubs cl ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = cl.id
+        LEFT JOIN roll_clubs cl ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = cl.id
         LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
         LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
         LEFT JOIN roll_manual_payments mpay ON {$mpayJoin} AND e.is_manual = 1
