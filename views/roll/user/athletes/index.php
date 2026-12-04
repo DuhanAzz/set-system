@@ -255,13 +255,13 @@
                     </div>
                     <div>
                         <label class="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">NIK Atlet (16 Digit KTP / KIA / KK) *</label>
-                        <input type="text" name="nik" required maxlength="16" minlength="16" pattern="[0-9]{16}" placeholder="Contoh: 3304012345670001 (16 digit angka)" class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none font-mono tracking-wider">
+                        <input type="text" name="nik" id="add_nik" required maxlength="16" minlength="16" pattern="[0-9]{16}" placeholder="Contoh: 3304012345670001 (16 digit angka)" oninput="checkNikWarning('add')" class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none font-mono tracking-wider">
                         <span class="text-[10px] text-slate-400">Wajib 16 digit angka sesuai KTP/KIA/KK untuk verifikasi berkas lomba & BPJS.</span>
                     </div>
                     <div class="grid grid-cols-2 gap-4">
                         <div>
                             <label class="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Jenis Kelamin *</label>
-                            <select name="gender" required class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none">
+                            <select name="gender" id="add_gender" required onchange="checkNikWarning('add')" class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none">
                                 <option value="">- Pilih -</option>
                                 <option value="M">Putra (Male)</option>
                                 <option value="F">Putri (Female)</option>
@@ -269,9 +269,10 @@
                         </div>
                         <div>
                             <label class="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Tanggal Lahir *</label>
-                            <input type="date" name="birth_date" required class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none">
+                            <input type="date" name="birth_date" id="add_birth_date" required onchange="checkNikWarning('add')" class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none">
                         </div>
                     </div>
+                    <div id="add_nik_warning" class="hidden p-3 bg-amber-50 border border-amber-300 rounded-xl text-[11px] font-bold text-amber-900"></div>
 
                     <div class="border-t border-slate-200 pt-3">
                         <label class="block text-[10px] font-black text-slate-700 uppercase tracking-widest mb-1 flex items-center gap-1.5">
@@ -350,22 +351,23 @@
                     </div>
                     <div>
                         <label class="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">NIK Atlet (16 Digit KTP / KIA / KK) *</label>
-                        <input type="text" name="nik" id="edit_nik" required maxlength="16" minlength="16" pattern="[0-9]{16}" placeholder="Contoh: 3304012345670001 (16 digit angka)" class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none font-mono tracking-wider">
+                        <input type="text" name="nik" id="edit_nik" required maxlength="16" minlength="16" pattern="[0-9]{16}" placeholder="Contoh: 3304012345670001 (16 digit angka)" oninput="checkNikWarning('edit')" class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none font-mono tracking-wider">
                         <span class="text-[10px] text-slate-400">Wajib 16 digit angka sesuai KTP/KIA/KK untuk verifikasi identitas atlet.</span>
                     </div>
                     <div class="grid grid-cols-2 gap-4">
                         <div>
                             <label class="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Jenis Kelamin *</label>
-                            <select name="gender" id="edit_gender" required class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none">
+                            <select name="gender" id="edit_gender" required onchange="checkNikWarning('edit')" class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none">
                                 <option value="M">Putra (Male)</option>
                                 <option value="F">Putri (Female)</option>
                             </select>
                         </div>
                         <div>
                             <label class="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Tanggal Lahir *</label>
-                            <input type="date" name="birth_date" id="edit_birth_date" required class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none">
+                            <input type="date" name="birth_date" id="edit_birth_date" required onchange="checkNikWarning('edit')" class="w-full bg-white border border-slate-300 rounded-lg px-4 py-2.5 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none">
                         </div>
                     </div>
+                    <div id="edit_nik_warning" class="hidden p-3 bg-amber-50 border border-amber-300 rounded-xl text-[11px] font-bold text-amber-900"></div>
 
                     <div class="border-t border-slate-200 pt-3">
                         <label class="block text-[10px] font-black text-slate-700 uppercase tracking-widest mb-1 flex items-center gap-1.5">
@@ -437,7 +439,50 @@ function openEditModal(data) {
         transAlert.classList.add('hidden');
     }
 
+    checkNikWarning('edit');
     document.getElementById('modal-edit').classList.remove('hidden');
+}
+
+function checkNikWarning(prefix) {
+    const nik = ((document.getElementById(prefix + '_nik')?.value) || '').replace(/\D/g, '');
+    const gender = ((document.getElementById(prefix + '_gender')?.value) || '').toUpperCase();
+    const dob = (document.getElementById(prefix + '_birth_date')?.value) || '';
+    const box = document.getElementById(prefix + '_nik_warning');
+    if (!box) return;
+    if (nik.length !== 16) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+    }
+    const ddRaw = parseInt(nik.slice(6, 8), 10);
+    const mm = parseInt(nik.slice(8, 10), 10);
+    const yy = parseInt(nik.slice(10, 12), 10);
+    const expectedGender = ddRaw > 40 ? 'F' : 'M';
+    const day = ddRaw > 40 ? ddRaw - 40 : ddRaw;
+    const curYy = new Date().getFullYear() % 100;
+    const fullYear = (yy <= curYy + 1) ? (2000 + yy) : (1900 + yy);
+    const dt = new Date(fullYear, mm - 1, day);
+    const validDate = dt.getFullYear() === fullYear && (dt.getMonth() + 1) === mm && dt.getDate() === day;
+    if (!validDate) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+    }
+    const expectedDob = `${fullYear}-${String(mm).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const warns = [];
+    if (gender && gender !== expectedGender) {
+        warns.push(`Jenis kelamin berbeda dengan kode NIK (${expectedGender === 'F' ? 'Putri' : 'Putra'}).`);
+    }
+    if (dob && dob !== expectedDob) {
+        warns.push(`Tanggal lahir berbeda dengan NIK (${expectedDob}).`);
+    }
+    if (warns.length > 0) {
+        box.innerHTML = '⚠️ <strong>Periksa Kembali:</strong> ' + warns.join(' ');
+        box.classList.remove('hidden');
+    } else {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+    }
 }
 
 let poolSearchTimer = null;

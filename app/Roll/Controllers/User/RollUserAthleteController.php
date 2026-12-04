@@ -193,11 +193,78 @@ class RollUserAthleteController extends Controller {
                 $age_group_str
             ]);
 
-            $_SESSION['flash_message'] = "Atlet berhasil ditambahkan.";
-            $_SESSION['flash_type'] = "success";
+            $nikWarns = \App\Helpers\DateHelper::checkNikProfileConsistency($nik, $birth_date, $gender);
+            if (!empty($nikWarns)) {
+                $_SESSION['flash_message'] = "Atlet berhasil ditambahkan, namun perlu dicek ulang: " . implode(' ', $nikWarns);
+                $_SESSION['flash_type'] = "warning";
+            } else {
+                $_SESSION['flash_message'] = "Atlet berhasil ditambahkan.";
+                $_SESSION['flash_type'] = "success";
+            }
             header("Location: " . getenv('APP_URL') . "/roll/user/athletes");
             exit;
         }
+    }
+
+    /**
+     * Cegah perubahan Gender/TTL profil atlet dari sisi User jika membuat entri lomba aktif menjadi tidak valid/terkunci.
+     */
+    private function validateProfileChangeAgainstEntries(PDO $db, int $skaterId, string $newGender, string $newBirthDate): ?string {
+        $stmtSk = $db->prepare("SELECT id, skater_name, gender, birth_date, is_pon_veteran FROM roll_skaters WHERE id = ? LIMIT 1");
+        $stmtSk->execute([$skaterId]);
+        $skater = $stmtSk->fetch(PDO::FETCH_ASSOC);
+        if (!$skater) return null;
+
+        $oldGenderNorm = \App\Helpers\DateHelper::normalizeSkaterGender($skater['gender'] ?? null);
+        $newGenderNorm = \App\Helpers\DateHelper::normalizeSkaterGender($newGender);
+        $oldDob = trim((string)($skater['birth_date'] ?? ''));
+        $newDob = trim($newBirthDate);
+
+        if ($oldGenderNorm === $newGenderNorm && $oldDob === $newDob) {
+            return null;
+        }
+
+        $sql = "
+            SELECT e.id, e.event_id, e.manual_invoice_code, e.is_manual,
+                   ev.event_name, ev.event_date_start,
+                   ed.category_name, ed.gender as class_gender,
+                   a.group_name, a.min_year, a.max_year,
+                   d.distance_name,
+                   COALESCE(mp.status, p.status, 'Unpaid') as pay_status
+            FROM roll_entries e
+            JOIN roll_events ev ON e.event_id = ev.id
+            JOIN roll_event_details ed ON e.race_class_id = ed.id
+            LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
+            LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+            LEFT JOIN roll_payments p ON p.club_id = COALESCE(NULLIF(e.club_id, 0), ?) AND p.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+            LEFT JOIN roll_manual_payments mp ON mp.invoice_code = e.manual_invoice_code AND e.is_manual = 1
+            WHERE e.skater_id = ?
+        ";
+        $stmtEnt = $db->prepare($sql);
+        $stmtEnt->execute([(int)($_SESSION['roll_club_id'] ?? 0), $skaterId]);
+        $entries = $stmtEnt->fetchAll(PDO::FETCH_ASSOC);
+        if (empty($entries)) {
+            return null;
+        }
+
+        $simSkater = $skater;
+        $simSkater['gender'] = $newGenderNorm ?: $newGender;
+        $simSkater['birth_date'] = $newDob;
+
+        foreach ($entries as $ent) {
+            $eval = \App\Helpers\DateHelper::evaluateSkaterEntryEligibility($simSkater, $ent, $ent['event_date_start'] ?? null);
+            $evName = trim((string)($ent['event_name'] ?? ('Event #' . $ent['event_id'])));
+            $classDesc = trim((string)($ent['distance_name'] ?? '')) . ' ' . trim((string)($ent['group_name'] ?? '')) . ' ' . trim((string)($ent['class_gender'] ?? ''));
+            $isPaidOrPending = in_array($ent['pay_status'] ?? 'Unpaid', ['Pending', 'Paid'], true);
+
+            if (!$eval['ok']) {
+                if ($isPaidOrPending) {
+                    return "Perubahan Gender/Tgl Lahir ditolak: Atlet sudah terdaftar & status {$ent['pay_status']} di {$evName} ({$classDesc}). Silakan hubungi Admin/Panitia Event agar profil & kelas lomba disesuaikan bersama.";
+                }
+                return "Perubahan Gender/Tgl Lahir membuat pendaftaran di {$evName} ({$classDesc}) menjadi tidak sesuai syarat. Batalkan nomor lomba tersebut terlebih dahulu di halaman Registrasi sebelum mengubah profil atlet.";
+            }
+        }
+        return null;
     }
 
     public function update() {
@@ -223,6 +290,14 @@ class RollUserAthleteController extends Controller {
 
                 if (empty($nik) || strlen($nik) !== 16) {
                     $_SESSION['flash_message'] = "Gagal memperbarui atlet: NIK wajib diisi 16 digit angka.";
+                    $_SESSION['flash_type'] = "error";
+                    header("Location: " . getenv('APP_URL') . "/roll/user/athletes");
+                    exit;
+                }
+
+                $entryConflict = $this->validateProfileChangeAgainstEntries($db, (int)$id, $gender, $birth_date);
+                if ($entryConflict !== null) {
+                    $_SESSION['flash_message'] = $entryConflict;
                     $_SESSION['flash_type'] = "error";
                     header("Location: " . getenv('APP_URL') . "/roll/user/athletes");
                     exit;
@@ -259,8 +334,14 @@ class RollUserAthleteController extends Controller {
                     $club_id
                 ]);
 
-                $_SESSION['flash_message'] = "Data atlet berhasil diperbarui.";
-                $_SESSION['flash_type'] = "success";
+                $nikWarns = \App\Helpers\DateHelper::checkNikProfileConsistency($nik, $birth_date, $gender);
+                if (!empty($nikWarns)) {
+                    $_SESSION['flash_message'] = "Data atlet diperbarui, namun perlu dicek ulang: " . implode(' ', $nikWarns);
+                    $_SESSION['flash_type'] = "warning";
+                } else {
+                    $_SESSION['flash_message'] = "Data atlet berhasil diperbarui.";
+                    $_SESSION['flash_type'] = "success";
+                }
             }
             header("Location: " . getenv('APP_URL') . "/roll/user/athletes");
             exit;
@@ -828,6 +909,12 @@ class RollUserAthleteController extends Controller {
                             } elseif (!empty($row['nik_warning'])) {
                                 $nikWarnings[] = $row['nik_warning'];
                             }
+                        }
+
+                        $entryConflict = $this->validateProfileChangeAgainstEntries($db, (int)$existing['id'], $row['gender'], $row['birth_date']);
+                        if ($entryConflict !== null) {
+                            $errors[] = "Baris {$row['line_no']} ({$row['skater_name']}): {$entryConflict}";
+                            continue;
                         }
 
                         $stmtUpdate->execute([

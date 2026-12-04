@@ -35,6 +35,21 @@
     <?php unset($_SESSION['flash_message'], $_SESSION['flash_type']); ?>
 <?php endif; ?>
 
+    <?php
+        $evTotals = $auditSummary['event_totals'] ?? ['total' => 0, 'gender' => 0, 'age' => 0, 'pon' => 0];
+        $auditByClub = $auditSummary['by_club'] ?? [];
+    ?>
+    <?php if (($evTotals['total'] ?? 0) > 0): ?>
+    <div class="max-w-[95%] mx-auto mb-6 p-4 rounded-2xl border bg-red-50 border-red-200 text-red-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+        <div class="text-xs font-bold">
+            🚨 <strong>Audit Anomali Pendaftaran Event:</strong>
+            Ditemukan <strong><?= (int)$evTotals['total'] ?> entri bermasalah</strong>
+            (Salah Gender: <?= (int)($evTotals['gender'] ?? 0) ?> &bull; Salah KU: <?= (int)($evTotals['age'] ?? 0) ?> &bull; Eks-PON Non-Senior: <?= (int)($evTotals['pon'] ?? 0) ?>).
+            Klik <em>Lihat Detail</em> pada klub bertanda merah untuk memperbaiki.
+        </div>
+    </div>
+    <?php endif; ?>
+
 <div class="max-w-[95%] mx-auto bg-white rounded-[2.5rem] shadow-sm border border-slate-200 overflow-hidden min-h-[500px]">
     
     <?php if($targetEventId == 0): ?>
@@ -87,6 +102,7 @@
                         </td>
 
                         <td class="py-4 px-4">
+                            <?php $clubAudit = $auditByClub[(int)$row['club_id']] ?? ['total' => 0, 'gender' => 0, 'age' => 0, 'pon' => 0]; ?>
                             <div class="flex flex-col gap-1">
                                 <span class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500">
                                     <span class="w-2 h-2 rounded-full bg-blue-500"></span>
@@ -96,6 +112,18 @@
                                 <span class="text-[10px] font-bold text-slate-400">
                                     Tagihan: <span class="text-emerald-600">Rp <?= number_format($row['amount'], 0, ',', '.') ?></span>
                                 </span>
+                                <?php endif; ?>
+                                <?php if (($clubAudit['total'] ?? 0) > 0): ?>
+                                    <span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-red-100 text-red-700 border border-red-200 px-2 py-0.5 rounded-md w-fit mt-0.5">
+                                        ⚠️ <?= (int)$clubAudit['total'] ?> Anomali
+                                        (<?php
+                                            $partsAudit = [];
+                                            if (!empty($clubAudit['gender'])) $partsAudit[] = (int)$clubAudit['gender'] . ' Gender';
+                                            if (!empty($clubAudit['age'])) $partsAudit[] = (int)$clubAudit['age'] . ' KU';
+                                            if (!empty($clubAudit['pon'])) $partsAudit[] = (int)$clubAudit['pon'] . ' PON';
+                                            echo implode(', ', $partsAudit);
+                                        ?>)
+                                    </span>
                                 <?php endif; ?>
                             </div>
                         </td>

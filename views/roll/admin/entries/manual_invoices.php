@@ -12,15 +12,23 @@
 </div>
 
 <?php if(isset($_SESSION['flash_message'])): ?>
-    <div class="max-w-[95%] mx-auto mb-6 p-4 rounded-xl <?= $_SESSION['flash_type'] == 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200' ?> flex items-center justify-between">
+    <?php
+    $ftTok = $_SESSION['flash_type'] ?? 'success';
+    $flashClsTok = $ftTok === 'error'
+        ? 'bg-red-50 text-red-700 border border-red-200'
+        : ($ftTok === 'warning' ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200');
+    ?>
+    <div class="max-w-[95%] mx-auto mb-6 p-4 rounded-xl <?= $flashClsTok ?> flex items-center justify-between">
         <div class="flex items-center gap-3">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-            <span class="font-bold text-sm"><?= $_SESSION['flash_message'] ?></span>
+            <span class="font-bold text-sm"><?= htmlspecialchars((string)$_SESSION['flash_message']) ?></span>
         </div>
         <button onclick="this.parentElement.style.display='none'" class="opacity-50 hover:opacity-100"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
     </div>
     <?php unset($_SESSION['flash_message'], $_SESSION['flash_type']); ?>
 <?php endif; ?>
+
+<?php $auditByInvoice = $auditSummary['by_invoice'] ?? []; ?>
 
 <div class="max-w-[95%] mx-auto">
     <?php if(empty($invoices)): ?>
@@ -94,6 +102,7 @@
                         </td>
 
                         <td class="py-4 px-4">
+                            <?php $invAudit = $auditByInvoice[$code] ?? ['total' => 0, 'gender' => 0, 'age' => 0, 'pon' => 0]; ?>
                             <div class="flex flex-col gap-1">
                                 <span class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500">
                                     <span class="w-2 h-2 rounded-full bg-blue-500"></span>
@@ -103,6 +112,18 @@
                                 <span class="text-[10px] font-bold text-slate-400">
                                     Tagihan: <span class="text-emerald-600">Rp <?= number_format($inv['total_amount'], 0, ',', '.') ?></span>
                                 </span>
+                                <?php endif; ?>
+                                <?php if (($invAudit['total'] ?? 0) > 0): ?>
+                                    <span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-red-100 text-red-700 border border-red-200 px-2 py-0.5 rounded-md w-fit mt-0.5">
+                                        ⚠️ <?= (int)$invAudit['total'] ?> Anomali
+                                        (<?php
+                                            $partsTok = [];
+                                            if (!empty($invAudit['gender'])) $partsTok[] = (int)$invAudit['gender'] . ' Gender';
+                                            if (!empty($invAudit['age'])) $partsTok[] = (int)$invAudit['age'] . ' KU';
+                                            if (!empty($invAudit['pon'])) $partsTok[] = (int)$invAudit['pon'] . ' PON';
+                                            echo implode(', ', $partsTok);
+                                        ?>)
+                                    </span>
                                 <?php endif; ?>
                             </div>
                         </td>

@@ -198,7 +198,7 @@ class RollRegistrationController extends Controller {
         $db = Database::getInstance()->getConnection();
 
         // Ambil Data Atlet
-        $stmtA = $db->prepare("SELECT gender, birth_date, is_pon_veteran, athlete_level FROM roll_skaters WHERE id = ?");
+        $stmtA = $db->prepare("SELECT skater_name, gender, birth_date, is_pon_veteran, athlete_level FROM roll_skaters WHERE id = ?");
         $stmtA->execute([$skater_id]);
         $athlete = $stmtA->fetch(PDO::FETCH_ASSOC);
 
@@ -212,46 +212,9 @@ class RollRegistrationController extends Controller {
         $stmtE->execute([$event_id]);
         $event = $stmtE->fetch(PDO::FETCH_ASSOC);
 
-        // Ambil Data Kelas Lomba
-        $stmtC = $db->prepare("
-            SELECT c.gender as category_name, a.min_year, a.max_year 
-            FROM roll_event_details c
-            JOIN roll_ref_age_groups a ON c.age_group_id = a.id
-            WHERE c.id = ?
-        ");
-        $stmtC->execute([$class_id]);
-        $class = $stmtC->fetch(PDO::FETCH_ASSOC);
-
-        if (!$class) {
-            echo json_encode(['success' => false, 'message' => 'Kelas lomba tidak valid.']);
-            exit;
-        }
-
-        // Validasi 1: Gender vs Category
-        $gender = $athlete['gender']; // 'M' atau 'F'
-        $category = strtolower($class['category_name']); // 'putra', 'putri', 'mix'
-
-        if ($category === 'putra' && $gender !== 'M') {
-            echo json_encode(['success' => false, 'message' => 'Atlet Putri tidak boleh mendaftar di kelas Putra.']);
-            exit;
-        }
-        if ($category === 'putri' && $gender !== 'F') {
-            echo json_encode(['success' => false, 'message' => 'Atlet Putra tidak boleh mendaftar di kelas Putri.']);
-            exit;
-        }
-
-        // Validasi 2: Umur (Patokan 31 Des tahun lomba)
-        $age = DateHelper::getSkaterEventAge($athlete, $event['event_date_start'] ?? null);
-        $eventYear = DateHelper::getEventYear($event['event_date_start'] ?? null);
-        
-        $minAge = $class['min_year'] ?? 0;
-        $maxAge = $class['max_year'] ?? 99; // Jika null, anggap max 99 (Dewasa)
-
-        if ($age < $minAge || $age > $maxAge) {
-            echo json_encode([
-                'success' => false, 
-                'message' => "Umur atlet ($age tahun per 31 Des $eventYear) tidak masuk dalam kategori kelas ini ($minAge - $maxAge tahun)."
-            ]);
+        $eligErr = DateHelper::validateSkaterEligibilityForClass($db, $athlete, (int)$class_id, $event['event_date_start'] ?? null);
+        if ($eligErr !== null) {
+            echo json_encode(['success' => false, 'message' => $eligErr]);
             exit;
         }
 
@@ -502,9 +465,9 @@ class RollRegistrationController extends Controller {
             foreach ($race_class_ids as $race_class_id) {
                 $race_class_id = (int)$race_class_id;
 
-                $ageErr = DateHelper::validateSkaterAgeForClass($db, $skater, $race_class_id, $evDate);
-                if ($ageErr !== null) {
-                    $failMessages[] = $ageErr;
+                $eligErr = DateHelper::validateSkaterEligibilityForClass($db, $skater, $race_class_id, $evDate);
+                if ($eligErr !== null) {
+                    $failMessages[] = $eligErr;
                     if ($is_team_reg) { $teamFail = true; }
                     continue;
                 }

@@ -131,10 +131,160 @@ class RollEntryController extends Controller {
             $listData = [];
         }
 
+        $auditSummary = \App\Helpers\RollEntryAuditHelper::fetchEventAuditSummary($db, (int)$targetEventId);
+
         return $this->view('roll/admin/entries/index', [
-            'listData' => $listData,
-            'targetEventId' => $targetEventId
+            'listData'      => $listData,
+            'targetEventId' => $targetEventId,
+            'auditSummary'  => $auditSummary,
         ]);
+    }
+
+    /**
+     * Audit seluruh baris entri klub/invoice untuk detail & manual_invoice_detail.
+     */
+    private function buildAuditedGroupedSkaters(PDO $db, int $eventId, array $allEntries, array $skaterFees, ?string $eventDate): array {
+        $eventClasses = \App\Helpers\RollEntryAuditHelper::fetchEventClassesForCorrection($db, $eventId);
+        $groupedSkaters = [];
+        $anomalySummary = ['total' => 0, 'gender' => 0, 'age' => 0, 'pon' => 0];
+
+        foreach ($allEntries as $ent) {
+            $sId = (int)$ent['skater_id'];
+            $audit = \App\Helpers\RollEntryAuditHelper::auditEntryRow($ent, $eventDate);
+            if ($audit['has_anomaly']) {
+                $anomalySummary['total']++;
+                if ($audit['gender_mismatch']) $anomalySummary['gender']++;
+                if ($audit['age_mismatch']) $anomalySummary['age']++;
+                if ($audit['pon_mismatch']) $anomalySummary['pon']++;
+            }
+
+            $isTeamItem = !empty($ent['team_name']) || \App\Helpers\RollTeamHelper::classifyDistance((string)($ent['distance_name'] ?? '')) !== null;
+            $suggestedMatch = null;
+            if ($audit['is_eligibility_error'] && !$isTeamItem) {
+                $suggestedMatch = \App\Helpers\RollEntryAuditHelper::findMatchingReplacementClass(
+                    $db,
+                    $eventId,
+                    $ent,
+                    $ent,
+                    $eventDate,
+                    $eventClasses
+                );
+            }
+
+            if (!isset($groupedSkaters[$sId])) {
+                $rawGender = \App\Helpers\DateHelper::normalizeSkaterGender($ent['gender'] ?? null);
+                $groupedSkaters[$sId] = [
+                    'info' => [
+                        'id'             => $sId,
+                        'nama'           => $ent['skater_name'],
+                        'gender'         => $rawGender === 'F' ? 'Putri' : 'Putra',
+                        'raw_gender'     => $rawGender ?: 'M',
+                        'lahir'          => $ent['birth_date'],
+                        'effective_age'  => \App\Helpers\DateHelper::getSkaterEventAge($ent, $eventDate),
+                        'is_pon_veteran' => (int)($ent['is_pon_veteran'] ?? 0),
+                    ],
+                    'items'    => [],
+                    'subtotal' => $skaterFees[$sId] ?? 0,
+                ];
+            }
+
+            $groupedSkaters[$sId]['items'][] = [
+                'entry_id'        => (int)($ent['entry_id'] ?? 0),
+                'race_class_id'   => (int)($ent['race_class_id'] ?? 0),
+                'skate_class_id'  => (int)($ent['skate_class_id'] ?? 0),
+                'distance_id'     => (int)($ent['distance_id'] ?? 0),
+                'distance'        => $ent['distance'],
+                'distance_name'   => $ent['distance_name'] ?? $ent['distance'],
+                'stroke'          => $ent['category_name'] ?: $ent['distance_name'],
+                'age_group'       => $ent['group_name'],
+                'class_gender'    => $ent['class_gender'] ?? '',
+                'class_name'      => $ent['class_name'] ?? '',
+                'team_name'       => $ent['team_name'] ?? null,
+                'is_team'         => $isTeamItem,
+                'is_manual'       => $ent['is_manual'],
+                'audit'           => $audit,
+                'suggested_match' => $suggestedMatch,
+            ];
+        }
+
+        return [
+            'groupedSkaters' => $groupedSkaters,
+            'anomalySummary' => $anomalySummary,
+            'eventClasses'   => $eventClasses,
+        ];
+    }
+
+    private function resolveSafeReturnUrl(?string $rawUrl, string $fallback): string {
+        $url = trim((string)$rawUrl);
+        if ($url === '') return $fallback;
+        $appUrl = rtrim((string)getenv('APP_URL'), '/');
+        if (strpos($url, '/') === 0 || ($appUrl !== '' && strpos($url, $appUrl) === 0)) {
+            return $url;
+        }
+        return $fallback;
+    }
+
+    public function move_entry_class() {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') exit;
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_POST['event_id'] ?? ($_SESSION['roll_admin_active_event_id'] ?? 0));
+        $entryId = (int)($_POST['entry_id'] ?? 0);
+        $targetClassId = isset($_POST['target_class_id']) && $_POST['target_class_id'] !== '' ? (int)$_POST['target_class_id'] : null;
+        $adminId = (int)($_SESSION['roll_user_id'] ?? 0);
+
+        $res = \App\Helpers\RollEntryAuditHelper::moveSingleEntryClass($db, $eventId, $entryId, $targetClassId, $adminId);
+        $_SESSION['flash_message'] = $res['message'];
+        $_SESSION['flash_type'] = !empty($res['ok']) ? 'success' : 'error';
+
+        $redirect = $this->resolveSafeReturnUrl($_POST['return_url'] ?? '', getenv('APP_URL') . '/roll/admin/entries');
+        header('Location: ' . $redirect);
+        exit;
+    }
+
+    public function correct_skater_profile() {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') exit;
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_POST['event_id'] ?? ($_SESSION['roll_admin_active_event_id'] ?? 0));
+        $skaterId = (int)($_POST['skater_id'] ?? 0);
+        $adminId = (int)($_SESSION['roll_user_id'] ?? 0);
+
+        $res = \App\Helpers\RollEntryAuditHelper::correctSkaterProfileAndMigrate(
+            $db,
+            $eventId,
+            $skaterId,
+            [
+                'gender'         => $_POST['gender'] ?? '',
+                'birth_date'     => $_POST['birth_date'] ?? '',
+                'is_pon_veteran' => !empty($_POST['is_pon_veteran']) ? 1 : 0,
+            ],
+            [
+                'remove_unmatched'    => !empty($_POST['remove_unmatched']),
+                'remove_invalid_team' => !empty($_POST['remove_invalid_team']),
+            ],
+            $adminId
+        );
+        $_SESSION['flash_message'] = $res['message'];
+        $_SESSION['flash_type'] = !empty($res['ok']) ? (!empty($res['warnings']) ? 'warning' : 'success') : 'error';
+
+        $redirect = $this->resolveSafeReturnUrl($_POST['return_url'] ?? '', getenv('APP_URL') . '/roll/admin/entries');
+        header('Location: ' . $redirect);
+        exit;
+    }
+
+    public function safe_delete_entry() {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') exit;
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_POST['event_id'] ?? ($_SESSION['roll_admin_active_event_id'] ?? 0));
+        $entryId = (int)($_POST['entry_id'] ?? 0);
+        $adminId = (int)($_SESSION['roll_user_id'] ?? 0);
+
+        $res = \App\Helpers\RollEntryAuditHelper::safeDeleteEntry($db, $eventId, $entryId, $adminId);
+        $_SESSION['flash_message'] = $res['message'];
+        $_SESSION['flash_type'] = !empty($res['ok']) ? 'success' : 'error';
+
+        $redirect = $this->resolveSafeReturnUrl($_POST['return_url'] ?? '', getenv('APP_URL') . '/roll/admin/entries');
+        header('Location: ' . $redirect);
+        exit;
     }
 
     /**
@@ -226,7 +376,10 @@ class RollEntryController extends Controller {
         $payData = $stmtPay->fetch(PDO::FETCH_ASSOC);
         
         // AMBIL SEMUA ENTRI ATLET DARI KLUB INI
-        $sqlEntries = "SELECT s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, e.race_class_id, sc.class_name, e.is_manual
+        $sqlEntries = "SELECT e.id as entry_id, e.team_name, e.team_role,
+                              s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran,
+                              ed.skate_class_id, ed.distance_id, ed.gender as class_gender,
+                              a.group_name, a.min_year, a.max_year, d.distance_name, ed.category_name, ed.distance, e.race_class_id, sc.class_name, e.is_manual
                        FROM roll_entries e
                        JOIN roll_skaters s ON e.skater_id = s.id
                        LEFT JOIN roll_event_details ed ON e.race_class_id = ed.id
@@ -243,48 +396,21 @@ class RollEntryController extends Controller {
         $totalTagihan = $financeCalc['total_amount'];
         $skaterFees = $financeCalc['skater_fees'];
 
-        // KELOMPOKKAN PER ATLET
-        $groupedSkaters = [];
-        foreach($allEntries as $ent) {
-            $sId = $ent['skater_id'];
-            if(!isset($groupedSkaters[$sId])) {
-                $groupedSkaters[$sId] = [
-                    'info' => [
-                        'nama' => $ent['skater_name'],
-                        'gender' => $ent['gender'] == 'M' ? 'Putra' : 'Putri',
-                        'lahir' => $ent['birth_date'],
-                        'is_pon_veteran' => $ent['is_pon_veteran'] ?? 0
-                    ],
-                    'items' => [],
-                    'subtotal' => $skaterFees[$sId] ?? 0
-                ];
-            }
-            
-            $rawCName = $ent['class_name'] ?? '';
-            
-            $groupedSkaters[$sId]['items'][] = [
-                'distance' => $ent['distance'],
-                'stroke' => $ent['category_name'] ?: $ent['distance_name'],
-                'age_group' => $ent['group_name'],
-                'class_name' => $rawCName,
-                'is_manual' => $ent['is_manual']
-            ];
-        }
-        
-        // Override lama dihapus agar Admin selalu melihat perhitungan tagihan yang dihitung secara dinamis & akurat.
-
+        $auditBundle = $this->buildAuditedGroupedSkaters($db, $eventId, $allEntries, $skaterFees, $eventData['event_date_start'] ?? null);
         $regCtx = \App\Roll\Controllers\User\RollRegistrationController::loadClubEventContext($db, $eventId, $targetClubId, false, true);
 
         return $this->view('roll/admin/entries/detail', [
-            'eventId' => $eventId,
-            'eventName' => $eventData['event_name'] ?? ('Event #' . $eventId),
-            'targetUserId' => $targetClubId,
-            'clubName' => $clubName,
-            'emailUser' => $emailUser,
-            'phoneUser' => $phoneUser,
-            'payData' => $payData,
-            'groupedSkaters' => $groupedSkaters,
-            'totalTagihan' => $totalTagihan,
+            'eventId'        => $eventId,
+            'eventName'      => $eventData['event_name'] ?? ('Event #' . $eventId),
+            'targetUserId'   => $targetClubId,
+            'clubName'       => $clubName,
+            'emailUser'      => $emailUser,
+            'phoneUser'      => $phoneUser,
+            'payData'        => $payData,
+            'groupedSkaters' => $auditBundle['groupedSkaters'],
+            'anomalySummary' => $auditBundle['anomalySummary'],
+            'eventClasses'   => $auditBundle['eventClasses'],
+            'totalTagihan'   => $totalTagihan,
             'distancesByCat' => $regCtx['distancesByCat'] ?? [],
         ]);
     }
@@ -1064,8 +1190,14 @@ class RollEntryController extends Controller {
             $phoneUser = $clubData['phone'] ?? '-';
         }
         
+        $stmtEvtTok = $db->prepare("SELECT event_date_start FROM roll_events WHERE id = ? LIMIT 1");
+        $stmtEvtTok->execute([$eventId]);
+        $evDateTok = $stmtEvtTok->fetchColumn() ?: null;
+
         // AMBIL SEMUA ENTRI ATLET DARI INVOICE INI
-        $sqlEntries = "SELECT s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran, a.group_name, d.distance_name, ed.category_name, ed.distance, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, c.club_name
+        $sqlEntries = "SELECT e.id as entry_id, s.id as skater_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran,
+                              ed.skate_class_id, ed.distance_id, ed.gender as class_gender,
+                              a.group_name, a.min_year, a.max_year, d.distance_name, ed.category_name, ed.distance, e.race_class_id, sc.class_name, e.is_manual, e.team_name, e.team_role, c.club_name
                        FROM roll_entries e
                        JOIN roll_skaters s ON e.skater_id = s.id
                        LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
@@ -1092,43 +1224,19 @@ class RollEntryController extends Controller {
             }
         }
 
-        // KELOMPOKKAN PER ATLET
-        $groupedSkaters = [];
-        foreach($allEntries as $ent) {
-            $sId = $ent['skater_id'];
-            if(!isset($groupedSkaters[$sId])) {
-                $groupedSkaters[$sId] = [
-                    'info' => [
-                        'nama' => $ent['skater_name'],
-                        'gender' => $ent['gender'] == 'M' ? 'Putra' : 'Putri',
-                        'lahir' => $ent['birth_date'],
-                        'is_pon_veteran' => $ent['is_pon_veteran'] ?? 0
-                    ],
-                    'items' => [],
-                    'subtotal' => $skaterFees[$sId] ?? 0
-                ];
-            }
-            
-            $rawCName = $ent['class_name'] ?? '';
-            
-            $groupedSkaters[$sId]['items'][] = [
-                'distance' => $ent['distance'],
-                'stroke' => $ent['category_name'] ?: $ent['distance_name'],
-                'age_group' => $ent['group_name'],
-                'class_name' => $rawCName,
-                'is_manual' => $ent['is_manual']
-            ];
-        }
-        
+        $auditBundle = $this->buildAuditedGroupedSkaters($db, $eventId, $allEntries, $skaterFees, $evDateTok);
+
         return $this->view('roll/admin/entries/manual_invoice_detail', [
-            'eventId' => $eventId,
-            'invoiceCode' => $invoiceCode,
-            'clubName' => $clubName,
-            'emailUser' => $emailUser,
-            'phoneUser' => $phoneUser,
-            'payData' => $payData,
-            'groupedSkaters' => $groupedSkaters,
-            'totalTagihan' => $totalTagihan
+            'eventId'        => $eventId,
+            'invoiceCode'    => $invoiceCode,
+            'clubName'       => $clubName,
+            'emailUser'      => $emailUser,
+            'phoneUser'      => $phoneUser,
+            'payData'        => $payData,
+            'groupedSkaters' => $auditBundle['groupedSkaters'],
+            'anomalySummary' => $auditBundle['anomalySummary'],
+            'eventClasses'   => $auditBundle['eventClasses'],
+            'totalTagihan'   => $totalTagihan
         ]);
     }
 
@@ -1315,9 +1423,10 @@ class RollEntryController extends Controller {
             unset($inv);
 
             return $this->view('roll/admin/entries/manual_invoices', [
-                'invoices' => $invoices,
+                'invoices'       => $invoices,
                 'invoiceDetails' => $invoiceDetails,
-                'targetEventId' => $targetEventId,
+                'targetEventId'  => $targetEventId,
+                'auditSummary'   => \App\Helpers\RollEntryAuditHelper::fetchEventAuditSummary($db, (int)$targetEventId),
             ]);
         } catch (\Throwable $e) {
             die("FATAL ERROR IN MANUAL INVOICES: " . $e->getMessage() . " | LINE: " . $e->getLine());
