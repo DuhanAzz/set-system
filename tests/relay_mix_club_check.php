@@ -69,4 +69,26 @@ $parts = RollTeamHelper::partitionMixAndPureTeams($displayTeams);
 $check(count($parts['pure']) === 1 && $parts['pure'][0]['team_name'] === 'ALPHA A', 'Pure relay partition isolates pure teams');
 $check(count($parts['mix']) === 1 && $parts['mix'][0]['team_name'] === 'MIX GARUDA', 'Mix relay partition isolates mix teams');
 
+// 5. Legacy Relay Mix team WITHOUT team_group_id (3 skaters across 2 clubs sharing team_name = POWER CHAIN) stays 1 team
+$legacyMixEntries = [
+    ['entry_id' => 101, 'race_class_id' => 60, 'skater_id' => 601, 'club_id' => 11, 'club_name' => 'Victorious Roller Club Jepara', 'skater_name' => 'MUHAMMAD RAFFASYA', 'bib_number' => '106', 'team_name' => 'POWER CHAIN', 'team_group_id' => null, 'team_role' => 'inti', 'distance_name' => 'Relay 3000m'],
+    ['entry_id' => 102, 'race_class_id' => 60, 'skater_id' => 602, 'club_id' => 22, 'club_name' => 'Balance Inline Skate Academy', 'skater_name' => 'KIZASHI DZAKI', 'bib_number' => '484', 'team_name' => 'POWER CHAIN', 'team_group_id' => null, 'team_role' => 'inti', 'distance_name' => 'Relay 3000m'],
+    ['entry_id' => 103, 'race_class_id' => 60, 'skater_id' => 603, 'club_id' => 22, 'club_name' => 'Balance Inline Skate Academy', 'skater_name' => 'KYOSHI RIFQIE', 'bib_number' => '485', 'team_name' => 'POWER CHAIN', 'team_group_id' => null, 'team_role' => 'inti', 'distance_name' => 'Relay 3000m'],
+];
+$legacyGrouped = RollTeamHelper::groupEntriesByTeam($legacyMixEntries, RollTeamHelper::getDefaultQuotas());
+$check(count($legacyGrouped) === 1 && count($legacyGrouped[0]['members']) === 3 && $legacyGrouped[0]['display_name'] === 'POWER CHAIN', 'Legacy Mix team without team_group_id stays unified in 1 NAMA TIM column/group');
+$legacyClubs = array_column($legacyGrouped[0]['members'], 'club_name');
+$check($legacyClubs === ['Victorious Roller Club Jepara', 'Balance Inline Skate Academy', 'Balance Inline Skate Academy'], 'Legacy Mix members still keep their distinct club_name per skater');
+
+$legacyResGrouped = RollTeamHelper::groupResultRowsForDisplay($legacyMixEntries, false);
+$check(count($legacyResGrouped) === 1 && !empty($legacyResGrouped[0]['is_mix_club']), 'Legacy Mix team without team_group_id stays unified in results & flagged is_mix_club');
+
+// 6. Two different clubs sharing identical non-empty team_name without team_group_id (> max quota) still split cleanly by club
+$sameNameTwoClubs = array_merge(
+    array_map(static fn($i) => ['entry_id' => 200 + $i, 'race_class_id' => 61, 'skater_id' => 700 + $i, 'club_id' => 31, 'club_name' => 'Klub A', 'skater_name' => 'A' . $i, 'team_name' => 'GARUDA', 'team_group_id' => null, 'distance_name' => 'Relay 3000m'], [1, 2, 3]),
+    array_map(static fn($i) => ['entry_id' => 210 + $i, 'race_class_id' => 61, 'skater_id' => 710 + $i, 'club_id' => 32, 'club_name' => 'Klub B', 'skater_name' => 'B' . $i, 'team_name' => 'GARUDA', 'team_group_id' => null, 'distance_name' => 'Relay 3000m'], [1, 2, 3])
+);
+$splitTwoClubs = RollTeamHelper::groupEntriesByTeam($sameNameTwoClubs, RollTeamHelper::getDefaultQuotas());
+$check(count($splitTwoClubs) === 2 && count($splitTwoClubs[0]['members']) === 3 && count($splitTwoClubs[1]['members']) === 3, 'Same team_name used by two full separate clubs (>max quota) still splits cleanly');
+
 echo "ALL {$passed} RELAY MIX CLUB CHECKS PASSED\n";

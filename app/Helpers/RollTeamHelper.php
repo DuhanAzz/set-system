@@ -158,7 +158,9 @@ class RollTeamHelper {
             $clubKey = $cId > 0 ? ('c' . $cId) : ($cName !== '' && $cName !== '-' ? ('n' . $cName) : '');
             $bKey = $tgId !== ''
                 ? ('tg|' . $tgId)
-                : ($rcId . '|' . $clubKey . '|' . mb_strtolower($tName !== '' ? $tName : 'Tanpa Tim'));
+                : ($tName !== ''
+                    ? ($rcId . '|name|' . mb_strtolower($tName))
+                    : ($rcId . '|' . $clubKey . '|tanpa tim'));
             $buckets[$bKey][] = $ent;
         }
 
@@ -182,24 +184,61 @@ class RollTeamHelper {
                 continue;
             }
 
-            // Data lama tanpa team_group_id yang bentrok: urutkan berdasar ID insert agar tim asli berdekatan
-            usort($bucket, static function ($a, $b) {
-                $idA = (int)($a['entry_id'] ?? ($a['id'] ?? 0));
-                $idB = (int)($b['entry_id'] ?? ($b['id'] ?? 0));
-                return $idA <=> $idB;
-            });
+            // Data lama tanpa team_group_id yang melebihi kuota: cek lebih dulu apakah ada bentrok nama antarklub murni
+            $subBuckets = [$bucket];
+            if ($tNameFirst = trim((string)($bucket[0]['team_name'] ?? ''))) {
+                $byClub = [];
+                foreach ($bucket as $m) {
+                    $mcId = (int)($m['club_id'] ?? 0);
+                    $mcName = mb_strtolower(trim((string)($m['club_name'] ?? '')));
+                    $mcKey = $mcId > 0 ? ('c' . $mcId) : ($mcName !== '' && $mcName !== '-' ? ('n' . $mcName) : 'none');
+                    $byClub[$mcKey][] = $m;
+                }
+                if (count($byClub) > 1) {
+                    $allClubChunksValid = true;
+                    foreach ($byClub as $cbMembers) {
+                        if (count($cbMembers) < max(1, $q['inti'])) {
+                            $allClubChunksValid = false;
+                            break;
+                        }
+                    }
+                    if ($allClubChunksValid) {
+                        $subBuckets = array_values($byClub);
+                    }
+                }
+            }
 
-            $chunks = self::splitBySubmitTimestamp($bucket, $q['inti'], $q['max'])
-                ?? self::splitOversizedBucket($bucket, $q['inti'], $q['max']);
+            foreach ($subBuckets as $subBucket) {
+                if (count($subBucket) <= $q['max']) {
+                    $groups[] = [
+                        'team_name'     => $baseLabel,
+                        'display_name'  => $baseLabel,
+                        'team_group_id' => '',
+                        'race_class_id' => $rcId,
+                        'members'       => self::sortTeamMembers($subBucket),
+                    ];
+                    continue;
+                }
 
-            foreach ($chunks as $members) {
-                $groups[] = [
-                    'team_name'     => $baseLabel,
-                    'display_name'  => $baseLabel,
-                    'team_group_id' => '',
-                    'race_class_id' => $rcId,
-                    'members'       => self::sortTeamMembers($members),
-                ];
+                // Urutkan berdasar ID insert agar tim asli berdekatan
+                usort($subBucket, static function ($a, $b) {
+                    $idA = (int)($a['entry_id'] ?? ($a['id'] ?? 0));
+                    $idB = (int)($b['entry_id'] ?? ($b['id'] ?? 0));
+                    return $idA <=> $idB;
+                });
+
+                $chunks = self::splitBySubmitTimestamp($subBucket, $q['inti'], $q['max'])
+                    ?? self::splitOversizedBucket($subBucket, $q['inti'], $q['max']);
+
+                foreach ($chunks as $members) {
+                    $groups[] = [
+                        'team_name'     => $baseLabel,
+                        'display_name'  => $baseLabel,
+                        'team_group_id' => '',
+                        'race_class_id' => $rcId,
+                        'members'       => self::sortTeamMembers($members),
+                    ];
+                }
             }
         }
 
@@ -500,7 +539,9 @@ class RollTeamHelper {
                 $cId = (int)($r['club_id'] ?? 0);
                 $cName = mb_strtolower(trim((string)($r['club_name'] ?? '')));
                 $clubPart = $cId > 0 ? ('c' . $cId) : $cName;
-                $teamKey = $heatPart . $clubPart . '|' . ($tName !== '' ? $tName : ($cName !== '' ? $cName : (string)($r['bib_number'] ?? $r['skater_id'] ?? '')));
+                $teamKey = $heatPart . ($tName !== ''
+                    ? ('name:' . $tName)
+                    : ($clubPart . '|' . ($cName !== '' ? $cName : (string)($r['bib_number'] ?? $r['skater_id'] ?? ''))));
             }
             if (!isset($grouped[$teamKey])) {
                 $grouped[$teamKey] = $r;
