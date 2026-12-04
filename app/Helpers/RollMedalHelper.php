@@ -233,6 +233,165 @@ class RollMedalHelper {
     }
 
     /**
+     * Lengkapi hasil peloton yang hilang karena mismatch heat_name antara roll_pelotons dan roll_event_results
+     * (misalnya akibat re-generate peloton atau import FinishLynx/CSV beda heat) serta urutkan ulang bila ada data terisi.
+     */
+    public static function hydratePelotonResults(
+        \PDO $db,
+        int $eventId,
+        int $classId,
+        string $round,
+        array $rows,
+        string $raceFormat = 'DTT',
+        bool $isRaceBook = false,
+        bool $isPerHeat = false
+    ): array {
+        if (empty($rows) || $eventId <= 0 || $classId <= 0 || $round === '') {
+            return $rows;
+        }
+
+        $needsHydration = false;
+        foreach ($rows as $r) {
+            $status = trim((string)($r['status'] ?? 'OK'));
+            if (!self::hasRecordedResult($r) && self::isOkStatus($status)) {
+                $needsHydration = true;
+                break;
+            }
+        }
+        if (!$needsHydration) {
+            return $rows;
+        }
+
+        try {
+            $stmt = $db->prepare("
+                SELECT id as result_id, skater_id, heat_name, rank, point, time, status, is_official, round, print_round_name
+                FROM roll_event_results
+                WHERE event_id = ? AND race_class_id = ? AND round = ?
+                ORDER BY id DESC
+            ");
+            $stmt->execute([$eventId, $classId, $round]);
+            $candidatesRaw = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            $stmt = $db->prepare("
+                SELECT id as result_id, skater_id, heat_name, rank, point, time, status, 0 as is_official, round, '' as print_round_name
+                FROM roll_event_results
+                WHERE event_id = ? AND race_class_id = ? AND round = ?
+                ORDER BY id DESC
+            ");
+            $stmt->execute([$eventId, $classId, $round]);
+            $candidatesRaw = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        }
+
+        if (empty($candidatesRaw)) {
+            return $rows;
+        }
+
+        $bySkater = [];
+        foreach ($candidatesRaw as $cand) {
+            $sid = (int)($cand['skater_id'] ?? 0);
+            if ($sid > 0) {
+                $bySkater[$sid][] = $cand;
+            }
+        }
+
+        $hydratedCount = 0;
+        foreach ($rows as &$r) {
+            $status = trim((string)($r['status'] ?? 'OK'));
+            if (self::hasRecordedResult($r) || !self::isOkStatus($status)) {
+                continue;
+            }
+            $sid = (int)($r['skater_id'] ?? 0);
+            if ($sid <= 0 || empty($bySkater[$sid])) {
+                continue;
+            }
+
+            $targetHeat = trim((string)($r['heat_name'] ?? ''));
+            $picked = null;
+            foreach ($bySkater[$sid] as $cand) {
+                $candRecorded = self::hasRecordedResult($cand) || !self::isOkStatus($cand['status'] ?? 'OK');
+                if ($candRecorded && trim((string)($cand['heat_name'] ?? '')) === $targetHeat) {
+                    $picked = $cand;
+                    break;
+                }
+            }
+            if ($picked === null) {
+                foreach ($bySkater[$sid] as $cand) {
+                    if (self::hasRecordedResult($cand) || !self::isOkStatus($cand['status'] ?? 'OK')) {
+                        $picked = $cand;
+                        break;
+                    }
+                }
+            }
+            if ($picked === null) {
+                continue;
+            }
+
+            if (array_key_exists('result_id', $r)) {
+                $r['result_id'] = $picked['result_id'];
+            }
+            if (array_key_exists('heat_rank', $r)) {
+                $r['heat_rank'] = $picked['rank'];
+            }
+            $r['rank'] = $picked['rank'];
+            $r['point'] = $picked['point'];
+            $r['time'] = $picked['time'];
+            $r['status'] = $picked['status'] ?: 'OK';
+            $r['is_official'] = $picked['is_official'] ?? ($r['is_official'] ?? 0);
+            $r['round'] = $picked['round'] ?? $round;
+            if (array_key_exists('print_round_name', $r)) {
+                $r['print_round_name'] = $picked['print_round_name'];
+            }
+            $hydratedCount++;
+        }
+        unset($r);
+
+        if ($hydratedCount > 0 && !$isRaceBook) {
+            $fmt = strtoupper(trim($raceFormat));
+            usort($rows, static function (array $a, array $b) use ($fmt, $isPerHeat): int {
+                if ($isPerHeat) {
+                    $ha = self::parseHeatNum($a['heat_name'] ?? '');
+                    $hb = self::parseHeatNum($b['heat_name'] ?? '');
+                    if ($ha !== $hb) return $ha <=> $hb;
+                    $hc = strcmp((string)($a['heat_name'] ?? ''), (string)($b['heat_name'] ?? ''));
+                    if ($hc !== 0) return $hc;
+                }
+
+                $aOk = self::isOkStatus($a['status'] ?? 'OK') ? 0 : 1;
+                $bOk = self::isOkStatus($b['status'] ?? 'OK') ? 0 : 1;
+                if ($aOk !== $bOk) return $aOk <=> $bOk;
+
+                $aTimeSort = self::parseTimeSortable($a['time'] ?? '');
+                $bTimeSort = self::parseTimeSortable($b['time'] ?? '');
+                $aRank = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
+                $bRank = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
+
+                if ($fmt === 'ELIMINASI') {
+                    if ($aRank !== $bRank) return $aRank <=> $bRank;
+                    if ($aTimeSort !== $bTimeSort) return $aTimeSort <=> $bTimeSort;
+                } elseif ($fmt === 'PTP') {
+                    $aPt = (int)($a['point'] ?? 0);
+                    $bPt = (int)($b['point'] ?? 0);
+                    if ($aPt !== $bPt) return $bPt <=> $aPt;
+                    if ($aRank !== $bRank) return $aRank <=> $bRank;
+                    if ($aTimeSort !== $bTimeSort) return $aTimeSort <=> $bTimeSort;
+                } else {
+                    if ($aTimeSort !== $bTimeSort) return $aTimeSort <=> $bTimeSort;
+                    if ($aRank !== $bRank) return $aRank <=> $bRank;
+                }
+
+                if (!$isPerHeat) {
+                    $ha = self::parseHeatNum($a['heat_name'] ?? '');
+                    $hb = self::parseHeatNum($b['heat_name'] ?? '');
+                    if ($ha !== $hb) return $ha <=> $hb;
+                }
+                return ((int)($a['start_grid'] ?? 0)) <=> ((int)($b['start_grid'] ?? 0));
+            });
+        }
+
+        return $rows;
+    }
+
+    /**
      * Parse waktu & status dari keluaran FinishLynx (CSV, Excel, atau PDF).
      * Mendukung format 15.132, 1:37.675, NT, DNS, DNF, DSQ/DQ, serta kolom Place.
      */

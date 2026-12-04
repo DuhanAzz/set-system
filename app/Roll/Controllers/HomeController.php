@@ -377,6 +377,17 @@ class HomeController extends Controller {
             $results = $stmtResults->fetchAll(PDO::FETCH_ASSOC);
         }
 
+        $results = \App\Helpers\RollMedalHelper::hydratePelotonResults(
+            $db,
+            $eventId,
+            $classId,
+            (string)$round,
+            $results,
+            $raceFormat,
+            $isRaceBook,
+            $isPerHeat
+        );
+
         $evtPartType = $event['participation_type'] ?? 'club';
         foreach ($results as &$resItem) {
             $resItem['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($resItem, $evtPartType);

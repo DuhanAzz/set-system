@@ -199,6 +199,17 @@ class RollResultController extends Controller {
                 $raw_results = $stmtRes->fetchAll(PDO::FETCH_ASSOC);
             }
 
+            $raw_results = \App\Helpers\RollMedalHelper::hydratePelotonResults(
+                $db,
+                (int)$eventId,
+                (int)$filter_class_id,
+                (string)$current_round_name,
+                $raw_results,
+                $raceFormat,
+                false,
+                true
+            );
+
             $evtPartType = 'club';
             try {
                 $stmtEv = $db->prepare("SELECT participation_type FROM roll_events WHERE id = ?");
@@ -353,7 +364,7 @@ class RollResultController extends Controller {
                         $stmtAdv->execute([$advancement_count, $next_round, $auto_qualify_per_heat, $fastest_loser_count, $advancement_rule, $filter_class_id]);
                     }
 
-                    $stmtUpdate = $db->prepare("UPDATE roll_event_results SET time = ?, rank = ?, point = ?, status = ?, print_round_name = ?, is_official = 0 WHERE id = ? AND event_id = ?");
+                    $stmtUpdate = $db->prepare("UPDATE roll_event_results SET heat_name = ?, time = ?, rank = ?, point = ?, status = ?, print_round_name = ?, is_official = 0 WHERE id = ? AND event_id = ?");
                     $stmtInsert = $db->prepare("INSERT INTO roll_event_results (event_id, race_class_id, round, print_round_name, skater_id, heat_name, time, rank, point, status, is_official) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)");
                     
                     $skater_ids = $_POST['skater_id'] ?? [];
@@ -464,6 +475,7 @@ class RollResultController extends Controller {
                             foreach ($membersToProcess as $mem) {
                                 if (!empty($mem['result_id'])) {
                                     $stmtUpdate->execute([
+                                        $row['heat_name'],
                                         $finalTime,
                                         $finalRank,
                                         $row['point'],
@@ -862,6 +874,17 @@ class RollResultController extends Controller {
             $stmt->execute([$eventId, $classId, $round]);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+            $rows = \App\Helpers\RollMedalHelper::hydratePelotonResults(
+                $db,
+                (int)$eventId,
+                (int)$classId,
+                (string)$round,
+                $rows,
+                $raceFormat,
+                false,
+                false
+            );
+
             header('Content-Type: text/csv; charset=utf-8');
             header('Content-Disposition: attachment; filename="Export_' . $safeFilename . '.csv"');
             
@@ -958,10 +981,13 @@ class RollResultController extends Controller {
                             if ($skater) {
                                 $skaterId = $skater['skater_id'];
                                 
-                                if (empty($heat)) {
-                                    $stmtP = $db->prepare("SELECT heat_name FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ?");
-                                    $stmtP->execute([$eventId, $classId, $skaterId, $round]);
-                                    $heat = $stmtP->fetchColumn() ?: 'Heat 1';
+                                $stmtP = $db->prepare("SELECT heat_name FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ?");
+                                $stmtP->execute([$eventId, $classId, $skaterId, $round]);
+                                $dbHeatCsv = $stmtP->fetchColumn();
+                                if ($dbHeatCsv) {
+                                    $heat = $dbHeatCsv;
+                                } elseif (empty($heat)) {
+                                    $heat = ($round === 'Final') ? 'Final' : 'Heat 1';
                                 }
                                 
                                 $membersToProcess = [];
@@ -978,16 +1004,16 @@ class RollResultController extends Controller {
                                     $stmtTeam->execute([$eventId, $classId, $heat, $round, $skaterId, $classId, $skaterId, $classId]);
                                     $membersToProcess = $stmtTeam->fetchAll(PDO::FETCH_ASSOC);
                                 } else {
-                                    $stmtR = $db->prepare("SELECT id FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ?");
-                                    $stmtR->execute([$eventId, $classId, $skaterId, $round]);
+                                    $stmtR = $db->prepare("SELECT id FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ? ORDER BY (heat_name = ?) DESC, id DESC LIMIT 1");
+                                    $stmtR->execute([$eventId, $classId, $skaterId, $round, $heat]);
                                     $resRow = $stmtR->fetch(PDO::FETCH_ASSOC);
                                     $membersToProcess = [['skater_id' => $skaterId, 'result_id' => $resRow['id'] ?? null]];
                                 }
                                 
                                 foreach ($membersToProcess as $mem) {
                                     if (!empty($mem['result_id'])) {
-                                        $stmtUpd = $db->prepare("UPDATE roll_event_results SET time = ? WHERE id = ?");
-                                        $stmtUpd->execute([$time, $mem['result_id']]);
+                                        $stmtUpd = $db->prepare("UPDATE roll_event_results SET heat_name = ?, time = ? WHERE id = ?");
+                                        $stmtUpd->execute([$heat, $time, $mem['result_id']]);
                                     } else {
                                         $stmtIns = $db->prepare("INSERT INTO roll_event_results (event_id, race_class_id, round, skater_id, heat_name, time, status, is_official) VALUES (?, ?, ?, ?, ?, ?, 'OK', 0)");
                                         $stmtIns->execute([$eventId, $classId, $round, $mem['skater_id'], $heat, $time]);
@@ -1159,8 +1185,8 @@ class RollResultController extends Controller {
                             $stmtTeam->execute([$eventId, $classId, $heat, $round, $skaterId, $classId, $eventId]);
                             $membersToProcess = $stmtTeam->fetchAll(PDO::FETCH_ASSOC);
                         } else {
-                            $stmtR = $db->prepare("SELECT id as result_id, status as cur_status, rank as cur_rank, point as cur_point FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ?");
-                            $stmtR->execute([$eventId, $classId, $skaterId, $round]);
+                            $stmtR = $db->prepare("SELECT id as result_id, status as cur_status, rank as cur_rank, point as cur_point FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ? ORDER BY (heat_name = ?) DESC, id DESC LIMIT 1");
+                            $stmtR->execute([$eventId, $classId, $skaterId, $round, $heat]);
                             $resRow = $stmtR->fetch(PDO::FETCH_ASSOC);
                             $membersToProcess = [[
                                 'skater_id'  => $skaterId,
@@ -1184,8 +1210,8 @@ class RollResultController extends Controller {
                             $finalPoint = $pointVal !== null ? $pointVal : (int)($mem['cur_point'] ?? 0);
 
                             if (!empty($mem['result_id'])) {
-                                $stmtUpd = $db->prepare("UPDATE roll_event_results SET time = ?, status = ?, rank = ?, point = ? WHERE id = ?");
-                                $stmtUpd->execute([$time, $finalStatus, $finalRank, $finalPoint, $mem['result_id']]);
+                                $stmtUpd = $db->prepare("UPDATE roll_event_results SET heat_name = ?, time = ?, status = ?, rank = ?, point = ? WHERE id = ?");
+                                $stmtUpd->execute([$heat, $time, $finalStatus, $finalRank, $finalPoint, $mem['result_id']]);
                             } else {
                                 $stmtIns = $db->prepare("INSERT INTO roll_event_results (event_id, race_class_id, round, skater_id, heat_name, time, rank, point, status, is_official) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)");
                                 $stmtIns->execute([$eventId, $classId, $round, $mem['skater_id'], $heat, $time, $finalRank, $finalPoint, $finalStatus]);
@@ -1301,6 +1327,17 @@ class RollResultController extends Controller {
             $stmtResults->execute([$eventId, $classId, $round]);
             $results = $stmtResults->fetchAll(PDO::FETCH_ASSOC);
         }
+
+        $results = \App\Helpers\RollMedalHelper::hydratePelotonResults(
+            $db,
+            (int)$eventId,
+            (int)$classId,
+            (string)$round,
+            $results,
+            $raceFormat,
+            $isRaceBook,
+            $isPerHeat
+        );
 
         $evtPartType = 'club';
         try {
@@ -1644,6 +1681,8 @@ class RollResultController extends Controller {
                     // 4. Generate Heat untuk babak selanjutnya
                     $stmtDelete = $db->prepare("DELETE FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? AND round = ?");
                     $stmtDelete->execute([$eventId, $classId, $next_round]);
+                    $stmtDeleteRes = $db->prepare("DELETE FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND round = ?");
+                    $stmtDeleteRes->execute([$eventId, $classId, $next_round]);
 
                     $stmtMax = $db->prepare("SELECT max_lanes FROM roll_event_details WHERE id = ?");
                     $stmtMax->execute([$classId]);

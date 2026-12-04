@@ -767,6 +767,17 @@ class RollExportController extends Controller {
                 $stmtResults->execute([$eventId, $classInfo['id'], $round]);
                 $roundResults = $stmtResults->fetchAll(PDO::FETCH_ASSOC);
 
+                $roundResults = \App\Helpers\RollMedalHelper::hydratePelotonResults(
+                    $db,
+                    (int)$eventId,
+                    (int)$classInfo['id'],
+                    (string)$round,
+                    $roundResults,
+                    $raceFormat,
+                    false,
+                    false
+                );
+
                 if (empty($roundResults)) continue;
 
                 $stmtCheckFSBook = $db->prepare("SELECT COUNT(*) FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND status IN ('FS 1', 'FS')");
