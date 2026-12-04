@@ -238,7 +238,8 @@ class RollMedalHelper {
      */
     public static function parseLynxTimeAndStatus(?string $rawTime, ?string $rawPlace = null): array {
         $timeRaw = trim((string)$rawTime);
-        $timeClean = str_replace('*', '', $timeRaw);
+        // Lepas penanda qualifier FinishLynx (mis. "41.835 q", "41.835q", "00.21.911*") tanpa merusak kode status DQ/DSQ
+        $timeClean = trim((string)preg_replace('/(?<=\d)\s*[qQ*]+\s*$/', '', str_replace('*', '', $timeRaw)));
         $timeUpper = strtoupper($timeClean);
         $placeTrim = trim((string)$rawPlace);
         $placeUpper = strtoupper($placeTrim);
@@ -298,6 +299,7 @@ class RollMedalHelper {
         $headerFound = false;
         $idxPlace = 0;
         $idxBib = null;
+        $idxName = null;
         $idxAffiliation = null;
         $idxTime = null;
         $idxPoints = null;
@@ -324,7 +326,7 @@ class RollMedalHelper {
                 $c = strtolower(trim((string)$cell));
                 if (strpos($c, 'place') !== false) $hasPlace = true;
                 if (strpos($c, 'time') !== false) $hasTime = true;
-                if ($c === 'id' || strpos($c, 'bib') !== false || strpos($c, 'affiliation') !== false || strpos($c, 'heat') !== false) {
+                if ($c === 'id' || strpos($c, 'bib') !== false || strpos($c, 'affiliation') !== false || strpos($c, 'heat') !== false || $c === 'name') {
                     $hasIdOrAffil = true;
                 }
             }
@@ -336,6 +338,7 @@ class RollMedalHelper {
                 $headerFound = true;
                 $idxPlace = 0;
                 $idxBib = null;
+                $idxName = null;
                 $idxAffiliation = null;
                 $idxTime = null;
                 $idxPoints = null;
@@ -345,6 +348,10 @@ class RollMedalHelper {
                         $idxPlace = $idx;
                     } elseif ($v === 'id' || strpos($v, 'bib') !== false) {
                         $idxBib = $idx;
+                    } elseif (strpos($v, 'name') !== false) {
+                        if ($idxName === null || $v === 'name') {
+                            $idxName = $idx;
+                        }
                     } elseif (strpos($v, 'affiliation') !== false || strpos($v, 'heat') !== false) {
                         $idxAffiliation = $idx;
                     } elseif (strpos($v, 'time') !== false) {
@@ -369,7 +376,7 @@ class RollMedalHelper {
                 foreach ($data as $idx => $cell) {
                     if ($idx === $idxPlace) continue;
                     $cTrim = trim((string)$cell);
-                    if (preg_match('/^(?:NT|DNS|DNF|DSQ|DQ|SCR|(?:\d+[:.])?\d+\.\d+\*?)$/i', $cTrim)) {
+                    if (preg_match('/^(?:NT|DNS|DNF|DSQ|DQ|SCR|(?:\d+[:.])?\d+\.\d+(?:\s*[qQ])?\*?)$/i', $cTrim)) {
                         $rawTime = $cTrim;
                         break;
                     }
@@ -380,6 +387,7 @@ class RollMedalHelper {
             }
 
             $bib = $idxBib !== null ? trim((string)($data[$idxBib] ?? '')) : '';
+            $nameRaw = $idxName !== null ? trim((string)($data[$idxName] ?? '')) : '';
             $affilRaw = $idxAffiliation !== null ? trim((string)($data[$idxAffiliation] ?? '')) : '';
             $heatHint = $affilRaw;
 
@@ -388,11 +396,27 @@ class RollMedalHelper {
                 if ($heatHint === '') $heatHint = trim($bm[2]);
             }
 
-            // Pada template PDF Lynx, BIB sering berada di kolom Affiliation (mis. "97 Final" atau "97 Heat 1")
+            // Format PDF Lynx baru: BIB ada di depan kolom Name (mis. "1293, ASSYIFA NUHA SALSABILA") dan Heat di kolom Affiliation ("Heat 2")
+            if ($bib === '' && $nameRaw !== '' && preg_match('/^(\d{1,5})\s*,(.*)$/', $nameRaw, $nm)) {
+                $bib = $nm[1];
+                if ($heatHint === '' && preg_match('/((?:Semi(?:final)?|Heat)\s*\d+|Final)\s*$/i', $nm[2], $hm)) {
+                    $heatHint = trim($hm[1]);
+                }
+            }
+
+            // Pada template PDF Lynx lama, BIB berada di kolom Affiliation (mis. "97 Final" atau "97 Heat 1")
             if ($bib === '' && $affilRaw !== '') {
                 if (preg_match('/^(\d+)(?:\s+(.*))?$/', $affilRaw, $m)) {
                     $bib = $m[1];
                     $heatHint = trim($m[2] ?? '');
+                }
+            }
+
+            // Fallback kolom Name tanpa koma bila Affiliation juga tidak berisi BIB
+            if ($bib === '' && $nameRaw !== '' && preg_match('/^(\d{1,5})(?:\s+(.*))?$/', $nameRaw, $nm)) {
+                $bib = $nm[1];
+                if ($heatHint === '' && !empty($nm[2]) && preg_match('/((?:Semi(?:final)?|Heat)\s*\d+|Final)\s*$/i', $nm[2], $hm)) {
+                    $heatHint = trim($hm[1]);
                 }
             }
 
@@ -401,9 +425,9 @@ class RollMedalHelper {
                 foreach ($data as $idx => $cell) {
                     if ($idx === $idxPlace || $idx === $idxTime || $idx === $idxPoints) continue;
                     $cTrim = trim((string)$cell);
-                    if (preg_match('/^(\d{1,4})(?:\s+(.+))?$/', $cTrim, $m)) {
+                    if (preg_match('/^(\d{1,5})(?:[,\s]+(.+))?$/', $cTrim, $m)) {
                         $bib = $m[1];
-                        if (!empty($m[2])) $heatHint = trim($m[2]);
+                        if ($heatHint === '' && !empty($m[2])) $heatHint = trim($m[2]);
                         break;
                     }
                 }

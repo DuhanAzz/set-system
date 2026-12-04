@@ -130,4 +130,38 @@ $check($parsedFull['entries'][5]['bib'] === '311' && $parsedFull['entries'][5]['
 $check($parsedFull['entries'][8]['bib'] === '333' && $parsedFull['entries'][8]['time'] === '01.09.560' && $parsedFull['entries'][8]['point'] === null, 'Full PDF row 9 mm:ss.cc & blank point ok');
 $check($parsedFull['entries'][10]['bib'] === '50' && $parsedFull['entries'][10]['time'] === '01.20.900' && $parsedFull['entries'][10]['rank'] === 11, 'Full PDF row 11 ok');
 
+// 6. New Event 301 FinishLynx PDF format: Place | Name ("BIB, NAMA") | Affiliation ("Heat N") | Time ("41.835 q")
+$tQual = RollMedalHelper::parseLynxTimeAndStatus('41.835 q', '1');
+$check($tQual['time'] === '00.41.835' && $tQual['status'] === 'OK' && $tQual['rank'] === 1, '41.835 q -> 00.41.835 OK');
+$tQualNoSpace = RollMedalHelper::parseLynxTimeAndStatus('1:05.120q', '2');
+$check($tQualNoSpace['time'] === '01.05.120' && $tQualNoSpace['status'] === 'OK' && $tQualNoSpace['rank'] === 2, '1:05.120q -> 01.05.120 OK');
+
+$newFormatRows = [
+    ['04/12/2026'],
+    ['14:11:12'],
+    ['INDONESIA OPEN'],
+    ['JIRTA JAKARTA'],
+    ['Results'],
+    ['Event 301 A PUTRI'],
+    ['Prelims'],
+    ['Place', 'Name', 'Affiliation', 'Time'],
+    ['1', '1293, ASSYIFA NUHA SALSABILA', 'Heat 2', '41.835 q'],
+    ['2', '1285, ALYSSA PUTRI KHOIRUNNISSAHeat 1', '', '42.124q'],
+    ['9', '211, Mahveen Rumaisha', 'Heat 2', '43.932'],
+    ['16', '1405, ?RANIA PRAMIDITA EDISTY', 'Heat 1', '46.621'],
+    ['---', '999, TEST NO TIME', 'Heat 3', 'NT'],
+    ['DNS', '888, TEST DNS SKATER', 'Heat 3', ''],
+    ['18', '1396, RAZETA CHAVA AL HAQI', 'Heat 2', '46.791'],
+    ['Copyright (c) 2002-2015 Lynx System Developers, Inc.', 'Page 1 of 1'],
+];
+$parsedNew = RollMedalHelper::parseLynxTableRows($newFormatRows);
+$check($parsedNew['header_found'] === true, 'New Event 301 header Place/Name/Affiliation/Time detected');
+$check(count($parsedNew['entries']) === 7, 'New Event 301 extracts all 7 test rows');
+$check($parsedNew['entries'][0]['bib'] === '1293' && $parsedNew['entries'][0]['heat'] === 'Heat 2' && $parsedNew['entries'][0]['time'] === '00.41.835', 'Row 1 BIB 1293 Heat 2 ok');
+$check($parsedNew['entries'][1]['bib'] === '1285' && $parsedNew['entries'][1]['heat'] === 'Heat 1' && $parsedNew['entries'][1]['time'] === '00.42.124', 'Row 2 merged Name+Heat 1 extracts BIB 1285 & Heat 1 ok');
+$check($parsedNew['entries'][2]['bib'] === '211' && $parsedNew['entries'][2]['heat'] === 'Heat 2' && $parsedNew['entries'][2]['rank'] === 9, 'Row 9 BIB 211 ok');
+$check($parsedNew['entries'][3]['bib'] === '1405' && $parsedNew['entries'][3]['heat'] === 'Heat 1' && $parsedNew['entries'][3]['time'] === '00.46.621', 'Row 16 BIB 1405 (? prefix) ok');
+$check($parsedNew['entries'][4]['bib'] === '999' && $parsedNew['entries'][4]['keep_status_if_existing'] === true, 'New format NT row preserves existing status');
+$check($parsedNew['entries'][5]['bib'] === '888' && $parsedNew['entries'][5]['status'] === 'DNS' && $parsedNew['entries'][5]['heat'] === 'Heat 3', 'New format DNS row extracts BIB 888 & Heat 3');
+
 echo "ALL {$passed} CHECKS PASSED\n";

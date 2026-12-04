@@ -804,7 +804,9 @@
                             const merged = [];
                             for (const it of line.items) {
                                 const prev = merged[merged.length - 1];
-                                if (prev && (it.x - (prev.x + prev.w)) < 2.2) {
+                                // Jangan gabungkan teks yang berdekatan jika item berikutnya tepat dimulai di batas awal kolom berikutnya (mis. Name panjang menyentuh "Heat 1")
+                                const crossesCol = prev && activeCols && activeCols.some((c) => c.x > prev.x + 15 && Math.abs(it.x - c.x) <= 8);
+                                if (prev && !crossesCol && (it.x - (prev.x + prev.w)) < 2.2) {
                                     prev.str += it.str;
                                     prev.w = Math.max(prev.w, (it.x + it.w) - prev.x);
                                 } else {
