@@ -104,6 +104,86 @@ class RollScheduleHelper {
     }
 
     /**
+     * Normalisasi pengaturan jam mulai, jam istirahat per hari, dan total durasi Pemula.
+     */
+    public static function sanitizeDaySettings(array $input, array $activeDays = []): array {
+        $startTimes = [];
+        $breakStarts = [];
+        $breakEnds = [];
+
+        foreach (($input['start_times'] ?? []) as $day => $val) {
+            $d = (int)$day;
+            if ($d > 0 && trim((string)$val) !== '') {
+                $startTimes[$d] = trim((string)$val);
+            }
+        }
+        foreach (($input['break_start_times'] ?? []) as $day => $val) {
+            $d = (int)$day;
+            if ($d > 0) {
+                $breakStarts[$d] = trim((string)$val);
+            }
+        }
+        foreach (($input['break_end_times'] ?? []) as $day => $val) {
+            $d = (int)$day;
+            if ($d > 0) {
+                $breakEnds[$d] = trim((string)$val);
+            }
+        }
+
+        foreach ($activeDays as $day) {
+            $d = (int)$day;
+            if ($d <= 0) continue;
+            if (!isset($startTimes[$d]) || $startTimes[$d] === '') {
+                $startTimes[$d] = '07:30';
+            }
+            if (!array_key_exists($d, $breakStarts)) {
+                $breakStarts[$d] = '11:30';
+            }
+            if (!array_key_exists($d, $breakEnds)) {
+                $breakEnds[$d] = '13:00';
+            }
+        }
+
+        ksort($startTimes);
+        ksort($breakStarts);
+        ksort($breakEnds);
+
+        $pemulaDur = 0.0;
+        if (isset($input['pemula_duration']) && $input['pemula_duration'] !== '' && $input['pemula_duration'] !== null) {
+            $pemulaDur = max(0.0, (float)str_replace(',', '.', (string)$input['pemula_duration']));
+        }
+
+        return [
+            'start_times'       => $startTimes,
+            'break_start_times' => $breakStarts,
+            'break_end_times'   => $breakEnds,
+            'pemula_duration'   => $pemulaDur,
+        ];
+    }
+
+    /**
+     * Ekstrak pengaturan harian & durasi Pemula tersimpan dari roll_events.schedule_timeline_json.
+     */
+    public static function extractEventDaySettings(?string $timelineJson): array {
+        if (empty($timelineJson)) {
+            return self::sanitizeDaySettings([]);
+        }
+        $decoded = json_decode($timelineJson, true);
+        $rawDay = is_array($decoded['day_settings'] ?? null) ? $decoded['day_settings'] : [];
+        // Fallback: ambil start_time hari dari by_day jika day_settings belum pernah tersimpan
+        if (empty($rawDay['start_times']) && !empty($decoded['by_day']) && is_array($decoded['by_day'])) {
+            $rawDay['start_times'] = [];
+            foreach ($decoded['by_day'] as $k => $dObj) {
+                $dNum = (int)($dObj['day'] ?? $k);
+                if ($dNum > 0 && !empty($dObj['start_time'])) {
+                    $rawDay['start_times'][$dNum] = (string)$dObj['start_time'];
+                }
+            }
+        }
+        return self::sanitizeDaySettings($rawDay);
+    }
+
+    /**
      * Pastikan kolom pengaturan DTT per kelas tersedia di roll_event_details.
      */
     public static function ensureDttColumns(\PDO $db): void {
@@ -419,13 +499,16 @@ class RollScheduleHelper {
         $byDay = [];
 
         foreach ($scheduleByDay as $day => $dayClasses) {
-            if (empty($startTimes[$day])) continue;
+            $dayStartTime = !empty($startTimes[$day]) ? (string)$startTimes[$day] : '07:30';
+            $currentTimestamp = strtotime('1970-01-01 ' . $dayStartTime);
+            if ($currentTimestamp === false) {
+                $currentTimestamp = strtotime('1970-01-01 07:30');
+            }
 
-            $currentTimestamp = strtotime('1970-01-01 ' . $startTimes[$day]);
-            if ($currentTimestamp === false) continue;
-
-            $breakStartTs = !empty($breakStartTimes[$day]) ? (int)strtotime('1970-01-01 ' . $breakStartTimes[$day]) : 0;
-            $breakEndTs   = !empty($breakEndTimes[$day]) ? (int)strtotime('1970-01-01 ' . $breakEndTimes[$day]) : 0;
+            $rawBreakStart = array_key_exists($day, $breakStartTimes) ? trim((string)$breakStartTimes[$day]) : '11:30';
+            $rawBreakEnd   = array_key_exists($day, $breakEndTimes) ? trim((string)$breakEndTimes[$day]) : '13:00';
+            $breakStartTs = $rawBreakStart !== '' ? (int)strtotime('1970-01-01 ' . $rawBreakStart) : 0;
+            $breakEndTs   = $rawBreakEnd !== '' ? (int)strtotime('1970-01-01 ' . $rawBreakEnd) : 0;
 
             // Urutkan berdasarkan nomor lomba lalu Putri sebelum Putra
             usort($dayClasses, function ($a, $b) {
@@ -443,6 +526,8 @@ class RollScheduleHelper {
             $blocks = [];
             $blockOrder = [];
             $classPhases = []; // [cid => ['Kualifikasi' => '07:00 - 07:06', ...]]
+            $prevSig = null;
+            $blockSeq = 0;
 
             foreach ($dayClasses as $c) {
                 $cid = (int)$c['id'];
@@ -453,8 +538,15 @@ class RollScheduleHelper {
 
                 if ($isPemula && $pemulaDurationHours > 0) {
                     $blockKey = '__PEMULA_BLOCK__';
+                    $prevSig = '__PEMULA_BLOCK__';
                 } else {
-                    $blockKey = strtolower(trim($dName)) . '||' . strtolower(trim($rName));
+                    // Hanya gabung kelas jarak+kategori yang berurutan/kontigu agar Atur Urutan selalu dihormati
+                    $sig = strtolower(trim($dName)) . '||' . strtolower(trim($rName));
+                    if ($sig !== $prevSig) {
+                        $blockSeq++;
+                        $prevSig = $sig;
+                    }
+                    $blockKey = $blockSeq . '||' . $sig;
                 }
 
                 if (!isset($blocks[$blockKey])) {
@@ -1021,8 +1113,33 @@ class RollScheduleHelper {
             'FINAL'          => 4,
         ];
 
-        $items = [];
+        // Urutkan lebih dulu menurut nomor lomba lalu Putri-sebelum-Putra agar pengelompokan blok kontigu persis mengikuti Atur Urutan & Jadwal
+        $orderedEntries = [];
         foreach ($dayFullBook as $cid => $data) {
+            $meta = $data['meta'] ?? [];
+            $orderedEntries[] = [
+                'cid'        => $cid,
+                'data'       => $data,
+                'race_no'    => (string)($meta['nomor'] ?? ''),
+                'raw_gender' => strtolower((string)($meta['raw_gender'] ?? '')),
+            ];
+        }
+        usort($orderedEntries, static function ($a, $b) {
+            $cmpNo = strnatcmp($a['race_no'], $b['race_no']);
+            if ($cmpNo !== 0) return $cmpNo;
+            $isPiA = (strpos($a['raw_gender'], 'pi') !== false || strpos($a['raw_gender'], 'putri') !== false);
+            $isPiB = (strpos($b['raw_gender'], 'pi') !== false || strpos($b['raw_gender'], 'putri') !== false);
+            if ($isPiA && !$isPiB) return -1;
+            if (!$isPiA && $isPiB) return 1;
+            return 0;
+        });
+
+        $items = [];
+        $prevSig = null;
+        $blockSeq = 0;
+        foreach ($orderedEntries as $entry) {
+            $cid = $entry['cid'];
+            $data = $entry['data'];
             $meta = $data['meta'] ?? [];
             $dKey = strtolower(trim((string)($meta['distance_name'] ?? '')));
             $rKey = strtolower(trim((string)($meta['roller_name'] ?? '')));
@@ -1036,14 +1153,21 @@ class RollScheduleHelper {
             );
             if ($mergePemula && !empty($meta['is_pemula'])) {
                 $blockKey = '__PEMULA_BLOCK__';
+                $prevSig = '__PEMULA_BLOCK__';
             } elseif ($isSplitPemula) {
                 // Pisah sesuai jadwal: jaga tiap kelas Pemula terurut langsung menurut No. Lomba + gender
                 $blockKey = '__PEMULA_SPLIT__||' . (string)$cid;
+                $prevSig = '__PEMULA_SPLIT__';
             } else {
-                $blockKey = $dKey . '||' . $rKey;
+                $sig = $dKey . '||' . $rKey;
+                if ($sig !== $prevSig) {
+                    $blockSeq++;
+                    $prevSig = $sig;
+                }
+                $blockKey = $blockSeq . '||' . $sig;
             }
 
-            $raceNo = (string)($meta['nomor'] ?? '');
+            $raceNo = $entry['race_no'];
             if (!isset($blockOrder[$blockKey])) {
                 $blockOrder[$blockKey] = $raceNo;
             } elseif (strnatcmp($raceNo, $blockOrder[$blockKey]) < 0) {
@@ -1076,7 +1200,7 @@ class RollScheduleHelper {
                 'block_key'  => $blockKey,
                 'phase_rank' => $phaseRank,
                 'race_no'    => $raceNo,
-                'raw_gender' => strtolower((string)($meta['raw_gender'] ?? '')),
+                'raw_gender' => $entry['raw_gender'],
             ];
         }
 

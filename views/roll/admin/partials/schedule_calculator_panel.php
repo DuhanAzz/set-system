@@ -6,10 +6,16 @@
 if (empty($scheduleByDay) || !is_array($scheduleByDay)) {
     return;
 }
+$rawTimelineJson = $row['schedule_timeline_json'] ?? null;
+$hasSavedTimeline = !empty($rawTimelineJson);
 $schedDefaults = \App\Helpers\RollScheduleHelper::defaultConfig();
-$schedSaved = !empty($row['schedule_timeline_json'])
-    ? \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($row['schedule_timeline_json'])
+$schedSaved = $hasSavedTimeline
+    ? \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($rawTimelineJson)
     : $schedDefaults;
+$schedDaySettings = $hasSavedTimeline
+    ? \App\Helpers\RollScheduleHelper::extractEventDaySettings($rawTimelineJson)
+    : \App\Helpers\RollScheduleHelper::sanitizeDaySettings([]);
+$calcEventId = (int)($row['id'] ?? ($eventId ?? 0));
 $eventDateStart = $row['event_date_start'] ?? '';
 ?>
 
@@ -30,6 +36,7 @@ $eventDateStart = $row['event_date_start'] ?? '';
             <!-- Jadwal Mulai & Istirahat per Hari -->
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <?php foreach ($scheduleByDay as $day => $dayClasses):
+                    $dayInt = (int)$day;
                     $dateStr = '';
                     if (!empty($eventDateStart) && $eventDateStart !== '0000-00-00') {
                         try {
@@ -40,23 +47,30 @@ $eventDateStart = $row['event_date_start'] ?? '';
                             $dateStr = $dt->format('d M Y');
                         } catch (Exception $e) {}
                     }
+                    $savedStart = (string)($schedDaySettings['start_times'][$dayInt] ?? '07:30');
+                    $savedBreakStart = array_key_exists($dayInt, $schedDaySettings['break_start_times'])
+                        ? (string)$schedDaySettings['break_start_times'][$dayInt]
+                        : '11:30';
+                    $savedBreakEnd = array_key_exists($dayInt, $schedDaySettings['break_end_times'])
+                        ? (string)$schedDaySettings['break_end_times'][$dayInt]
+                        : '13:00';
                 ?>
                 <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
                     <label class="block text-xs font-bold text-slate-700 uppercase tracking-widest mb-2 border-b border-slate-200 pb-2">
-                        Hari Ke-<?= (int)$day ?> <?= $dateStr ? '(' . htmlspecialchars($dateStr) . ')' : '' ?>
+                        Hari Ke-<?= $dayInt ?> <?= $dateStr ? '(' . htmlspecialchars($dateStr) . ')' : '' ?>
                     </label>
                     <div>
                         <p class="text-[10px] text-slate-500 font-bold mb-1">Waktu Mulai Acara</p>
-                        <input type="time" name="start_times[<?= (int)$day ?>]" class="w-full rounded-lg border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm" value="07:30" required>
+                        <input type="time" name="start_times[<?= $dayInt ?>]" class="w-full rounded-lg border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm" value="<?= htmlspecialchars($savedStart) ?>" required>
                     </div>
                     <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 border-dashed">
                         <div>
                             <p class="text-[10px] text-slate-500 font-bold mb-1">Mulai Istirahat</p>
-                            <input type="time" name="break_start_times[<?= (int)$day ?>]" class="w-full rounded-lg border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm" value="11:30">
+                            <input type="time" name="break_start_times[<?= $dayInt ?>]" class="w-full rounded-lg border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm" value="<?= htmlspecialchars($savedBreakStart) ?>">
                         </div>
                         <div>
                             <p class="text-[10px] text-slate-500 font-bold mb-1">Selesai Istirahat</p>
-                            <input type="time" name="break_end_times[<?= (int)$day ?>]" class="w-full rounded-lg border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm" value="13:00">
+                            <input type="time" name="break_end_times[<?= $dayInt ?>]" class="w-full rounded-lg border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm" value="<?= htmlspecialchars($savedBreakEnd) ?>">
                         </div>
                     </div>
                 </div>
@@ -71,39 +85,39 @@ $eventDateStart = $row['event_date_start'] ?? '';
                     <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                         <div>
                             <label class="block text-[10px] font-bold text-slate-500 mb-1">200 DTT (mnt/heat)</label>
-                            <input type="number" step="0.5" min="0.5" name="dur_200_dtt" value="<?= $schedDefaults['dur_200_dtt'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" step="0.5" min="0.5" name="dur_200_dtt" value="<?= $schedSaved['dur_200_dtt'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-500 mb-1">300 Standard</label>
-                            <input type="number" step="0.5" min="0.5" name="dur_300_std" value="<?= $schedDefaults['dur_300_std'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" step="0.5" min="0.5" name="dur_300_std" value="<?= $schedSaved['dur_300_std'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-500 mb-1">500 Standard</label>
-                            <input type="number" step="0.5" min="0.5" name="dur_500_std" value="<?= $schedDefaults['dur_500_std'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" step="0.5" min="0.5" name="dur_500_std" value="<?= $schedSaved['dur_500_std'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-500 mb-1">500 Speed</label>
-                            <input type="number" step="0.5" min="0.5" name="dur_500_spd" value="<?= $schedDefaults['dur_500_spd'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" step="0.5" min="0.5" name="dur_500_spd" value="<?= $schedSaved['dur_500_spd'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-500 mb-1">1000 Standard</label>
-                            <input type="number" step="0.5" min="0.5" name="dur_1000_std" value="<?= $schedDefaults['dur_1000_std'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" step="0.5" min="0.5" name="dur_1000_std" value="<?= $schedSaved['dur_1000_std'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-500 mb-1">1000 Speed</label>
-                            <input type="number" step="0.5" min="0.5" name="dur_1000_spd" value="<?= $schedDefaults['dur_1000_spd'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" step="0.5" min="0.5" name="dur_1000_spd" value="<?= $schedSaved['dur_1000_spd'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-500 mb-1">Team Sprint (/race)</label>
-                            <input type="number" step="0.5" min="0.5" name="dur_team_sprint" value="<?= $schedDefaults['dur_team_sprint'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" step="0.5" min="0.5" name="dur_team_sprint" value="<?= $schedSaved['dur_team_sprint'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-500 mb-1">3000 Eliminasi</label>
-                            <input type="number" step="0.5" min="0.5" name="dur_eliminasi" value="<?= $schedDefaults['dur_eliminasi'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" step="0.5" min="0.5" name="dur_eliminasi" value="<?= $schedSaved['dur_eliminasi'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                         <div>
                             <label class="block text-[10px] font-bold text-slate-500 mb-1">3000 / 5000 PTP</label>
-                            <input type="number" step="0.5" min="0.5" name="dur_ptp" value="<?= $schedDefaults['dur_ptp'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
+                            <input type="number" step="0.5" min="0.5" name="dur_ptp" value="<?= $schedSaved['dur_ptp'] ?>" class="w-full rounded-lg border-slate-300 text-xs font-bold">
                         </div>
                     </div>
                 </div>
@@ -195,7 +209,7 @@ $eventDateStart = $row['event_date_start'] ?? '';
             <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-4 border-t border-slate-100">
                 <div class="flex items-center gap-3">
                     <label class="text-sm font-bold text-slate-700">Total Durasi Pemula (Jam):</label>
-                    <input type="number" step="0.1" min="0" name="pemula_duration" placeholder="Otomatis" class="rounded-lg border-slate-300 w-28 text-sm focus:border-indigo-500 focus:ring-indigo-500" value="">
+                    <input type="number" step="0.1" min="0" name="pemula_duration" placeholder="Otomatis" class="rounded-lg border-slate-300 w-28 text-sm focus:border-indigo-500 focus:ring-indigo-500" value="<?= ($schedDaySettings['pemula_duration'] ?? 0) > 0 ? htmlspecialchars((string)$schedDaySettings['pemula_duration']) : '' ?>">
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <button type="button" id="btnPreviewSchedule" onclick="previewScheduleTime()"
@@ -217,8 +231,9 @@ $eventDateStart = $row['event_date_start'] ?? '';
 
 <script>
 (function() {
-    const STORAGE_PREFIX = 'roll_gen_time_';
+    const STORAGE_PREFIX = 'roll_gen_time_ev<?= $calcEventId ?>_';
     const DEFAULT_CFG = <?= json_encode($schedDefaults) ?>;
+    const HAS_SAVED_TIMELINE = <?= $hasSavedTimeline ? 'true' : 'false' ?>;
     const CFG_VERSION = '2';
 
     function getScheduleForm() {
@@ -235,12 +250,18 @@ $eventDateStart = $row['event_date_start'] ?? '';
         }
         form.querySelectorAll('input, select').forEach(el => {
             if (!el.name) return;
-            const saved = localStorage.getItem(STORAGE_PREFIX + el.name);
-            if (saved !== null) {
-                if (el.type === 'checkbox') {
-                    el.checked = (saved === '1' || saved === 'true');
-                } else {
-                    el.value = saved;
+            // Saat DB sudah menyimpan jadwal tersinkron, nilai server selalu jadi sumber utama
+            if (HAS_SAVED_TIMELINE) {
+                const dbVal = (el.type === 'checkbox') ? (el.checked ? '1' : '0') : el.value;
+                localStorage.setItem(STORAGE_PREFIX + el.name, dbVal);
+            } else {
+                const saved = localStorage.getItem(STORAGE_PREFIX + el.name);
+                if (saved !== null) {
+                    if (el.type === 'checkbox') {
+                        el.checked = (saved === '1' || saved === 'true');
+                    } else {
+                        el.value = saved;
+                    }
                 }
             }
             el.addEventListener('change', function() {

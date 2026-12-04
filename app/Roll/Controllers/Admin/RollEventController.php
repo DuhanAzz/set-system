@@ -172,6 +172,121 @@ class RollEventController extends Controller {
         ]);
     }
 
+    /**
+     * Hitung ulang dan (opsional) simpan jam jadwal serta schedule_timeline_json secara seragam
+     * untuk generate_schedule_time maupun reorder_races.
+     */
+    private function computeAndPersistEventSchedule(PDO $db, int $eventId, array $rawDaySettings, array $rawCfg, bool $persist = true): array {
+        \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
+
+        $stmtCls = $db->prepare("
+            SELECT ed.*, d.distance_name, a.group_name, sc.class_name as roller_name
+            FROM roll_event_details ed
+            LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+            LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
+            LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
+            WHERE ed.event_id = ? AND ed.race_number IS NOT NULL AND ed.race_number != ''
+            ORDER BY CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, ed.gender DESC, a.id ASC
+        ");
+        $stmtCls->execute([$eventId]);
+        $classes = $stmtCls->fetchAll(PDO::FETCH_ASSOC);
+
+        $activeDays = [];
+        foreach ($classes as $c) {
+            $rn = trim((string)($c['race_number'] ?? ''));
+            if ($rn === '') continue;
+            $dDigit = (int)substr($rn, 0, 1);
+            if ($dDigit <= 0) $dDigit = 1;
+            $activeDays[$dDigit] = $dDigit;
+        }
+        $daySettings = \App\Helpers\RollScheduleHelper::sanitizeDaySettings($rawDaySettings, array_values($activeDays));
+        $cfg = \App\Helpers\RollScheduleHelper::sanitizeConfig($rawCfg);
+
+        $stmtPel = $db->prepare("
+            SELECT race_class_id,
+                   COALESCE(NULLIF(TRIM(round), ''), 'Kualifikasi') as round_name,
+                   COUNT(DISTINCT heat_name) as heats,
+                   MAX(CASE WHEN LOWER(TRIM(heat_name)) = 'final' THEN 1 ELSE 0 END) as has_final_name
+            FROM roll_pelotons
+            WHERE event_id = ?
+            GROUP BY race_class_id, COALESCE(NULLIF(TRIM(round), ''), 'Kualifikasi')
+        ");
+        $stmtPel->execute([$eventId]);
+        $pelotonStatsByClass = [];
+        foreach ($stmtPel->fetchAll(PDO::FETCH_ASSOC) as $pr) {
+            $cid = (int)$pr['race_class_id'];
+            $rnd = (string)$pr['round_name'];
+            $pelotonStatsByClass[$cid][$rnd] = [
+                'heats'          => (int)$pr['heats'],
+                'has_final_name' => !empty($pr['has_final_name']),
+            ];
+        }
+
+        // Fallback estimasi peserta lunas per kelas jika peloton belum dibuat (mendukung Relay Mix Club)
+        $paidUnitsByClass = [];
+        foreach ([true, false] as $useCollate) {
+            try {
+                $mpayJoin = $useCollate
+                    ? "mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci"
+                    : "mpay.invoice_code = e.manual_invoice_code";
+                $stmtPaid = $db->prepare("
+                    SELECT e.race_class_id,
+                           COUNT(DISTINCT COALESCE(NULLIF(e.team_group_id, ''), NULLIF(e.team_name, ''), CONCAT('s_', e.skater_id))) as paid_units
+                    FROM roll_entries e
+                    JOIN roll_skaters s ON e.skater_id = s.id
+                    LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                    LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
+                    LEFT JOIN roll_manual_payments mpay ON {$mpayJoin} AND e.is_manual = 1
+                    WHERE e.event_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+                    GROUP BY e.race_class_id
+                ");
+                $stmtPaid->execute([$eventId]);
+                foreach ($stmtPaid->fetchAll(PDO::FETCH_ASSOC) as $pu) {
+                    $paidUnitsByClass[(int)$pu['race_class_id']] = (int)$pu['paid_units'];
+                }
+                break;
+            } catch (\Throwable $e) {
+                $paidUnitsByClass = [];
+            }
+        }
+
+        $calc = \App\Helpers\RollScheduleHelper::calculateSchedule(
+            $classes,
+            $pelotonStatsByClass,
+            $paidUnitsByClass,
+            $daySettings,
+            $cfg
+        );
+
+        if ($persist) {
+            if (!$db->inTransaction()) {
+                try { $db->exec("ALTER TABLE roll_events ADD COLUMN schedule_timeline_json LONGTEXT NULL"); } catch (\Throwable $ex) {}
+            }
+            $ownTx = !$db->inTransaction();
+            if ($ownTx) $db->beginTransaction();
+            $stmtUpdate = $db->prepare("UPDATE roll_event_details SET race_time = ? WHERE id = ? AND event_id = ?");
+            foreach ($calc['updates'] as $upd) {
+                $stmtUpdate->execute([$upd['race_time'], $upd['class_id'], $eventId]);
+            }
+            $stmtSaveTimeline = $db->prepare("UPDATE roll_events SET schedule_timeline_json = ? WHERE id = ?");
+            $stmtSaveTimeline->execute([
+                json_encode([
+                    'config'       => $cfg,
+                    'day_settings' => $daySettings,
+                    'by_day'       => $calc['by_day'],
+                ]),
+                $eventId
+            ]);
+            if ($ownTx) $db->commit();
+        }
+
+        return [
+            'config'       => $cfg,
+            'day_settings' => $daySettings,
+            'by_day'       => $calc['by_day'],
+        ];
+    }
+
     public function generate_schedule_time() {
         header('Content-Type: application/json');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') exit;
@@ -192,84 +307,9 @@ class RollEventController extends Controller {
             'break_end_times'   => $_POST['break_end_times'] ?? [],
             'pemula_duration'   => isset($_POST['pemula_duration']) ? (float)$_POST['pemula_duration'] : 0,
         ];
-        $cfg = \App\Helpers\RollScheduleHelper::sanitizeConfig($_POST);
 
         try {
-            \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
-            $stmtCls = $db->prepare("
-                SELECT ed.*, d.distance_name, a.group_name, sc.class_name as roller_name
-                FROM roll_event_details ed 
-                LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id 
-                LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id 
-                LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
-                WHERE ed.event_id = ? AND ed.race_number IS NOT NULL AND ed.race_number != ''
-            ");
-            $stmtCls->execute([$eventId]);
-            $classes = $stmtCls->fetchAll(PDO::FETCH_ASSOC);
-
-            // Hitung jumlah heat per babak (agar Kualifikasi, Perempat Final, Semi Final, Final terpisah akurat)
-            $stmtPel = $db->prepare("
-                SELECT race_class_id,
-                       COALESCE(NULLIF(TRIM(round), ''), 'Kualifikasi') as round_name,
-                       COUNT(DISTINCT heat_name) as heats,
-                       MAX(CASE WHEN LOWER(TRIM(heat_name)) = 'final' THEN 1 ELSE 0 END) as has_final_name
-                FROM roll_pelotons
-                WHERE event_id = ?
-                GROUP BY race_class_id, COALESCE(NULLIF(TRIM(round), ''), 'Kualifikasi')
-            ");
-            $stmtPel->execute([$eventId]);
-            $pelotonStatsByClass = [];
-            foreach ($stmtPel->fetchAll(PDO::FETCH_ASSOC) as $pr) {
-                $cid = (int)$pr['race_class_id'];
-                $rnd = (string)$pr['round_name'];
-                $pelotonStatsByClass[$cid][$rnd] = [
-                    'heats'          => (int)$pr['heats'],
-                    'has_final_name' => !empty($pr['has_final_name']),
-                ];
-            }
-
-            // Fallback estimasi peserta lunas per kelas jika peloton belum dibuat
-            $stmtPaid = $db->prepare("
-                SELECT e.race_class_id,
-                       COUNT(DISTINCT COALESCE(NULLIF(e.team_group_id, ''), NULLIF(e.team_name, ''), CONCAT('s_', e.skater_id))) as paid_units
-                FROM roll_entries e
-                JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
-                WHERE e.event_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
-                GROUP BY e.race_class_id
-            ");
-            $stmtPaid->execute([$eventId]);
-            $paidUnitsByClass = [];
-            foreach ($stmtPaid->fetchAll(PDO::FETCH_ASSOC) as $pu) {
-                $paidUnitsByClass[(int)$pu['race_class_id']] = (int)$pu['paid_units'];
-            }
-
-            $calc = \App\Helpers\RollScheduleHelper::calculateSchedule(
-                $classes,
-                $pelotonStatsByClass,
-                $paidUnitsByClass,
-                $daySettings,
-                $cfg
-            );
-
-            if (!$isPreview) {
-                try {
-                    $db->exec("ALTER TABLE roll_events ADD COLUMN schedule_timeline_json LONGTEXT NULL");
-                } catch (\Throwable $ex) {}
-
-                $db->beginTransaction();
-                $stmtUpdate = $db->prepare("UPDATE roll_event_details SET race_time = ? WHERE id = ? AND event_id = ?");
-                foreach ($calc['updates'] as $upd) {
-                    $stmtUpdate->execute([$upd['race_time'], $upd['class_id'], $eventId]);
-                }
-                $stmtSaveTimeline = $db->prepare("UPDATE roll_events SET schedule_timeline_json = ? WHERE id = ?");
-                $stmtSaveTimeline->execute([
-                    json_encode(['config' => $cfg, 'by_day' => $calc['by_day']]),
-                    $eventId
-                ]);
-                $db->commit();
-            }
+            $res = $this->computeAndPersistEventSchedule($db, (int)$eventId, $daySettings, $_POST, !$isPreview);
 
             echo json_encode([
                 'success' => true,
@@ -277,8 +317,8 @@ class RollEventController extends Controller {
                 'message' => $isPreview
                     ? 'Preview kalkulasi jadwal berhasil dihitung.'
                     : 'Jadwal waktu (termasuk proyeksi QF/SF/Final & verifikasi hasil) berhasil dikalkulasi dan disimpan!',
-                'config'  => $cfg,
-                'by_day'  => array_values($calc['by_day']),
+                'config'  => $res['config'],
+                'by_day'  => array_values($res['by_day']),
             ]);
         } catch (\Exception $e) {
             if ($db->inTransaction()) {
@@ -307,9 +347,10 @@ class RollEventController extends Controller {
         $eventId = (int)($_POST['event_id'] ?? ($_SESSION['roll_admin_active_event_id'] ?? 0));
         $uid = (int)($_SESSION['roll_user_id'] ?? 0);
 
-        $stmtCek = $db->prepare("SELECT id FROM roll_events WHERE id = ? AND user_id = ? LIMIT 1");
+        $stmtCek = $db->prepare("SELECT id, schedule_timeline_json FROM roll_events WHERE id = ? AND user_id = ? LIMIT 1");
         $stmtCek->execute([$eventId, $uid]);
-        if (!$stmtCek->fetch(PDO::FETCH_ASSOC)) {
+        $evtRow = $stmtCek->fetch(PDO::FETCH_ASSOC);
+        if (!$evtRow) {
             echo json_encode(['success' => false, 'message' => 'Event tidak ditemukan atau akses ditolak.']);
             exit;
         }
@@ -325,6 +366,8 @@ class RollEventController extends Controller {
         }
 
         try {
+            try { $db->exec("ALTER TABLE roll_events ADD COLUMN schedule_timeline_json LONGTEXT NULL"); } catch (\Throwable $ex) {}
+
             $stmtIds = $db->prepare("SELECT id FROM roll_event_details WHERE event_id = ?");
             $stmtIds->execute([$eventId]);
             $existingIds = $stmtIds->fetchAll(PDO::FETCH_COLUMN);
@@ -335,19 +378,19 @@ class RollEventController extends Controller {
                 exit;
             }
 
+            $savedCfg = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($evtRow['schedule_timeline_json'] ?? null);
+            $savedDaySettings = \App\Helpers\RollScheduleHelper::extractEventDaySettings($evtRow['schedule_timeline_json'] ?? null);
+
             $db->beginTransaction();
             $stmtUpd = $db->prepare("UPDATE roll_event_details SET race_number = ? WHERE id = ? AND event_id = ?");
             foreach ($updates as $cid => $newNumber) {
                 $stmtUpd->execute([$newNumber, $cid, $eventId]);
             }
-            // Kosongkan timeline tersimpan agar admin melakukan Generate Waktu ulang sesuai urutan baru
-            try {
-                $stmtClearTimeline = $db->prepare("UPDATE roll_events SET schedule_timeline_json = NULL WHERE id = ?");
-                $stmtClearTimeline->execute([$eventId]);
-            } catch (\Throwable $ex) {}
+            // Sinkronkan ulang jam jadwal & timeline otomatis mengikuti urutan/hari baru dan pengaturan durasi tersimpan
+            $this->computeAndPersistEventSchedule($db, (int)$eventId, $savedDaySettings, $savedCfg, true);
             $db->commit();
 
-            $_SESSION['flash_message'] = count($updates) . ' kelas lomba berhasil diperbarui urutan / harinya! Klik ⚡ Generate & Simpan Waktu untuk memperbarui jam jadwal.';
+            $_SESSION['flash_message'] = count($updates) . ' kelas lomba berhasil diperbarui urutan / harinya dan jam jadwal + Race Book disinkronkan otomatis.';
             $_SESSION['flash_type'] = 'success';
 
             echo json_encode([

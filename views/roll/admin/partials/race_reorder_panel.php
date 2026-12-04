@@ -311,7 +311,7 @@ $eventDateStart = $row['event_date_start'] ?? '';
             alert('Belum ada perubahan urutan atau hari nomor lomba.');
             return;
         }
-        if (!confirm(`Simpan perubahan ${assignments.length} nomor lomba?\n\nData atlet, heat, dan hasil tetap aman. Setelah disimpan, klik ⚡ Generate & Simpan Waktu untuk menghitung ulang jam jadwal.`)) {
+        if (!confirm(`Simpan perubahan ${assignments.length} nomor lomba?\n\nData atlet, heat, dan hasil tetap aman, serta Jadwal & Race Book akan disinkronkan otomatis.`)) {
             return;
         }
 
