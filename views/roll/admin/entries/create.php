@@ -359,6 +359,7 @@
 const eventYear = <?= (int)\App\Helpers\DateHelper::getEventYear($event['event_date_start'] ?? null) ?>;
 const allClasses = <?= json_encode($classes) ?>;
 const teamQuotas = <?= json_encode($teamQuotas ?? \App\Helpers\RollTeamHelper::getDefaultQuotas()) ?>;
+const teamRegisteredByClass = <?= json_encode($teamRegisteredByClass ?? []) ?>;
 
 function getTeamQuotaForDistance(distanceName) {
     const d = (distanceName || '').toLowerCase().trim();
@@ -444,8 +445,8 @@ function populateAthleteSelect(targetSelectId, data) {
     const select = document.getElementById(targetSelectId);
     select.innerHTML = '<option value="">- Pilih Atlet -</option>';
     
-    // Jika mode Tim, filter umur berdasarkan KU yang terpilih (jika ada)
-    let minAge = 0, maxAge = 99, targetGender = '';
+    // Jika mode Tim, filter umur/gender/terdaftar berdasarkan nomor lomba terpilih
+    let minAge = 0, maxAge = 99, targetGender = '', registeredIds = new Set();
     const isTeam = targetSelectId.startsWith('team_');
     if (isTeam) {
         const teamKuSelect = document.getElementById('team_ku_select');
@@ -457,6 +458,8 @@ function populateAthleteSelect(targetSelectId, data) {
         if (teamClassSelect.value) {
             const cls = allClasses.find(c => c.id == teamClassSelect.value);
             if (cls && cls.gender) targetGender = cls.gender.toLowerCase();
+            const regArr = teamRegisteredByClass[String(teamClassSelect.value)] || [];
+            registeredIds = new Set(regArr.map(id => String(id)));
         }
     }
 
@@ -472,10 +475,12 @@ function populateAthleteSelect(targetSelectId, data) {
         opt.dataset.gender = a.gender;
         opt.textContent = `${a.skater_name} (${age} Thn, ${genderText})`;
         
-        // Logika disable untuk Tim berdasarkan umur/gender
+        // Logika disable untuk Tim berdasarkan sudah terdaftar / umur / gender
         if (isTeam) {
-            // Kita gunakan validasi usia jika KU sudah dipilih (maxAge < 99)
-            if (maxAge !== 99 && (age < minAge || age > maxAge)) {
+            if (registeredIds.has(String(a.id))) {
+                opt.disabled = true;
+                opt.textContent += ' [Sudah terdaftar]';
+            } else if (maxAge !== 99 && (age < minAge || age > maxAge)) {
                 opt.disabled = true;
                 opt.textContent += ' [Umur tidak sesuai]';
             } else if (targetGender === 'putra' && a.gender === 'F') {
@@ -485,6 +490,8 @@ function populateAthleteSelect(targetSelectId, data) {
                 opt.disabled = true;
                 opt.textContent += ' [Khusus Putri]';
             }
+            opt.dataset.baseDisabled = opt.disabled ? '1' : '0';
+            opt.dataset.baseLabel = opt.textContent;
         }
 
         select.appendChild(opt);
@@ -781,18 +788,51 @@ function updateTeamGenderRule() {
     validateTeamMembers();
 }
 
-function validateTeamMembers() {
-    const btn = document.getElementById('btn_submit_team');
-    const classId = document.getElementById('team_class_select').value;
-    let selectedCount = 0;
-    
-    document.querySelectorAll('.team-skater-select').forEach(sel => {
-        if (sel.value) selectedCount++;
+function syncTeamSkaterOptions() {
+    const selects = Array.from(document.querySelectorAll('.team-skater-select'));
+    const chosenMap = new Map();
+    selects.forEach(sel => {
+        if (sel.disabled || !sel.value) return;
+        const val = String(sel.value);
+        if (chosenMap.has(val)) {
+            sel.value = '';
+        } else {
+            chosenMap.set(val, sel);
+        }
     });
 
+    selects.forEach(sel => {
+        const curVal = String(sel.value || '');
+        Array.from(sel.options).forEach(opt => {
+            if (!opt.value) return;
+            const val = String(opt.value);
+            const baseDisabled = opt.dataset.baseDisabled === '1';
+            const baseLabel = opt.dataset.baseLabel || opt.textContent;
+            const owner = chosenMap.get(val);
+            if (owner && owner !== sel && val !== curVal) {
+                opt.disabled = true;
+                opt.textContent = `${baseLabel} [Sudah dipilih]`;
+            } else {
+                opt.disabled = baseDisabled;
+                opt.textContent = baseLabel;
+            }
+        });
+    });
+}
+
+function validateTeamMembers() {
+    syncTeamSkaterOptions();
+
+    const btn = document.getElementById('btn_submit_team');
+    const classId = document.getElementById('team_class_select').value;
+    const selectedIds = new Set();
+    
+    document.querySelectorAll('.team-skater-select').forEach(sel => {
+        if (!sel.disabled && sel.value) selectedIds.add(String(sel.value));
+    });
+    const selectedCount = selectedIds.size;
+
     let isValid = false;
-    let requiredCount = 2; // Default
-    let isPair = false;
 
     if (classId) {
         const c = allClasses.find(x => x.id == classId);

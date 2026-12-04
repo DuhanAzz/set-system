@@ -747,7 +747,22 @@ class RollEntryController extends Controller {
             $manualTeamQuota = null;
             if ($entry_type === 'team') {
                 $team_name = trim($_POST['team_name'] ?? '');
-                $skater_ids = array_values(array_filter($_POST['skater_id'] ?? []));
+                $rawTeamSkaters = array_values(array_filter(array_map('intval', $_POST['skater_id'] ?? [])));
+                $skater_ids = array_values(array_unique($rawTeamSkaters));
+
+                if (count($skater_ids) !== count($rawTeamSkaters)) {
+                    $_SESSION['flash_message'] = "Atlet yang sama tidak boleh dipilih lebih dari satu kali dalam satu tim.";
+                    $_SESSION['flash_type'] = "error";
+                    header("Location: " . getenv('APP_URL') . "/roll/admin/entries/manual_add?form=team");
+                    exit;
+                }
+
+                if (count($skater_ids) < 2) {
+                    $_SESSION['flash_message'] = "Tim minimal 2 orang.";
+                    $_SESSION['flash_type'] = "error";
+                    header("Location: " . getenv('APP_URL') . "/roll/admin/entries/manual_add?form=team");
+                    exit;
+                }
 
                 // first skater determines the club if not specified or for redirection
                 $firstSkaterId = reset($skater_ids);
@@ -757,12 +772,6 @@ class RollEntryController extends Controller {
                 $stmtFs->execute([$firstSkaterId]);
                 $firstSkaterClubId = $stmtFs->fetchColumn();
 
-                if (count($skater_ids) < 2) {
-                    $_SESSION['flash_message'] = "Tim minimal 2 orang.";
-                    $_SESSION['flash_type'] = "error";
-                    header("Location: " . getenv('APP_URL') . "/roll/admin/entries/manual_add?form=team");
-                    exit;
-                }
                 if (!$team_name) {
                     $team_name = "Team " . rand(1000, 9999);
                 }
@@ -991,6 +1000,24 @@ class RollEntryController extends Controller {
             $tokenError = $e->getMessage();
         }
 
+        // Peta atlet yang sudah terdaftar di tiap kelas Tim / Relay event ini agar tidak dipilih ulang
+        $teamRegisteredByClass = [];
+        if ($targetEventId) {
+            $stmtTeamReg = $db->prepare("
+                SELECT e.race_class_id, e.skater_id
+                FROM roll_entries e
+                JOIN roll_event_details ed ON e.race_class_id = ed.id
+                JOIN roll_ref_distances d ON ed.distance_id = d.id
+                WHERE e.event_id = ?
+                  AND (LOWER(d.distance_name) LIKE '%relay%' OR LOWER(d.distance_name) LIKE '%team%' OR LOWER(d.distance_name) LIKE '%pair%')
+            ");
+            $stmtTeamReg->execute([$targetEventId]);
+            foreach ($stmtTeamReg->fetchAll(PDO::FETCH_ASSOC) as $tr) {
+                $cid = (string)$tr['race_class_id'];
+                $teamRegisteredByClass[$cid][] = (int)$tr['skater_id'];
+            }
+        }
+
         return $this->view('roll/admin/entries/create', [
             'event'   => $event,
             'clubs'   => $clubs,
@@ -1000,6 +1027,7 @@ class RollEntryController extends Controller {
             'tokens'  => $tokens,
             'tokenError' => $tokenError,
             'teamQuotas' => \App\Helpers\RollTeamHelper::extractQuotas($event ?: []),
+            'teamRegisteredByClass' => $teamRegisteredByClass,
         ]);
     }
 
