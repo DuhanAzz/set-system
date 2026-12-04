@@ -162,12 +162,49 @@ class RollUsersController extends Controller {
             $db = Database::getInstance()->getConnection();
             $idToDelete = $_POST['id'] ?? $_GET['delete'] ?? $id;
             $roleFilter = $_GET['role'] ?? 'admin';
-            $stmt = $db->prepare("DELETE FROM roll_users WHERE id = ?");
             try {
+                $db->beginTransaction();
+
+                $stmtUser = $db->prepare("SELECT role, club_id FROM roll_users WHERE id = ? LIMIT 1");
+                $stmtUser->execute([$idToDelete]);
+                $userRow = $stmtUser->fetch(PDO::FETCH_ASSOC);
+
+                $stmt = $db->prepare("DELETE FROM roll_users WHERE id = ?");
                 $stmt->execute([$idToDelete]);
+
+                $clubId = (int)($userRow['club_id'] ?? 0);
+                if ($clubId > 0) {
+                    $stmtOtherUsers = $db->prepare("SELECT COUNT(*) FROM roll_users WHERE club_id = ?");
+                    $stmtOtherUsers->execute([$clubId]);
+                    if ((int)$stmtOtherUsers->fetchColumn() === 0) {
+                        // Bersihkan atlet yang belum punya riwayat lomba agar tidak meninggalkan data yatim
+                        $db->prepare("
+                            DELETE FROM roll_skaters
+                            WHERE club_id = ?
+                              AND NOT EXISTS (SELECT 1 FROM roll_entries WHERE skater_id = roll_skaters.id)
+                              AND NOT EXISTS (SELECT 1 FROM roll_event_results WHERE skater_id = roll_skaters.id)
+                        ")->execute([$clubId]);
+
+                        // Hapus row roll_clubs bila tidak ada referensi historis di tabel manapun; jika ada, pertahankan hanya untuk riwayat (tersembunyi dari dropdown aktif)
+                        $stmtRef = $db->prepare("
+                            SELECT (SELECT COUNT(*) FROM roll_skaters WHERE club_id = ?)
+                                 + (SELECT COUNT(*) FROM roll_entries WHERE club_id = ?)
+                                 + (SELECT COUNT(*) FROM roll_payments WHERE club_id = ?)
+                                 + (SELECT COUNT(*) FROM roll_manual_payments WHERE club_id = ?)
+                                 + (SELECT COUNT(*) FROM roll_event_tokens WHERE club_id = ?)
+                        ");
+                        $stmtRef->execute([$clubId, $clubId, $clubId, $clubId, $clubId]);
+                        if ((int)$stmtRef->fetchColumn() === 0) {
+                            $db->prepare("DELETE FROM roll_clubs WHERE id = ?")->execute([$clubId]);
+                        }
+                    }
+                }
+
+                $db->commit();
                 $_SESSION['flash_message'] = "Pengguna berhasil dihapus.";
                 $_SESSION['flash_type'] = "success";
             } catch (\Exception $e) {
+                if ($db->inTransaction()) $db->rollBack();
                 $_SESSION['flash_message'] = "Gagal menghapus pengguna: " . $e->getMessage();
                 $_SESSION['flash_type'] = "error";
             }

@@ -944,10 +944,8 @@ class RollEntryController extends Controller {
         $stmtEvent->execute([$targetEventId]);
         $event = $stmtEvent->fetch(PDO::FETCH_ASSOC);
 
-        // Get All Clubs
-        $stmtClubs = $db->prepare("SELECT id, club_name FROM roll_clubs ORDER BY club_name ASC");
-        $stmtClubs->execute();
-        $clubs = $stmtClubs->fetchAll(PDO::FETCH_ASSOC);
+        // Get Active Clubs (kecualikan klub yang akun user-nya sudah dihapus atau suspended)
+        $clubs = \App\Helpers\RollTeamHelper::getActiveClubs($db);
 
         // Get Participating Clubs
         $stmtPartClubs = $db->prepare("

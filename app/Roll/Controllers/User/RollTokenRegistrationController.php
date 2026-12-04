@@ -43,10 +43,8 @@ class RollTokenRegistrationController extends Controller {
         $stmtAthletes->execute([$club_id]);
         $athletes = $stmtAthletes->fetchAll(PDO::FETCH_ASSOC);
 
-        // Fetch All Clubs
-        $stmtAllClubs = $db->prepare("SELECT id, club_name FROM roll_clubs ORDER BY club_name ASC");
-        $stmtAllClubs->execute();
-        $all_clubs = $stmtAllClubs->fetchAll(PDO::FETCH_ASSOC);
+        // Fetch Active Clubs (kecualikan klub yang akunnya sudah dihapus atau suspended)
+        $all_clubs = \App\Helpers\RollTeamHelper::getActiveClubs($db);
 
         // Fetch Current Club Name
         $stmtMyClub = $db->prepare("SELECT club_name FROM roll_clubs WHERE id = ?");

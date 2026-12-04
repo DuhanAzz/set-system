@@ -602,4 +602,25 @@ class RollTeamHelper {
         }
         return ['pure' => $pure, 'mix' => $mix];
     }
+
+    /**
+     * Ambil daftar klub aktif untuk dropdown pendaftaran/administrasi:
+     * mengecualikan klub yatim (akunnya sudah dihapus di roll_users) dan akun berstatus suspended.
+     */
+    public static function getActiveClubs(\PDO $db): array {
+        $stmt = $db->prepare("
+            SELECT c.id, c.club_name
+            FROM roll_clubs c
+            WHERE EXISTS (
+                SELECT 1
+                FROM roll_users u
+                WHERE u.club_id = c.id
+                  AND u.role = 'user'
+                  AND (u.account_status IS NULL OR u.account_status != 'suspended')
+            )
+            ORDER BY c.club_name ASC
+        ");
+        $stmt->execute();
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
 }

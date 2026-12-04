@@ -143,7 +143,7 @@ class RollMasterSkaterController extends Controller {
         ";
         $summary = $db->query($summarySql)->fetch(PDO::FETCH_ASSOC);
 
-        $clubs = $db->query("SELECT id, club_name FROM roll_clubs ORDER BY club_name ASC")->fetchAll(PDO::FETCH_ASSOC);
+        $clubs = \App\Helpers\RollTeamHelper::getActiveClubs($db);
 
         return $this->view('roll/master/skaters/index', [
             'skaters' => $skaters,
