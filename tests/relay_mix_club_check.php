@@ -57,12 +57,13 @@ $mixedResultRows = [
     ['heat_name' => 'Final', 'team_group_id' => 'tg_pure', 'club_id' => 10, 'club_name' => 'KLUB ALPHA', 'team_name' => 'ALPHA A', 'skater_id' => 1, 'skater_name' => 'P1', 'bib_number' => '001', 'time' => '04.12.000', 'status' => 'OK'],
     ['heat_name' => 'Final', 'team_group_id' => 'tg_pure', 'club_id' => 10, 'club_name' => 'KLUB ALPHA', 'team_name' => 'ALPHA A', 'skater_id' => 2, 'skater_name' => 'P2', 'bib_number' => '002', 'time' => '04.12.000', 'status' => 'OK'],
     ['heat_name' => 'Final', 'team_group_id' => 'tg_mix',  'club_id' => 10, 'club_name' => 'KLUB ALPHA', 'team_name' => 'MIX GARUDA', 'skater_id' => 3, 'skater_name' => 'M1', 'bib_number' => '010', 'time' => '04.09.500', 'status' => 'OK'],
-    ['heat_name' => 'Final', 'team_group_id' => 'tg_mix',  'club_id' => 20, 'club_name' => 'KLUB BETA',  'team_name' => 'MIX GARUDA', 'skater_id' => 4, 'skater_name' => 'M2', 'bib_number' => '011', 'time' => '04.09.500', 'status' => 'OK'],
+    ['heat_name' => 'Final', 'team_group_id' => 'tg_mix',  'club_id' => 20, 'club_name' => 'KLUB BETA',  'team_name' => 'MIX GARUDA', 'skater_id' => 4, 'skater_name' => 'M2', 'bib_number' => '011', 'time' => '04.09.500', 'status' => 'FS 1', 'has_fs' => true],
 ];
 $displayTeams = RollTeamHelper::groupResultRowsForDisplay($mixedResultRows, true);
 $check(count($displayTeams) === 2, 'groupResultRowsForDisplay returns 1 pure + 1 mix team');
-$check($displayTeams[0]['is_mix_club'] === false, 'Pure club team has is_mix_club = false');
+$check($displayTeams[0]['is_mix_club'] === false && empty($displayTeams[0]['has_fs']), 'Pure club team has is_mix_club = false and no FS');
 $check($displayTeams[1]['is_mix_club'] === true && $displayTeams[1]['club_names'] === ['KLUB ALPHA', 'KLUB BETA'], 'Mix club team flagged true with all member club_names');
+$check(!empty($displayTeams[1]['has_fs']), 'Relay team inherits has_fs = true when any member has FS 1');
 
 $parts = RollTeamHelper::partitionMixAndPureTeams($displayTeams);
 $check(count($parts['pure']) === 1 && $parts['pure'][0]['team_name'] === 'ALPHA A', 'Pure relay partition isolates pure teams');

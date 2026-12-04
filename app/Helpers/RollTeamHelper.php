@@ -507,6 +507,10 @@ class RollTeamHelper {
                 $grouped[$teamKey]['members'] = [];
                 $grouped[$teamKey]['_seen_skaters'] = [];
             }
+            $rowStatus = strtoupper(trim((string)($r['status'] ?? '')));
+            if (!empty($r['has_fs']) || in_array($rowStatus, ['FS 1', 'FS'], true)) {
+                $grouped[$teamKey]['has_fs'] = true;
+            }
             $sid = (int)($r['skater_id'] ?? 0);
             if ($sid <= 0 || empty($grouped[$teamKey]['_seen_skaters'][$sid])) {
                 if ($sid > 0) $grouped[$teamKey]['_seen_skaters'][$sid] = true;

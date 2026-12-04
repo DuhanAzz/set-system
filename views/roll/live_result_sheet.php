@@ -522,9 +522,10 @@
                                                     <th style="width: 20%; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">NAMA TIM</th>
                                                     <?php endif; ?>
                                                     <th style="width: 60px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">NO. BIB</th>
-                                                    <th style="width: <?= isset($isRelay) && $isRelay ? '25%' : '40%' ?>; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">NAMA ATLET</th>
+                                                    <th style="width: <?= isset($isRelay) && $isRelay ? '24%' : '38%' ?>; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">NAMA ATLET</th>
                                                     <th style="border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">KLUB / KONTINGEN</th>
-                                                    <th style="width: 160px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">HASIL</th>
+                                                    <th style="width: 44px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 8pt;">KET</th>
+                                                    <th style="width: 130px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">HASIL</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
@@ -533,7 +534,9 @@
                                                     ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatMembers, true)
                                                     : $heatMembers;
                                                 
-                                                foreach ($finalHeatMembers as $idx => $res): 
+                                                foreach ($finalHeatMembers as $idx => $res):
+                                                    $rbStatus = strtoupper(trim((string)($res['status'] ?? 'OK')));
+                                                    $rbHasFs = !empty($res['has_fs']) || in_array($rbStatus, ['FS 1', 'FS'], true);
                                                 ?>
                                                 <tr>
                                                     <td style="text-align: center; border: 1px solid #000; padding: 4px; font-weight: bold; font-size: 11pt; vertical-align: middle;"><?= ($idx + 1) ?></td>
@@ -563,6 +566,7 @@
                                                         <?php endif; ?>
                                                     </td>
                                                     <td style="border: 1px solid #000; padding: 4px; font-weight: bold; color: #444; vertical-align: middle;"><?= htmlspecialchars($res['club_name'] ?? '-') ?></td>
+                                                    <td style="text-align: center; border: 1px solid #000; padding: 2px; vertical-align: middle; font-size: 8pt; font-weight: 900; color: #dc2626;"><?= $rbHasFs ? 'FS 1' : '&nbsp;' ?></td>
                                                     <td style="text-align: center; border: 1px solid #000; padding: 4px; vertical-align: middle;">&nbsp;</td>
                                                 </tr>
                                                 <?php endforeach; ?>
