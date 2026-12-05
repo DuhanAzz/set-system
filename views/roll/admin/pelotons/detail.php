@@ -100,10 +100,10 @@ if ($startTs && $endTs) {
         font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
         font-size: 10pt;
     }
-    table.master-layout { width: 100%; border: none; border-collapse: collapse; flex-grow: 1; }
+    table.master-layout { width: 100%; border: none; border-collapse: collapse; }
     table.master-layout > thead > tr > td,
     table.master-layout > tbody > tr > td,
-    table.master-layout > tfoot > tr > td { padding: 0; border: none; }
+    table.master-layout > tfoot > tr > td { padding: 0; border: none; vertical-align: top; }
 
     .kop-surat { width: 100%; border: none; margin-bottom: 14px; border-bottom: 3px double #000; padding-bottom: 10px; margin-top: 0; }
     .kop-surat td { padding: 0; border: none; }
@@ -122,7 +122,7 @@ if ($startTs && $endTs) {
     .badge-cadangan { display: inline-block; margin-left: 5px; padding: 1px 4px; font-size: 6.5pt; font-weight: 900; text-transform: uppercase; background-color: #fef3c7; color: #92400e; border: 1px solid #d97706; border-radius: 2px; vertical-align: middle; }
     .row-cadangan { background-color: #fffbeb; }
 
-    .sponsor-footer { margin-top: auto; text-align: center; border-top: 1px dashed #ccc; padding-top: 10px; width: 100%; }
+    .sponsor-footer { position: relative; margin-top: auto; text-align: center; border-top: 1px dashed #ccc; padding-top: 10px; width: 100%; }
     .sponsor-footer img { width: 90px; height: 34px; max-width: 90px; max-height: 34px; object-fit: contain; object-position: center; margin: 2px 6px; vertical-align: middle; }
     .footer-spacer { display: none; }
 
@@ -161,7 +161,7 @@ if ($startTs && $endTs) {
             overflow: visible !important;
             padding: 8mm 8mm 5mm 8mm !important;
         }
-        .sponsor-footer { position: fixed; bottom: 0; left: 8mm; right: 8mm; width: auto; background: white; margin-top: 0; padding-bottom: 5mm; z-index: 1000; }
+        .sponsor-footer { position: fixed !important; bottom: 0 !important; left: 8mm !important; right: 8mm !important; width: auto !important; background: white !important; margin-top: 0 !important; padding-bottom: 5mm !important; z-index: 1000 !important; }
         .footer-spacer { display: block; height: 80px; }
         * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     }
@@ -488,7 +488,7 @@ if ($startTs && $endTs) {
     </table>
 
     <!-- SPONSOR FOOTER -->
-    <div class="sponsor-footer" style="position: relative;">
+    <div class="sponsor-footer">
         <?php if(!empty($sponsors)): ?>
             <p style="font-size: 8pt; color: #888; margin: 0 0 5px 0; text-transform: uppercase; font-weight: bold; letter-spacing: 2px;">Supported By</p>
             <div style="display: flex; flex-wrap: wrap; justify-content: center; align-items: center;">
