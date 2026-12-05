@@ -151,7 +151,8 @@ class RollTokenRegistrationController extends Controller {
         $stmtE->execute([$event_id]);
         $event = $stmtE->fetch(PDO::FETCH_ASSOC);
 
-        $eligErr = DateHelper::validateSkaterEligibilityForClass($db, $athlete, (int)$class_id, $event['event_date_start'] ?? null);
+        $allowTeamKuMix = \App\Helpers\RollTeamHelper::isTeamKuMixAllowed($db, (int)$event_id);
+        $eligErr = DateHelper::validateSkaterEligibilityForClass($db, $athlete, (int)$class_id, $event['event_date_start'] ?? null, $allowTeamKuMix);
         if ($eligErr !== null) {
             echo json_encode(['success' => false, 'message' => $eligErr]);
             exit;
@@ -302,6 +303,7 @@ class RollTokenRegistrationController extends Controller {
         $stmtEvDate = $db->prepare("SELECT event_date_start FROM roll_events WHERE id = ?");
         $stmtEvDate->execute([$event_id]);
         $evDate = $stmtEvDate->fetchColumn() ?: null;
+        $allowTeamKuMix = $is_team_reg && \App\Helpers\RollTeamHelper::isTeamKuMixAllowed($db, $event_id);
 
         $successCount = 0;
         $failMessages = [];
@@ -388,7 +390,7 @@ class RollTokenRegistrationController extends Controller {
             foreach ($race_class_ids as $race_class_id) {
                 $race_class_id = (int)$race_class_id;
 
-                $eligErr = DateHelper::validateSkaterEligibilityForClass($db, $skater, $race_class_id, $evDate);
+                $eligErr = DateHelper::validateSkaterEligibilityForClass($db, $skater, $race_class_id, $evDate, $allowTeamKuMix);
                 if ($eligErr !== null) {
                     $failMessages[] = $eligErr;
                     if ($is_team_reg) { $teamFail = true; }

@@ -54,8 +54,8 @@ class RollEntryAuditHelper {
     /**
      * Audit satu baris entri terhadap gender atlet, rentang umur KU, dan status veteran PON.
      */
-    public static function auditEntryRow(array $entry, $eventDate): array {
-        $eval = DateHelper::evaluateSkaterEntryEligibility($entry, $entry, $eventDate);
+    public static function auditEntryRow(array $entry, $eventDate, bool $allowTeamKuMix = false): array {
+        $eval = DateHelper::evaluateSkaterEntryEligibility($entry, $entry, $eventDate, $allowTeamKuMix);
         $badges = [];
         $eventYear = DateHelper::getEventYear($eventDate);
 
@@ -180,15 +180,17 @@ class RollEntryAuditHelper {
         $stmtEv = $db->prepare("SELECT event_date_start FROM roll_events WHERE id = ? LIMIT 1");
         $stmtEv->execute([$eventId]);
         $evDate = $stmtEv->fetchColumn() ?: null;
+        $allowTeamKuMix = RollTeamHelper::isTeamKuMixAllowed($db, $eventId);
 
         $stmt = $db->prepare("
-            SELECT e.id as entry_id, e.skater_id, e.club_id as entry_club_id, e.manual_invoice_code,
+            SELECT e.id as entry_id, e.skater_id, e.club_id as entry_club_id, e.manual_invoice_code, e.team_name,
                    s.club_id as skater_club_id, s.skater_name, s.gender, s.birth_date, s.is_pon_veteran,
-                   ed.category_name, ed.gender as class_gender,
+                   ed.category_name, ed.gender as class_gender, d.distance_name,
                    a.group_name, a.min_year, a.max_year
             FROM roll_entries e
             JOIN roll_skaters s ON e.skater_id = s.id
             LEFT JOIN roll_event_details ed ON e.race_class_id = ed.id
+            LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
             LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
             WHERE e.event_id = ?
         ");
@@ -196,7 +198,7 @@ class RollEntryAuditHelper {
 
         $summary = $empty;
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            $audit = self::auditEntryRow($row, $evDate);
+            $audit = self::auditEntryRow($row, $evDate, $allowTeamKuMix);
             if (!$audit['has_anomaly']) {
                 continue;
             }

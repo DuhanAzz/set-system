@@ -2,6 +2,8 @@
 
 namespace App\Helpers;
 
+require_once __DIR__ . '/RollTeamHelper.php';
+
 class DateHelper {
     /**
      * Ambil tahun penyelenggaraan lomba dari tanggal mulai event dengan fallback aman.
@@ -91,10 +93,11 @@ class DateHelper {
      * Evaluasi lengkap kelayakan atlet terhadap satu baris kelas (gender, KU, dan status veteran PON).
      * Dipakai bersama oleh validasi pendaftaran maupun audit entri Admin agar 100% konsisten.
      */
-    public static function evaluateSkaterEntryEligibility(array $skater, array $cls, $eventDate): array {
+    public static function evaluateSkaterEntryEligibility(array $skater, array $cls, $eventDate, bool $allowTeamKuMix = false): array {
         $skaterGender = self::normalizeSkaterGender($skater['gender'] ?? null);
         $classGender = self::normalizeClassGender($cls['class_gender'] ?? ($cls['gender'] ?? null));
         $isEksebisi = strtoupper(trim((string)($cls['category_name'] ?? ''))) === 'EKSEBISI';
+        $isTeamClass = !empty($cls['team_name']) || (!empty($cls['distance_name']) && RollTeamHelper::classifyDistance((string)$cls['distance_name']) !== null);
 
         $name = trim((string)($skater['skater_name'] ?? 'Atlet')) ?: 'Atlet';
         $messages = [];
@@ -112,8 +115,9 @@ class DateHelper {
         $minAge = (isset($cls['min_year']) && $cls['min_year'] !== '' && $cls['min_year'] !== null) ? (int)$cls['min_year'] : 0;
         $maxAge = (isset($cls['max_year']) && $cls['max_year'] !== '' && $cls['max_year'] !== null) ? (int)$cls['max_year'] : 99;
 
+        $skipAgeCheck = $isEksebisi || ($allowTeamKuMix && $isTeamClass);
         $ageMismatch = false;
-        if (!$isEksebisi && ($age < $minAge || $age > $maxAge)) {
+        if (!$skipAgeCheck && ($age < $minAge || $age > $maxAge)) {
             $ageMismatch = true;
             $eventYear = self::getEventYear($eventDate);
             $ku = trim((string)($cls['group_name'] ?? 'KU')) ?: 'KU';
@@ -137,14 +141,14 @@ class DateHelper {
 
     /**
      * Validasi kelayakan rentang umur atlet (patokan 31 Des tahun lomba) terhadap satu kelas lomba.
-     * Mengembalikan pesan error jika tidak memenuhi syarat, atau null jika lolos/dikecualikan (Eksebisi).
+     * Mengembalikan pesan error jika tidak memenuhi syarat, atau null jika lolos/dikecualikan (Eksebisi atau Mix KU Tim).
      */
-    public static function validateSkaterAgeForClass($db, array $skater, int $raceClassId, $eventDate): ?string {
+    public static function validateSkaterAgeForClass($db, array $skater, int $raceClassId, $eventDate, bool $allowTeamKuMix = false): ?string {
         $cls = self::fetchClassEligibilityRow($db, $raceClassId, false);
         if (!$cls || ($cls['category_name'] ?? '') === 'EKSEBISI') {
             return null;
         }
-        $eval = self::evaluateSkaterEntryEligibility($skater, $cls, $eventDate);
+        $eval = self::evaluateSkaterEntryEligibility($skater, $cls, $eventDate, $allowTeamKuMix);
         if (!empty($eval['age_mismatch'])) {
             $age = $eval['age'];
             $eventYear = self::getEventYear($eventDate);
@@ -160,12 +164,12 @@ class DateHelper {
     /**
      * Validasi lengkap Gender + Kelompok Umur atlet terhadap satu kelas lomba dari DB.
      */
-    public static function validateSkaterEligibilityForClass($db, array $skater, int $raceClassId, $eventDate): ?string {
+    public static function validateSkaterEligibilityForClass($db, array $skater, int $raceClassId, $eventDate, bool $allowTeamKuMix = false): ?string {
         $cls = self::fetchClassEligibilityRow($db, $raceClassId, true);
         if (!$cls) {
             return "Kelas lomba tidak valid.";
         }
-        $eval = self::evaluateSkaterEntryEligibility($skater, $cls, $eventDate);
+        $eval = self::evaluateSkaterEntryEligibility($skater, $cls, $eventDate, $allowTeamKuMix);
         return $eval['ok'] ? null : implode(' ', $eval['messages']);
     }
 
@@ -173,15 +177,29 @@ class DateHelper {
         $cols = $includeGender
             ? "c.category_name, c.gender as class_gender, a.group_name, a.min_year, a.max_year"
             : "c.category_name, a.group_name, a.min_year, a.max_year";
-        $stmt = $db->prepare("
-            SELECT {$cols}
-            FROM roll_event_details c
-            JOIN roll_ref_age_groups a ON c.age_group_id = a.id
-            WHERE c.id = ?
-        ");
-        $stmt->execute([$raceClassId]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return $row ?: null;
+        try {
+            $stmt = $db->prepare("
+                SELECT {$cols}, d.distance_name
+                FROM roll_event_details c
+                JOIN roll_ref_age_groups a ON c.age_group_id = a.id
+                LEFT JOIN roll_ref_distances d ON c.distance_id = d.id
+                WHERE c.id = ?
+            ");
+            $stmt->execute([$raceClassId]);
+            $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+            return $row ?: null;
+        } catch (\Throwable $e) {
+            // Fallback jika skema uji minimal tidak memiliki roll_ref_distances / distance_id
+            $stmt = $db->prepare("
+                SELECT {$cols}
+                FROM roll_event_details c
+                JOIN roll_ref_age_groups a ON c.age_group_id = a.id
+                WHERE c.id = ?
+            ");
+            $stmt->execute([$raceClassId]);
+            $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+            return $row ?: null;
+        }
     }
 
     /**

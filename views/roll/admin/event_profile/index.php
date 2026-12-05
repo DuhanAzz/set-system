@@ -255,6 +255,17 @@
                                     <div class="w-12 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[3px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600 shadow-inner"></div>
                                 </label>
                             </div>
+
+                            <div class="p-4 bg-amber-50/70 border border-amber-200/80 rounded-xl flex items-center justify-between md:col-span-2">
+                                <div class="pr-3">
+                                    <h5 class="text-xs font-bold text-amber-900 uppercase tracking-wider">Izinkan Mix Kelompok Umur (Khusus Nomor Tim)</h5>
+                                    <p class="text-[10px] text-amber-800/80 mt-0.5">Jika ON, atlet lintas Kelompok Umur dapat digabung dalam satu tim/relay/pair (berlaku di pendaftaran User, Token, &amp; Manual Admin). Nomor individu tetap ketat sesuai KU.</p>
+                                </div>
+                                <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                                    <input type="checkbox" name="allow_team_ku_mix" value="1" class="sr-only peer" <?= !empty($row['allow_team_ku_mix']) ? 'checked' : '' ?>>
+                                    <div class="w-12 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[3px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-600 shadow-inner"></div>
+                                </label>
+                            </div>
                         </div>
 
                         <!-- KUOTA PEMAIN TIM (INTI & CADANGAN) -->

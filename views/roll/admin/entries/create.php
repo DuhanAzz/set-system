@@ -144,6 +144,9 @@
                         </select>
                         <div id="team_class_info" class="mt-2 text-[10px] text-indigo-600 font-bold hidden bg-indigo-50 px-3 py-2 rounded-lg border border-indigo-100">
                             Gender yang diizinkan: <span id="team_rule_gender"></span>
+                            <?php if (!empty($event['allow_team_ku_mix'])): ?>
+                                <span class="ml-2 bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-black text-[9px] uppercase">Mix KU Aktif</span>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
@@ -358,6 +361,7 @@
 <script>
 const eventYear = <?= (int)\App\Helpers\DateHelper::getEventYear($event['event_date_start'] ?? null) ?>;
 const allClasses = <?= json_encode($classes) ?>;
+const allowTeamKuMix = <?= !empty($event['allow_team_ku_mix']) ? 'true' : 'false' ?>;
 const teamQuotas = <?= json_encode($teamQuotas ?? \App\Helpers\RollTeamHelper::getDefaultQuotas()) ?>;
 const teamRegisteredByClass = <?= json_encode($teamRegisteredByClass ?? []) ?>;
 
@@ -446,7 +450,7 @@ function populateAthleteSelect(targetSelectId, data) {
     select.innerHTML = '<option value="">- Pilih Atlet -</option>';
     
     // Jika mode Tim, filter umur/gender/terdaftar berdasarkan nomor lomba terpilih
-    let minAge = 0, maxAge = 99, targetGender = '', registeredIds = new Set();
+    let minAge = 0, maxAge = 99, targetGender = '', isTeamEksebisi = false, registeredIds = new Set();
     const isTeam = targetSelectId.startsWith('team_');
     if (isTeam) {
         const teamKuSelect = document.getElementById('team_ku_select');
@@ -458,6 +462,7 @@ function populateAthleteSelect(targetSelectId, data) {
         if (teamClassSelect.value) {
             const cls = allClasses.find(c => c.id == teamClassSelect.value);
             if (cls && cls.gender) targetGender = cls.gender.toLowerCase();
+            if (cls && (cls.category_name || '').toUpperCase() === 'EKSEBISI') isTeamEksebisi = true;
             const regArr = teamRegisteredByClass[String(teamClassSelect.value)] || [];
             registeredIds = new Set(regArr.map(id => String(id)));
         }
@@ -465,7 +470,8 @@ function populateAthleteSelect(targetSelectId, data) {
 
     data.forEach(a => {
         const dobYear = a.birth_date ? parseInt(a.birth_date.split('-')[0], 10) : 0;
-        const age = (dobYear >= 1900) ? Math.max(0, eventYear - dobYear) : 0;
+        let age = (dobYear >= 1900) ? Math.max(0, eventYear - dobYear) : 0;
+        if (a.is_pon_veteran == '1') age = 25;
         const genderText = a.gender === 'M' ? 'Putra' : 'Putri';
         
         const opt = document.createElement('option');
@@ -475,12 +481,12 @@ function populateAthleteSelect(targetSelectId, data) {
         opt.dataset.gender = a.gender;
         opt.textContent = `${a.skater_name} (${age} Thn, ${genderText})`;
         
-        // Logika disable untuk Tim berdasarkan sudah terdaftar / umur / gender
+        // Logika disable untuk Tim berdasarkan sudah terdaftar / umur (saat Mix KU OFF) / gender
         if (isTeam) {
             if (registeredIds.has(String(a.id))) {
                 opt.disabled = true;
                 opt.textContent += ' [Sudah terdaftar]';
-            } else if (maxAge !== 99 && (age < minAge || age > maxAge)) {
+            } else if (!allowTeamKuMix && !isTeamEksebisi && maxAge !== 99 && (age < minAge || age > maxAge)) {
                 opt.disabled = true;
                 opt.textContent += ' [Umur tidak sesuai]';
             } else if (targetGender === 'putra' && a.gender === 'F') {

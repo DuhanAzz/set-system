@@ -452,6 +452,9 @@
                         </select>
                         <div id="team_class_info" class="mt-2 text-[10px] text-indigo-600 font-bold hidden bg-indigo-50 px-3 py-2 rounded-lg border border-indigo-100">
                             Gender yang diizinkan: <span id="team_rule_gender"></span>
+                            <?php if (!empty($event['allow_team_ku_mix'])): ?>
+                                <span class="ml-2 bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-black text-[9px] uppercase">Mix KU Aktif</span>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
@@ -546,6 +549,7 @@ const ageGroups = <?php
 
 const myAthletes = <?= json_encode($athletes) ?>;
 const myClubId = <?= $club_id ?>;
+const allowTeamKuMix = <?= !empty($event['allow_team_ku_mix']) ? 'true' : 'false' ?>;
 const teamQuotas = <?= json_encode($teamQuotas ?? \App\Helpers\RollTeamHelper::getDefaultQuotas()) ?>;
 const maxTeamSlots = <?= (int)$maxTeamSlots ?>;
 
@@ -772,8 +776,9 @@ function populateAthleteSelect(targetSelectId, athletesList) {
         const gender = s.gender; // 'M' or 'F'
         const lockedGroup = s.locked_group || '';
         
-        // Ketat sesuai rentang Kelompok Umur terpilih (termasuk form Tim / Relay, kecuali Eksebisi)
-        let matchesAge = isEksebisi ? true : (age >= minAge && age <= maxAge);
+        // Ketat sesuai rentang Kelompok Umur terpilih (kecuali Eksebisi atau Mix KU khusus form Tim)
+        const isTeamTarget = targetSelectId.startsWith('team_skater');
+        let matchesAge = (isEksebisi || (isTeamTarget && allowTeamKuMix)) ? true : (age >= minAge && age <= maxAge);
         
         let matchesGender = ((catGender === 'putra' && gender === 'M') || (catGender === 'putri' && gender === 'F') || catGender === 'campuran');
         

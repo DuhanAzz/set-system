@@ -485,6 +485,7 @@ const allClasses = <?= json_encode($classes) ?>;
 const existingEntriesData = <?= json_encode($existingEntries) ?>;
 const maxTeamRaces = <?= (int)($event['max_team_races'] ?? 99) ?>;
 const allowPemulaStandarMix = <?= !empty($event['allow_pemula_standart_mix']) ? 'true' : 'false' ?>;
+const allowTeamKuMix = <?= !empty($event['allow_team_ku_mix']) ? 'true' : 'false' ?>;
 const teamQuotas = <?= json_encode($teamQuotas ?? \App\Helpers\RollTeamHelper::getDefaultQuotas()) ?>;
 const teamCategoryLimits = {
     speed: <?= (int)($event['limit_speed_team'] ?? 1) ?>,
@@ -1023,9 +1024,10 @@ function filterRelayAthletes() {
             : `Pilih Atlet (${currentTeamInti} Inti)`;
         document.getElementById('lbl_pilih_atlet').innerHTML = lblText + ' <span class="text-red-500">*</span>';
         if (hintEl) {
-            hintEl.textContent = currentTeamCadangan > 0
+            const mixKuNote = allowTeamKuMix ? ' • Mix KU Aktif (lintas umur tim diizinkan).' : '';
+            hintEl.textContent = (currentTeamCadangan > 0
                 ? `Input 1–${currentTeamInti} menjadi pemain Inti, input berikutnya (maks ${currentTeamCadangan}) menjadi Cadangan.`
-                : `Wajib tepat ${currentTeamInti} pemain Inti (tanpa cadangan).`;
+                : `Wajib tepat ${currentTeamInti} pemain Inti (tanpa cadangan).`) + mixKuNote;
             hintEl.classList.remove('hidden');
         }
 
@@ -1048,8 +1050,8 @@ function filterRelayAthletes() {
                             ((catGender === 'putra' || catGender === 'pa') && gender === 'M') || 
                             ((catGender === 'putri' || catGender === 'pi') && gender === 'F');
 
-        // Ketat sesuai rentang Kelompok Umur terpilih (kecuali kelas Eksebisi)
-        const ageMatch = isEksebisi ? true : (age >= minAge && age <= maxAge);
+        // Sesuai rentang Kelompok Umur terpilih (bebas KU jika Eksebisi atau Mix KU Tim diaktifkan)
+        const ageMatch = (isEksebisi || allowTeamKuMix) ? true : (age >= minAge && age <= maxAge);
         
         // Cek existing group (kategori atlet di event ini + status PON veteran)
         let hasSpeed = false, hasStandar = false, hasAnyEntry = false;

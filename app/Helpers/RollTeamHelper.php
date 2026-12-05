@@ -27,6 +27,7 @@ class RollTeamHelper {
             "ALTER TABLE roll_events ADD COLUMN team_ttt_cadangan INT NOT NULL DEFAULT 1",
             "ALTER TABLE roll_events ADD COLUMN team_relay_inti INT NOT NULL DEFAULT 3",
             "ALTER TABLE roll_events ADD COLUMN team_relay_cadangan INT NOT NULL DEFAULT 1",
+            "ALTER TABLE roll_events ADD COLUMN allow_team_ku_mix TINYINT(1) NOT NULL DEFAULT 0",
             "ALTER TABLE roll_entries ADD COLUMN team_role VARCHAR(20) NULL DEFAULT NULL",
             "ALTER TABLE roll_entries ADD COLUMN team_group_id VARCHAR(40) NULL DEFAULT NULL",
             "ALTER TABLE roll_clubs ADD COLUMN province VARCHAR(100) NULL DEFAULT NULL",
@@ -76,6 +77,21 @@ class RollTeamHelper {
         } catch (\Throwable $e) {}
 
         return $defaults;
+    }
+
+    /**
+     * Cek apakah event mengizinkan mix kelompok umur khusus untuk nomor tim/beregu.
+     */
+    public static function isTeamKuMixAllowed($db, int $eventId): bool {
+        if (!$eventId || !$db) return false;
+        self::ensureColumns($db);
+        try {
+            $stmt = $db->prepare("SELECT allow_team_ku_mix FROM roll_events WHERE id = ? LIMIT 1");
+            $stmt->execute([$eventId]);
+            return !empty($stmt->fetchColumn());
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     /**

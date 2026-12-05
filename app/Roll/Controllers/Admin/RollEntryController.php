@@ -145,12 +145,13 @@ class RollEntryController extends Controller {
      */
     private function buildAuditedGroupedSkaters(PDO $db, int $eventId, array $allEntries, array $skaterFees, ?string $eventDate): array {
         $eventClasses = \App\Helpers\RollEntryAuditHelper::fetchEventClassesForCorrection($db, $eventId);
+        $allowTeamKuMix = \App\Helpers\RollTeamHelper::isTeamKuMixAllowed($db, $eventId);
         $groupedSkaters = [];
         $anomalySummary = ['total' => 0, 'gender' => 0, 'age' => 0, 'pon' => 0];
 
         foreach ($allEntries as $ent) {
             $sId = (int)$ent['skater_id'];
-            $audit = \App\Helpers\RollEntryAuditHelper::auditEntryRow($ent, $eventDate);
+            $audit = \App\Helpers\RollEntryAuditHelper::auditEntryRow($ent, $eventDate, $allowTeamKuMix);
             if ($audit['has_anomaly']) {
                 $anomalySummary['total']++;
                 if ($audit['gender_mismatch']) $anomalySummary['gender']++;
@@ -690,7 +691,7 @@ class RollEntryController extends Controller {
         $db = Database::getInstance()->getConnection();
         $club_id = (int)($_GET['club_id'] ?? 0);
         
-        $stmt = $db->prepare("SELECT id, skater_name, gender, birth_date FROM roll_skaters WHERE club_id = ? ORDER BY skater_name ASC");
+        $stmt = $db->prepare("SELECT id, skater_name, gender, birth_date, is_pon_veteran FROM roll_skaters WHERE club_id = ? ORDER BY skater_name ASC");
         $stmt->execute([$club_id]);
         $athletes = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
@@ -782,6 +783,35 @@ class RollEntryController extends Controller {
                 $manualDistName = (string)($stmtDistManual->fetchColumn() ?: '');
                 $manualQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$targetEventId);
                 $manualTeamQuota = \App\Helpers\RollTeamHelper::getQuotaForDistance($manualDistName, $manualQuotas);
+
+                // Validasi gender & kelompok umur anggota tim sesuai status allow_team_ku_mix event
+                $allowTeamKuMix = \App\Helpers\RollTeamHelper::isTeamKuMixAllowed($db, (int)$targetEventId);
+                $stmtEvDateManual = $db->prepare("SELECT event_date_start FROM roll_events WHERE id = ? LIMIT 1");
+                $stmtEvDateManual->execute([(int)$targetEventId]);
+                $evDateManual = $stmtEvDateManual->fetchColumn() ?: null;
+
+                $teamEligErrors = [];
+                $stmtTeamChk = $db->prepare("SELECT skater_name, gender, birth_date, is_pon_veteran FROM roll_skaters WHERE id = ?");
+                foreach ($skater_ids as $chkSid) {
+                    $stmtTeamChk->execute([(int)$chkSid]);
+                    $chkSkater = $stmtTeamChk->fetch(PDO::FETCH_ASSOC);
+                    if (!$chkSkater) {
+                        $teamEligErrors[] = "Atlet ID {$chkSid} tidak ditemukan.";
+                        continue;
+                    }
+                    foreach ((array)$race_class_ids as $chkCid) {
+                        $eligErr = \App\Helpers\DateHelper::validateSkaterEligibilityForClass($db, $chkSkater, (int)$chkCid, $evDateManual, $allowTeamKuMix);
+                        if ($eligErr !== null) {
+                            $teamEligErrors[] = $eligErr;
+                        }
+                    }
+                }
+                if (!empty($teamEligErrors)) {
+                    $_SESSION['flash_message'] = "Gagal mendaftarkan tim: " . implode(" ", array_unique($teamEligErrors));
+                    $_SESSION['flash_type'] = "error";
+                    header("Location: " . getenv('APP_URL') . "/roll/admin/entries/manual_add?form=team");
+                    exit;
+                }
             } else {
                 // individu
                 $skater_id = $_POST['skater_id'] ?? null;
@@ -949,6 +979,7 @@ class RollEntryController extends Controller {
         }
 
         // --- GET Method: Tampilkan Form ---
+        \App\Helpers\RollTeamHelper::ensureColumns($db);
         $stmtEvent = $db->prepare("SELECT * FROM roll_events WHERE id = ?");
         $stmtEvent->execute([$targetEventId]);
         $event = $stmtEvent->fetch(PDO::FETCH_ASSOC);

@@ -535,6 +535,7 @@ class RollEventController extends Controller {
 
             $feeEksebisi = $_POST['fee_eksebisi'] ?? 150000;
             $allowPemulaStandartMix = isset($_POST['allow_pemula_standart_mix']) ? 1 : 0;
+            $allowTeamKuMix = isset($_POST['allow_team_ku_mix']) ? 1 : 0;
             $teamPairInti = max(1, (int)($_POST['team_pair_inti'] ?? 2));
             $teamPairCadangan = max(0, (int)($_POST['team_pair_cadangan'] ?? 0));
             $teamTttInti = max(1, (int)($_POST['team_ttt_inti'] ?? 3));
@@ -550,8 +551,8 @@ class RollEventController extends Controller {
             \App\Helpers\RollTeamHelper::ensureColumns($db);
 
             // Limit & toggle buka/tutup kategori dikelola satu pintu di /roll/admin/events/classes
-            $updateProfileSql = "UPDATE roll_events SET event_name=?, event_date_start=?, event_date_end=?, event_location=?, event_city=?, race_format=?, status=?, participation_type=?, fee_speed=?, fee_speed_extra=?, quota_speed_basic=?, fee_standart=?, fee_standart_extra=?, quota_std_basic=?, fee_pemula=?, fee_pemula_extra=?, quota_pemula_basic=?, fee_eksebisi=?, allow_pemula_standart_mix=?, team_pair_inti=?, team_pair_cadangan=?, team_ttt_inti=?, team_ttt_cadangan=?, team_relay_inti=?, team_relay_cadangan=?, bank_name=?, bank_account=?, bank_account_name=?, contact_phone=?, poster_image=?, sponsor_logos=?, header_logos=? WHERE id=?";
-            $updateProfileParams = [$eventName, $eventDateStart, $eventDateEnd, $eventLoc, $eventCity, $raceFormat, $status, $participationType, $feeSpeed, $feeSpeedExtra, $quotaSpeedBasic, $feeStandart, $feeStandartExtra, $quotaStdBasic, $feePemula, $feePemulaExtra, $quotaPemulaBasic, $feeEksebisi, $allowPemulaStandartMix, $teamPairInti, $teamPairCadangan, $teamTttInti, $teamTttCadangan, $teamRelayInti, $teamRelayCadangan, $bankName, $bankAccount, $bankAccountName, $contactPhone, $posterImage, $sponsorLogosJson, $headerLogosJson, $eventId];
+            $updateProfileSql = "UPDATE roll_events SET event_name=?, event_date_start=?, event_date_end=?, event_location=?, event_city=?, race_format=?, status=?, participation_type=?, fee_speed=?, fee_speed_extra=?, quota_speed_basic=?, fee_standart=?, fee_standart_extra=?, quota_std_basic=?, fee_pemula=?, fee_pemula_extra=?, quota_pemula_basic=?, fee_eksebisi=?, allow_pemula_standart_mix=?, allow_team_ku_mix=?, team_pair_inti=?, team_pair_cadangan=?, team_ttt_inti=?, team_ttt_cadangan=?, team_relay_inti=?, team_relay_cadangan=?, bank_name=?, bank_account=?, bank_account_name=?, contact_phone=?, poster_image=?, sponsor_logos=?, header_logos=? WHERE id=?";
+            $updateProfileParams = [$eventName, $eventDateStart, $eventDateEnd, $eventLoc, $eventCity, $raceFormat, $status, $participationType, $feeSpeed, $feeSpeedExtra, $quotaSpeedBasic, $feeStandart, $feeStandartExtra, $quotaStdBasic, $feePemula, $feePemulaExtra, $quotaPemulaBasic, $feeEksebisi, $allowPemulaStandartMix, $allowTeamKuMix, $teamPairInti, $teamPairCadangan, $teamTttInti, $teamTttCadangan, $teamRelayInti, $teamRelayCadangan, $bankName, $bankAccount, $bankAccountName, $contactPhone, $posterImage, $sponsorLogosJson, $headerLogosJson, $eventId];
 
             try {
                 $stmt = $db->prepare($updateProfileSql);
