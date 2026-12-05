@@ -1038,42 +1038,7 @@ class RollMedalHelper {
             }
 
             // Urutkan peringkat global lintas heat (menghormati SF(RR) / penyesuaian rank)
-            $contenders = self::enrichReadjustedRankKeys($contenders);
-            $dn = strtolower($distName);
-            $isElim = strpos($dn, 'eliminasi') !== false;
-            $isDtt  = strpos($dn, 'dtt') !== false;
-
-            usort($contenders, function ($a, $b) use ($isElim, $isDtt) {
-                if ($isElim) {
-                    $ar = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
-                    $br = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
-                    if ($ar !== $br) return $ar <=> $br;
-                    return self::parseHeatNum($a['heat_name'] ?? '') <=> self::parseHeatNum($b['heat_name'] ?? '');
-                }
-                if ($isDtt) {
-                    $at = $a['_eff_time_sort'] ?? self::parseTimeSortable($a['time'] ?? '');
-                    $bt = $b['_eff_time_sort'] ?? self::parseTimeSortable($b['time'] ?? '');
-                    if ($at !== $bt) return $at <=> $bt;
-                    $ar = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
-                    $br = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
-                    if ($ar !== $br) return $ar <=> $br;
-                    return self::parseHeatNum($a['heat_name'] ?? '') <=> self::parseHeatNum($b['heat_name'] ?? '');
-                }
-                // Default: Point DESC -> Rank ASC -> Effective Time ASC -> Heat ASC
-                $ap = (int)($a['point'] ?? 0);
-                $bp = (int)($b['point'] ?? 0);
-                if ($ap !== $bp) return $bp <=> $ap;
-
-                $ar = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
-                $br = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
-                if ($ar !== $br) return $ar <=> $br;
-
-                $at = $a['_eff_time_sort'] ?? self::parseTimeSortable($a['time'] ?? '');
-                $bt = $b['_eff_time_sort'] ?? self::parseTimeSortable($b['time'] ?? '');
-                if ($at !== $bt) return $at <=> $bt;
-
-                return self::parseHeatNum($a['heat_name'] ?? '') <=> self::parseHeatNum($b['heat_name'] ?? '');
-            });
+            $contenders = self::sortContendersForMedal($contenders, $distName);
 
             foreach ($contenders as $idx => $winner) {
                 $globalRank = $idx + 1;
@@ -1251,7 +1216,7 @@ class RollMedalHelper {
         $publishedSql = $publishedOnly ? " AND ed.result_status = 'Published'" : '';
         $stmtClasses = $db->prepare("
             SELECT ed.id, ed.race_number, ed.gender, ed.category_name, ed.result_status,
-                   d.distance_name, a.group_name, skc.class_name
+                   d.distance_name, a.group_name, a.min_year, skc.class_name
             FROM roll_event_details ed
             LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
             LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
@@ -1395,6 +1360,7 @@ class RollMedalHelper {
                 SELECT r.race_class_id, r.round, r.heat_name, r.skater_id, r.time, r.rank, r.point, r.status,
                        e.team_name, e.team_group_id, e.bib_number,
                        COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                       s.skater_name, s.gender as skater_gender, s.birth_date,
                        s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                        c.club_name, c.city_province, c.province as club_province
                 FROM roll_event_results r
@@ -1409,7 +1375,8 @@ class RollMedalHelper {
             $stmtRes = $db->prepare("
                 SELECT r.race_class_id, r.round, r.heat_name, r.skater_id, r.time, r.rank, r.point, r.status,
                        e.team_name, '' as team_group_id, e.bib_number,
-                       s.club_id, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       s.club_id, s.skater_name, s.gender as skater_gender, s.birth_date,
+                       s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                        c.club_name, c.city_province, '' as club_province
                 FROM roll_event_results r
                 JOIN roll_skaters s ON r.skater_id = s.id
@@ -1433,6 +1400,406 @@ class RollMedalHelper {
         }
 
         return [$classes, $startingParticipantsByClass, $resultsByClass, $teamClubsByClass];
+    }
+
+    /**
+     * Urutkan contender per kelas untuk penetapan medali (Emas/Perak/Perunggu) secara konsisten.
+     */
+    private static function sortContendersForMedal(array $contenders, string $distName): array {
+        $contenders = self::enrichReadjustedRankKeys($contenders);
+        $dn = strtolower($distName);
+        $isElim = strpos($dn, 'eliminasi') !== false;
+        $isDtt  = strpos($dn, 'dtt') !== false;
+
+        usort($contenders, function ($a, $b) use ($isElim, $isDtt) {
+            if ($isElim) {
+                $ar = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
+                $br = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
+                if ($ar !== $br) return $ar <=> $br;
+                return self::parseHeatNum($a['heat_name'] ?? '') <=> self::parseHeatNum($b['heat_name'] ?? '');
+            }
+            if ($isDtt) {
+                $at = $a['_eff_time_sort'] ?? self::parseTimeSortable($a['time'] ?? '');
+                $bt = $b['_eff_time_sort'] ?? self::parseTimeSortable($b['time'] ?? '');
+                if ($at !== $bt) return $at <=> $bt;
+                $ar = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
+                $br = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
+                if ($ar !== $br) return $ar <=> $br;
+                return self::parseHeatNum($a['heat_name'] ?? '') <=> self::parseHeatNum($b['heat_name'] ?? '');
+            }
+            $ap = (int)($a['point'] ?? 0);
+            $bp = (int)($b['point'] ?? 0);
+            if ($ap !== $bp) return $bp <=> $ap;
+
+            $ar = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
+            $br = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
+            if ($ar !== $br) return $ar <=> $br;
+
+            $at = $a['_eff_time_sort'] ?? self::parseTimeSortable($a['time'] ?? '');
+            $bt = $b['_eff_time_sort'] ?? self::parseTimeSortable($b['time'] ?? '');
+            if ($at !== $bt) return $at <=> $bt;
+
+            return self::parseHeatNum($a['heat_name'] ?? '') <=> self::parseHeatNum($b['heat_name'] ?? '');
+        });
+
+        return $contenders;
+    }
+
+    private static function normalizeSkaterGenderLabel(?string $rawGender): string {
+        $g = strtoupper(trim((string)$rawGender));
+        if (in_array($g, ['M', 'L', 'PUTRA', 'MALE', 'PA'], true)) {
+            return 'Putra';
+        }
+        return 'Putri';
+    }
+
+    /**
+     * Hitung klasemen Pesepatu Roda Terbaik (Best Skater / MVP) beserta audit detail status tiap nomor lomba.
+     */
+    public static function calculateBestSkatersFromData(
+        array $classes,
+        array $startingParticipantsByClass,
+        array $resultsByClass,
+        array $teamClubsByClass,
+        array $options = []
+    ): array {
+        $categoryFilter  = trim((string)($options['category'] ?? ''));
+        $groupFilter     = trim((string)($options['group'] ?? ''));
+        $genderFilter    = trim((string)($options['gender'] ?? ''));
+        $includeIndividu = array_key_exists('include_individu', $options) ? !empty($options['include_individu']) : true;
+        $includeTeam     = !empty($options['include_team']);
+        $rules           = self::normalizeThbRules($options['thbRules'] ?? []);
+        $isContingentMode = ($rules['count_mode'] === 'contingent');
+        $unitLabel       = $isContingentMode ? 'kontingen' : 'peserta';
+        $groupBy         = $options['groupBy'] ?? 'club';
+
+        $skaterTallies = [];
+        $groupMeta = [];
+        $classBreakdown = [];
+        $summaryCounts = [
+            'total_classes'   => 0,
+            'full_counted'    => 0,
+            'partial_counted' => 0,
+            'failed_rule'     => 0,
+            'filtered_out'    => 0,
+            'no_result'       => 0,
+        ];
+
+        foreach ($classes as $cls) {
+            $catRaw = trim((string)($cls['class_name'] ?? ''));
+            $kuRaw  = trim((string)($cls['group_name'] ?? ''));
+            $clsGenderRaw = trim((string)($cls['gender'] ?? ''));
+
+            if ($categoryFilter !== '' && strcasecmp($catRaw, $categoryFilter) !== 0) {
+                continue;
+            }
+            if ($groupFilter !== '' && strcasecmp($kuRaw, $groupFilter) !== 0) {
+                continue;
+            }
+            if ($genderFilter !== '' && $clsGenderRaw !== '' && stripos($clsGenderRaw, $genderFilter) === false && strcasecmp($clsGenderRaw, 'CAMPURAN') !== 0) {
+                continue;
+            }
+
+            $classId  = (int)($cls['id'] ?? 0);
+            $distName = (string)($cls['distance_name'] ?? '');
+            $isTeam   = RollTeamHelper::classifyDistance($distName) !== null;
+            $classLabel = trim(
+                (!empty($cls['race_number']) ? 'R' . $cls['race_number'] . ' • ' : '') .
+                ($catRaw !== '' ? $catRaw . ' • ' : '') .
+                ($kuRaw !== '' ? $kuRaw . ' • ' : '') .
+                ($clsGenderRaw !== '' ? $clsGenderRaw . ' • ' : '') .
+                $distName
+            );
+
+            $startRows = $startingParticipantsByClass[$classId] ?? [];
+            $uniqueParticipants = [];
+            $uniqueContingents = [];
+            foreach ($startRows as $sr) {
+                $pKey = $isTeam
+                    ? self::buildTeamKey($sr['team_name'] ?? '', $sr['club_id'] ?? 0, $sr['bib_number'] ?? '', $sr['skater_id'] ?? 0, $sr['team_group_id'] ?? null)
+                    : ('skater:' . (int)($sr['skater_id'] ?? 0));
+                $uniqueParticipants[$pKey] = true;
+                $cEntity = self::resolveEntity($sr, $groupBy);
+                $uniqueContingents[$cEntity['key']] = true;
+            }
+            $participantCount = count($uniqueParticipants);
+            $contingentCount  = count($uniqueContingents);
+            $effectiveCount   = $isContingentMode ? $contingentCount : $participantCount;
+            $allowedRanks     = self::allowedRanksForCount($effectiveCount, $rules);
+
+            $summaryCounts['total_classes']++;
+
+            $roundsMap = $resultsByClass[$classId] ?? [];
+            $targetRound = '';
+            $validRows = [];
+            if (!empty($roundsMap)) {
+                if (isset($roundsMap['Final'])) {
+                    $targetRound = 'Final';
+                } else {
+                    $roundNames = array_keys($roundsMap);
+                    usort($roundNames, fn($a, $b) => (self::$ROUND_ORDER[$a] ?? 5) <=> (self::$ROUND_ORDER[$b] ?? 5));
+                    $targetRound = (string)end($roundNames);
+                }
+                $rawRows = $roundsMap[$targetRound] ?? [];
+                $validRows = array_values(array_filter($rawRows, fn($r) => self::isOkStatus($r['status'] ?? 'OK')));
+            }
+
+            $baseAudit = [
+                'race_class_id'      => $classId,
+                'race_number'        => (string)($cls['race_number'] ?? ''),
+                'label'              => $classLabel,
+                'distance_name'      => $distName,
+                'category_name'      => $catRaw,
+                'group_name'         => $kuRaw,
+                'gender'             => $clsGenderRaw,
+                'is_team'            => $isTeam,
+                'participants_count' => $participantCount,
+                'contingents_count'  => $contingentCount,
+                'effective_count'    => $effectiveCount,
+                'unit_label'         => $unitLabel,
+                'target_round'       => $targetRound,
+                'allowed_ranks'      => $allowedRanks,
+                'counted_ranks'      => [],
+                'mix_skipped'        => [],
+                'status_code'        => 'counted_full',
+                'status_label'       => '',
+                'reason'             => '',
+            ];
+
+            // 1. Cek Filter Checkbox Individu / Tim
+            if (($isTeam && !$includeTeam) || (!$isTeam && !$includeIndividu)) {
+                $baseAudit['status_code']  = 'filtered_out';
+                $baseAudit['status_label'] = 'Dikecualikan Filter';
+                $baseAudit['reason']       = $isTeam
+                    ? 'Checkbox "Nomor Tim (Relay / Pair)" tidak dicentang.'
+                    : 'Checkbox "Nomor Individu" tidak dicentang.';
+                $summaryCounts['filtered_out']++;
+                $classBreakdown[] = $baseAudit;
+                continue;
+            }
+
+            // 2. Cek apakah ada hasil sah
+            if (empty($validRows)) {
+                $baseAudit['status_code']  = 'no_result';
+                $baseAudit['status_label'] = 'Belum Ada Hasil';
+                $baseAudit['reason']       = 'Belum ada catatan hasil finish sah pada nomor ini.';
+                $summaryCounts['no_result']++;
+                $classBreakdown[] = $baseAudit;
+                continue;
+            }
+
+            // 3. Cek batas minimal THB (jika tidak ada rank pun yang diizinkan, gagal aturan)
+            if (empty($allowedRanks)) {
+                $baseAudit['status_code']  = 'failed_rule';
+                $baseAudit['status_label'] = 'Gagal Aturan THB';
+                $baseAudit['reason']       = ($effectiveCount === 0)
+                    ? "Belum ada data peserta/startlist sah untuk dicek batas minimal."
+                    : "Hanya {$effectiveCount} {$unitLabel} (minimal Emas butuh {$rules['min_gold']} {$unitLabel}).";
+                $summaryCounts['failed_rule']++;
+                $classBreakdown[] = $baseAudit;
+                continue;
+            }
+
+            // Bangun contenders & simpan anggota regu bila nomor Tim
+            $teamMembersByContender = [];
+            if ($isTeam) {
+                $teamContenders = [];
+                foreach ($validRows as $r) {
+                    $tKey = self::buildTeamKey($r['team_name'] ?? '', $r['club_id'] ?? 0, $r['bib_number'] ?? '', $r['skater_id'] ?? 0, $r['team_group_id'] ?? null);
+                    $cKey = ($r['heat_name'] ?? '') . '|' . $tKey;
+                    if (!isset($teamContenders[$cKey])) {
+                        $r['_team_key'] = $tKey;
+                        $r['_contender_key'] = $cKey;
+                        $teamContenders[$cKey] = $r;
+                    }
+                    $sid = (int)($r['skater_id'] ?? 0);
+                    if ($sid > 0) {
+                        $teamMembersByContender[$cKey][$sid] = $r;
+                    }
+                }
+                $contenders = array_values($teamContenders);
+            } else {
+                $contenders = $validRows;
+            }
+
+            $contenders = self::sortContendersForMedal($contenders, $distName);
+
+            foreach ($contenders as $idx => $winner) {
+                $globalRank = $idx + 1;
+                if ($globalRank > 3) break;
+
+                $isRankAllowed = in_array($globalRank, $allowedRanks, true);
+                $isMixExcluded = false;
+                $skipReason = '';
+
+                if (!$isRankAllowed) {
+                    $needMin = $globalRank === 2 ? $rules['min_silver'] : ($globalRank === 3 ? $rules['min_bronze'] : $rules['min_gold']);
+                    $medalWord = $globalRank === 1 ? 'Emas' : ($globalRank === 2 ? 'Perak' : 'Perunggu');
+                    $skipReason = "THB {$medalWord}: {$effectiveCount} {$unitLabel} < min {$needMin}";
+                } elseif ($isTeam && !empty($rules['exclude_mix_club'])) {
+                    $tKey = $winner['_team_key'] ?? self::buildTeamKey($winner['team_name'] ?? '', $winner['club_id'] ?? 0, $winner['bib_number'] ?? '', $winner['skater_id'] ?? 0, $winner['team_group_id'] ?? null);
+                    $teamClubIds = $teamClubsByClass[$classId][$tKey] ?? [];
+                    if (count($teamClubIds) > 1) {
+                        $isMixExcluded = true;
+                        $skipReason = 'Tim Mix Club (' . count($teamClubIds) . ' klub) dikecualikan THB';
+                        $baseAudit['mix_skipped'][] = trim((string)($winner['team_name'] ?? '')) ?: $tKey;
+                    }
+                }
+
+                $awardRows = $isTeam
+                    ? array_values($teamMembersByContender[$winner['_contender_key'] ?? ''] ?? [$winner])
+                    : [$winner];
+
+                if ($isRankAllowed && !$isMixExcluded) {
+                    $baseAudit['counted_ranks'][] = $globalRank;
+                }
+
+                foreach ($awardRows as $memRow) {
+                    $sid = (int)($memRow['skater_id'] ?? 0);
+                    if ($sid <= 0) continue;
+
+                    $skGender = self::normalizeSkaterGenderLabel($memRow['skater_gender'] ?? ($clsGenderRaw ?: 'Putri'));
+                    if ($genderFilter !== '' && strcasecmp($skGender, $genderFilter) !== 0) {
+                        continue;
+                    }
+
+                    $gKey = "{$catRaw} - {$kuRaw} - {$skGender}";
+                    if (!isset($groupMeta[$gKey])) {
+                        $groupMeta[$gKey] = [
+                            'category' => $catRaw,
+                            'min_year' => (int)($cls['min_year'] ?? 0),
+                            'group'    => $kuRaw,
+                            'gender'   => $skGender,
+                        ];
+                    }
+
+                    if (!isset($skaterTallies[$gKey][$sid])) {
+                        $skaterTallies[$gKey][$sid] = [
+                            'id'            => $sid,
+                            'skater_name'   => (string)($memRow['skater_name'] ?? ('Skater #' . $sid)),
+                            'gender'        => $skGender,
+                            'birth_date'    => $memRow['birth_date'] ?? null,
+                            'category_name' => $catRaw,
+                            'group_name'    => $kuRaw,
+                            'club_name'     => (string)($memRow['club_name'] ?? '-'),
+                            'gold'          => 0,
+                            'silver'        => 0,
+                            'bronze'        => 0,
+                            'medals'        => [],
+                            'blocked'       => [],
+                        ];
+                    }
+
+                    $shortDist = trim($distName . ($isTeam ? ' [Tim]' : ''));
+                    if ($isRankAllowed && !$isMixExcluded) {
+                        if ($globalRank === 1) $skaterTallies[$gKey][$sid]['gold']++;
+                        elseif ($globalRank === 2) $skaterTallies[$gKey][$sid]['silver']++;
+                        elseif ($globalRank === 3) $skaterTallies[$gKey][$sid]['bronze']++;
+                        $skaterTallies[$gKey][$sid]['medals'][] = [
+                            'rank'          => $globalRank,
+                            'distance_name' => $shortDist,
+                            'is_team'       => $isTeam,
+                            'race_class_id' => $classId,
+                        ];
+                    } else {
+                        $skaterTallies[$gKey][$sid]['blocked'][] = [
+                            'rank'          => $globalRank,
+                            'distance_name' => $shortDist,
+                            'reason'        => $skipReason,
+                        ];
+                    }
+                }
+            }
+
+            if (empty($baseAudit['counted_ranks'])) {
+                $baseAudit['status_code']  = 'failed_rule';
+                $baseAudit['status_label'] = 'Gagal Aturan THB';
+                $baseAudit['reason']       = !empty($baseAudit['mix_skipped'])
+                    ? 'Pemenang berstatus Tim Mix Club (dikecualikan THB).'
+                    : self::formatEligibilityNote($allowedRanks, $effectiveCount, $unitLabel, $rules);
+                $summaryCounts['failed_rule']++;
+            } elseif (count($baseAudit['counted_ranks']) < min(3, count($contenders))) {
+                $baseAudit['status_code']  = 'partial_counted';
+                $baseAudit['status_label'] = 'Dihitung Sebagian';
+                $baseAudit['reason']       = self::formatEligibilityNote($allowedRanks, $effectiveCount, $unitLabel, $rules);
+                if (!empty($baseAudit['mix_skipped'])) {
+                    $baseAudit['reason'] .= ' • Mix dikecualikan: ' . implode(', ', $baseAudit['mix_skipped']);
+                }
+                $summaryCounts['partial_counted']++;
+            } else {
+                $baseAudit['status_code']  = 'counted_full';
+                $baseAudit['status_label'] = 'Dihitung Penuh';
+                $baseAudit['reason']       = !empty($rules['min_rule_enabled'])
+                    ? "Semua podium 1–3 sah ({$effectiveCount} {$unitLabel})."
+                    : "Semua podium 1–3 dihitung (Batas minimal OFF).";
+                $summaryCounts['full_counted']++;
+            }
+
+            $classBreakdown[] = $baseAudit;
+        }
+
+        // Urutkan kelompok sesuai urutan baku (category ASC -> min_year DESC -> group_name ASC -> Putra dulu)
+        $orderedGroupKeys = array_keys($skaterTallies);
+        usort($orderedGroupKeys, static function (string $ka, string $kb) use ($groupMeta): int {
+            $ma = $groupMeta[$ka];
+            $mb = $groupMeta[$kb];
+            $cCmp = strcasecmp($ma['category'], $mb['category']);
+            if ($cCmp !== 0) return $cCmp;
+            if ($ma['min_year'] !== $mb['min_year']) return $mb['min_year'] <=> $ma['min_year'];
+            $gCmp = strcasecmp($ma['group'], $mb['group']);
+            if ($gCmp !== 0) return $gCmp;
+            return ($ma['gender'] === $mb['gender']) ? 0 : ($ma['gender'] === 'Putra' ? -1 : 1);
+        });
+
+        $groupedMVP = [];
+        foreach ($orderedGroupKeys as $gKey) {
+            $rows = array_values(array_filter(
+                $skaterTallies[$gKey],
+                static fn(array $r): bool => ($r['gold'] + $r['silver'] + $r['bronze']) > 0
+            ));
+            if (empty($rows)) {
+                continue;
+            }
+            usort($rows, static function (array $a, array $b): int {
+                if ($a['gold'] !== $b['gold']) return $b['gold'] <=> $a['gold'];
+                if ($a['silver'] !== $b['silver']) return $b['silver'] <=> $a['silver'];
+                if ($a['bronze'] !== $b['bronze']) return $b['bronze'] <=> $a['bronze'];
+                $bdCmp = strcmp((string)($b['birth_date'] ?? ''), (string)($a['birth_date'] ?? ''));
+                if ($bdCmp !== 0) return $bdCmp;
+                return strcasecmp($a['skater_name'], $b['skater_name']);
+            });
+            $groupedMVP[$gKey] = $rows;
+        }
+
+        return [
+            'grouped_mvp'     => $groupedMVP,
+            'class_breakdown' => $classBreakdown,
+            'summary'         => $summaryCounts,
+            'thb_rules'       => $rules,
+            'filters'         => [
+                'include_individu' => $includeIndividu,
+                'include_team'     => $includeTeam,
+            ],
+        ];
+    }
+
+    /**
+     * Ambil data event dari DB dan hitung klasemen Best Skater + status seluruh nomor lomba.
+     */
+    public static function calculateBestSkaters($db, int $eventId, array $options = []): array {
+        $thbRules = $options['thbRules'] ?? self::getThbRules($db, $eventId);
+        $options['thbRules'] = $thbRules;
+
+        list($classes, $startingParticipantsByClass, $resultsByClass, $teamClubsByClass) =
+            self::loadStandingsDataset($db, $eventId, !empty($options['publishedOnly']));
+
+        return self::calculateBestSkatersFromData(
+            $classes,
+            $startingParticipantsByClass,
+            $resultsByClass,
+            $teamClubsByClass,
+            $options
+        );
     }
 
     /**

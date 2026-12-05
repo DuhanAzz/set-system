@@ -117,4 +117,45 @@ $check(($diffSpeedByName['Klub A']['has_diff'] ?? false) === true, 'Entity diff 
 $check(($diffSpeedByName['Klub A']['off']['gold'] ?? 0) === 2 && ($diffSpeedByName['Klub A']['off']['bronze'] ?? 0) === 2, 'OFF mode awards Klub A 2G 2B across Class 1 & Class 2');
 $check(($diffSpeedByName['Klub B']['off']['silver'] ?? 0) === 2, 'OFF mode awards both Class 1 & Class 2 Silvers to Klub B');
 
+// Best Skater: Individu only vs Individu + Tim, plus class status & failed rule tracking
+$bestClasses = array_merge($classes, [
+    ['id' => 4, 'race_number' => '4', 'gender' => 'Putra', 'category_name' => '', 'class_name' => 'Speed', 'group_name' => 'KU A', 'min_year' => 2015, 'distance_name' => '200m Dual TT'],
+]);
+$bestStarting = $starting;
+$bestStarting[4] = [
+    ['skater_id' => 501, 'club_id' => 1, 'club_name' => 'Klub A'],
+    ['skater_id' => 502, 'club_id' => 2, 'club_name' => 'Klub B'],
+];
+$bestResults = $results;
+$bestResults[4] = ['Final' => [
+    ['skater_id' => 501, 'skater_name' => 'Skater Mini', 'skater_gender' => 'M', 'birth_date' => '2016-01-01', 'club_id' => 1, 'club_name' => 'Klub A', 'heat_name' => 'Final', 'time' => '00.20.100', 'rank' => 1, 'status' => 'OK'],
+    ['skater_id' => 502, 'skater_name' => 'Skater Mini 2', 'skater_gender' => 'M', 'birth_date' => '2016-02-01', 'club_id' => 2, 'club_name' => 'Klub B', 'heat_name' => 'Final', 'time' => '00.21.100', 'rank' => 2, 'status' => 'OK'],
+]];
+
+$bestIndvOnly = RollMedalHelper::calculateBestSkatersFromData($bestClasses, $bestStarting, $bestResults, [], [
+    'include_individu' => true,
+    'include_team'     => false,
+    'thbRules'         => ['min_rule_enabled' => 1, 'min_gold' => 3, 'min_silver' => 4, 'min_bronze' => 5, 'exclude_mix_club' => 1, 'count_mode' => 'participant'],
+]);
+$bestStatusById = [];
+foreach ($bestIndvOnly['class_breakdown'] as $cb) {
+    $bestStatusById[$cb['race_class_id']] = $cb;
+}
+$check($bestStatusById[1]['status_code'] === 'counted_full', 'Best Skater marks 5-skater Speed class as counted_full');
+$check($bestStatusById[2]['status_code'] === 'filtered_out', 'Best Skater marks Relay class as filtered_out when include_team is false');
+$check($bestStatusById[3]['status_code'] === 'partial_counted', 'Best Skater marks 4-skater Standart class as partial_counted (Bronze excluded)');
+$check($bestStatusById[4]['status_code'] === 'failed_rule', 'Best Skater marks 2-skater class as failed_rule (< min_gold 3)');
+$check($bestIndvOnly['summary']['failed_rule'] === 1 && $bestIndvOnly['summary']['filtered_out'] === 1, 'Best Skater summary counts failed_rule and filtered_out classes');
+
+$bestWithTeam = RollMedalHelper::calculateBestSkatersFromData($bestClasses, $bestStarting, $bestResults, [], [
+    'include_individu' => true,
+    'include_team'     => true,
+    'thbRules'         => ['min_rule_enabled' => 1, 'min_gold' => 3, 'min_silver' => 4, 'min_bronze' => 5, 'exclude_mix_club' => 1, 'count_mode' => 'participant'],
+]);
+$bestTeamStatusById = [];
+foreach ($bestWithTeam['class_breakdown'] as $cb) {
+    $bestTeamStatusById[$cb['race_class_id']] = $cb;
+}
+$check($bestTeamStatusById[2]['status_code'] === 'partial_counted', 'Best Skater includes Relay class when include_team checkbox is enabled');
+
 echo "ALL {$passed} THB MODE & REVIEW CHECKS PASSED\n";

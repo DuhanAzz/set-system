@@ -79,49 +79,162 @@
     </div>
 
     <!-- Filter Form -->
+    <?php
+    $includeIndividu = $includeIndividu ?? true;
+    $includeTeam = $includeTeam ?? false;
+    $thbRules = $thbRules ?? ['min_rule_enabled' => 1, 'min_gold' => 3, 'min_silver' => 4, 'min_bronze' => 5, 'exclude_mix_club' => 1, 'count_mode' => 'participant'];
+    $classBreakdown = $classBreakdown ?? [];
+    $mvpSummary = $mvpSummary ?? ['total_classes' => 0, 'full_counted' => 0, 'partial_counted' => 0, 'failed_rule' => 0, 'filtered_out' => 0, 'no_result' => 0];
+    $hasCustomFilter = !empty($selectedCategory) || !empty($selectedGroup) || !empty($selectedGender) || !$includeIndividu || $includeTeam;
+    ?>
     <div class="bg-white p-4 rounded-xl shadow border border-slate-200 flex flex-col gap-4">
-        <form method="GET" action="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/best_skater" class="flex flex-col md:flex-row gap-4 w-full items-end">
-            <div class="flex-1 w-full">
-                <label class="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Kategori Lomba</label>
-                <select name="category" class="w-full text-sm border-slate-300 rounded-lg p-2 bg-slate-50 focus:border-blue-500 focus:ring-blue-500">
-                    <option value="">Semua Kategori</option>
-                    <?php foreach($filterCategories as $cat): ?>
-                        <option value="<?= htmlspecialchars($cat) ?>" <?= ($selectedCategory == $cat) ? 'selected' : '' ?>><?= htmlspecialchars($cat) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            
-            <div class="flex-1 w-full">
-                <label class="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Kelompok Umur</label>
-                <select name="group" class="w-full text-sm border-slate-300 rounded-lg p-2 bg-slate-50 focus:border-blue-500 focus:ring-blue-500">
-                    <option value="">Semua Umur</option>
-                    <?php foreach($filterGroups as $grp): ?>
-                        <option value="<?= htmlspecialchars($grp) ?>" <?= ($selectedGroup == $grp) ? 'selected' : '' ?>><?= htmlspecialchars($grp) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            
-            <div class="flex-1 w-full">
-                <label class="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Jenis Kelamin</label>
-                <select name="gender" class="w-full text-sm border-slate-300 rounded-lg p-2 bg-slate-50 focus:border-blue-500 focus:ring-blue-500">
-                    <option value="">Semua</option>
-                    <option value="Putra" <?= ($selectedGender == 'Putra') ? 'selected' : '' ?>>Putra</option>
-                    <option value="Putri" <?= ($selectedGender == 'Putri') ? 'selected' : '' ?>>Putri</option>
-                </select>
+        <form method="GET" action="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/best_skater" class="space-y-3 w-full">
+            <input type="hidden" name="submitted" value="1">
+            <div class="flex flex-col md:flex-row gap-4 w-full items-end">
+                <div class="flex-1 w-full">
+                    <label class="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Kategori Lomba</label>
+                    <select name="category" class="w-full text-sm border-slate-300 rounded-lg p-2 bg-slate-50 focus:border-blue-500 focus:ring-blue-500">
+                        <option value="">Semua Kategori</option>
+                        <?php foreach($filterCategories as $cat): ?>
+                            <option value="<?= htmlspecialchars($cat) ?>" <?= ($selectedCategory == $cat) ? 'selected' : '' ?>><?= htmlspecialchars($cat) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                
+                <div class="flex-1 w-full">
+                    <label class="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Kelompok Umur</label>
+                    <select name="group" class="w-full text-sm border-slate-300 rounded-lg p-2 bg-slate-50 focus:border-blue-500 focus:ring-blue-500">
+                        <option value="">Semua Umur</option>
+                        <?php foreach($filterGroups as $grp): ?>
+                            <option value="<?= htmlspecialchars($grp) ?>" <?= ($selectedGroup == $grp) ? 'selected' : '' ?>><?= htmlspecialchars($grp) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                
+                <div class="flex-1 w-full">
+                    <label class="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1 block">Jenis Kelamin</label>
+                    <select name="gender" class="w-full text-sm border-slate-300 rounded-lg p-2 bg-slate-50 focus:border-blue-500 focus:ring-blue-500">
+                        <option value="">Semua</option>
+                        <option value="Putra" <?= ($selectedGender == 'Putra') ? 'selected' : '' ?>>Putra</option>
+                        <option value="Putri" <?= ($selectedGender == 'Putri') ? 'selected' : '' ?>>Putri</option>
+                    </select>
+                </div>
+
+                <div class="flex gap-2 w-full md:w-auto">
+                    <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-xs font-bold uppercase shadow-sm transition flex-1 md:flex-none cursor-pointer">
+                        🔍 Filter
+                    </button>
+                    <?php if($hasCustomFilter): ?>
+                        <a href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/best_skater" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-5 py-2 rounded-lg text-xs font-bold uppercase shadow-sm transition flex-1 md:flex-none text-center">
+                            Reset
+                        </a>
+                    <?php endif; ?>
+                </div>
             </div>
 
-            <div class="flex gap-2 w-full md:w-auto">
-                <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-xs font-bold uppercase shadow-sm transition flex-1 md:flex-none">
-                    🔍 Filter
-                </button>
-                <?php if(!empty($selectedCategory) || !empty($selectedGroup) || !empty($selectedGender)): ?>
-                    <a href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/best_skater" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-5 py-2 rounded-lg text-xs font-bold uppercase shadow-sm transition flex-1 md:flex-none text-center">
-                        Reset
-                    </a>
-                <?php endif; ?>
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                <div class="flex flex-wrap items-center gap-3">
+                    <span class="text-[10px] font-black text-slate-500 uppercase tracking-wider">Cakupan Nomor:</span>
+                    <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer text-xs font-bold transition <?= $includeIndividu ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-slate-50 border-slate-200 text-slate-500' ?>">
+                        <input type="checkbox" name="include_individu" value="1" <?= $includeIndividu ? 'checked' : '' ?> onchange="this.form.submit()" class="w-4 h-4 accent-blue-600 cursor-pointer">
+                        <span>👤 Nomor Individu</span>
+                    </label>
+                    <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer text-xs font-bold transition <?= $includeTeam ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-slate-50 border-slate-200 text-slate-500' ?>">
+                        <input type="checkbox" name="include_team" value="1" <?= $includeTeam ? 'checked' : '' ?> onchange="this.form.submit()" class="w-4 h-4 accent-indigo-600 cursor-pointer">
+                        <span>👥 Nomor Tim (Relay / Pair / TTT)</span>
+                    </label>
+                </div>
+
+                <a href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally" class="text-[10px] font-bold text-slate-600 hover:text-blue-700 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200">
+                    ⚙️ Aturan THB: <?= !empty($thbRules['min_rule_enabled']) ? ('Min ' . (int)$thbRules['min_gold'] . '/' . (int)$thbRules['min_silver'] . '/' . (int)$thbRules['min_bronze'] . ' • ' . (($thbRules['count_mode'] ?? 'participant') === 'contingent' ? 'Per Kontingen' : 'Per Peserta')) : 'Min OFF' ?> &bull; <?= !empty($thbRules['exclude_mix_club']) ? 'Mix Eksklusif' : 'Mix Dihitung' ?>
+                </a>
             </div>
         </form>
     </div>
+
+    <!-- Daftar & Status Perhitungan Nomor Lomba -->
+    <div class="bg-white rounded-xl shadow border border-slate-200 p-4 space-y-3 no-print">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+                <h2 class="text-xs font-black text-slate-800 uppercase tracking-wider">📋 Status Perhitungan Nomor Lomba (<?= (int)$mvpSummary['total_classes'] ?> Nomor)</h2>
+                <p class="text-[11px] text-slate-500 mt-0.5">Menampilkan nomor yang terhitung penuh, terhitung sebagian, serta nomor yang gagal terhitung karena aturan THB atau filter.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-black uppercase">
+                <button type="button" onclick="filterClassStatus('all', this)" class="mvp-cls-tab px-2.5 py-1 rounded-full bg-slate-900 text-white cursor-pointer">Semua (<?= (int)$mvpSummary['total_classes'] ?>)</button>
+                <button type="button" onclick="filterClassStatus('issue', this)" class="mvp-cls-tab px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 cursor-pointer">⚠️ Gagal / Sebagian (<?= (int)$mvpSummary['failed_rule'] + (int)$mvpSummary['partial_counted'] ?>)</button>
+                <button type="button" onclick="filterClassStatus('counted', this)" class="mvp-cls-tab px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-pointer">✅ Dihitung (<?= (int)$mvpSummary['full_counted'] + (int)$mvpSummary['partial_counted'] ?>)</button>
+                <button type="button" onclick="filterClassStatus('filtered', this)" class="mvp-cls-tab px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 cursor-pointer">🚫 Filter/Kosong (<?= (int)$mvpSummary['filtered_out'] + (int)$mvpSummary['no_result'] ?>)</button>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto max-h-72 border border-slate-200 rounded-lg">
+            <table class="w-full text-left border-collapse text-[11px]">
+                <thead class="bg-slate-100 sticky top-0 text-[10px] uppercase text-slate-600">
+                    <tr>
+                        <th class="p-2 border-b">Nomor Lomba</th>
+                        <th class="p-2 border-b text-center w-20">Jenis</th>
+                        <th class="p-2 border-b text-center w-28">Peserta / Kont.</th>
+                        <th class="p-2 border-b text-center w-36">Status</th>
+                        <th class="p-2 border-b">Keterangan Aturan</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    <?php if (empty($classBreakdown)): ?>
+                        <tr><td colspan="5" class="p-4 text-center text-slate-400 italic">Tidak ada nomor lomba yang cocok dengan filter.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($classBreakdown as $cb):
+                            $st = $cb['status_code'];
+                            $badgeCls = match($st) {
+                                'counted_full'    => 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                                'partial_counted' => 'bg-amber-100 text-amber-800 border-amber-200',
+                                'failed_rule'     => 'bg-rose-100 text-rose-800 border-rose-200',
+                                'filtered_out'    => 'bg-slate-100 text-slate-600 border-slate-200',
+                                default           => 'bg-zinc-100 text-zinc-500 border-zinc-200',
+                            };
+                            $stGroup = match($st) {
+                                'counted_full'    => 'counted',
+                                'partial_counted' => 'issue counted',
+                                'failed_rule'     => 'issue',
+                                default           => 'filtered',
+                            };
+                        ?>
+                        <tr class="mvp-cls-row <?= $st === 'failed_rule' ? 'bg-rose-50/40' : ($st === 'partial_counted' ? 'bg-amber-50/40' : '') ?>" data-st="<?= htmlspecialchars($stGroup) ?>">
+                            <td class="p-2 font-bold text-slate-800"><?= htmlspecialchars($cb['label']) ?></td>
+                            <td class="p-2 text-center">
+                                <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase <?= !empty($cb['is_team']) ? 'bg-indigo-100 text-indigo-700' : 'bg-blue-50 text-blue-700' ?>">
+                                    <?= !empty($cb['is_team']) ? 'Tim' : 'Individu' ?>
+                                </span>
+                            </td>
+                            <td class="p-2 text-center font-mono font-bold text-slate-700">
+                                <?= (int)$cb['participants_count'] ?> / <?= (int)$cb['contingents_count'] ?>
+                            </td>
+                            <td class="p-2 text-center">
+                                <span class="inline-block px-2 py-0.5 rounded border text-[9px] font-black uppercase <?= $badgeCls ?>">
+                                    <?= htmlspecialchars($cb['status_label']) ?>
+                                </span>
+                            </td>
+                            <td class="p-2 text-slate-600"><?= htmlspecialchars($cb['reason']) ?></td>
+                        </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+    function filterClassStatus(mode, btn) {
+        document.querySelectorAll('.mvp-cls-tab').forEach(function (b) {
+            b.classList.remove('ring-2', 'ring-blue-500');
+        });
+        if (btn) btn.classList.add('ring-2', 'ring-blue-500');
+        document.querySelectorAll('.mvp-cls-row').forEach(function (row) {
+            var st = (row.getAttribute('data-st') || '').split(' ');
+            var show = (mode === 'all') || st.indexOf(mode) !== -1;
+            row.classList.toggle('hidden', !show);
+        });
+    }
+    </script>
 
     <div class="flex justify-end mt-4 no-print">
         <button onclick="window.print()" class="bg-slate-900 hover:bg-slate-800 text-white px-6 py-2 rounded text-xs font-bold uppercase shadow flex items-center gap-2 no-print">
@@ -231,6 +344,27 @@ $sponsors = !empty($eventInfo['sponsor_logos']) ? json_decode($eventInfo['sponso
                                                     <span style="font-size: 8px; color: #9ca3af; font-weight: normal; margin-left: 4px;">
                                                         (<?= date('d M Y', strtotime($row['birth_date'])) ?>)
                                                     </span>
+                                                <?php endif; ?>
+                                                <?php if(!empty($row['medals'])): ?>
+                                                    <div style="font-size: 7.5pt; color: #475569; font-weight: 600; text-transform: none; margin-top: 2px; line-height: 1.25;">
+                                                        <?php
+                                                        $medalChips = array_map(static function (array $m): string {
+                                                            $icon = $m['rank'] === 1 ? '🥇' : ($m['rank'] === 2 ? '🥈' : '🥉');
+                                                            return $icon . ' ' . htmlspecialchars((string)$m['distance_name']);
+                                                        }, $row['medals']);
+                                                        echo implode(' &bull; ', $medalChips);
+                                                        ?>
+                                                    </div>
+                                                <?php endif; ?>
+                                                <?php if(!empty($row['blocked'])): ?>
+                                                    <div class="no-print" style="font-size: 7pt; color: #b91c1c; font-weight: 600; text-transform: none; margin-top: 2px; line-height: 1.2;">
+                                                        <?php
+                                                        $blockedChips = array_map(static function (array $b): string {
+                                                            return '✕ ' . htmlspecialchars((string)$b['distance_name']) . ' (' . htmlspecialchars((string)$b['reason']) . ')';
+                                                        }, $row['blocked']);
+                                                        echo implode(' &bull; ', $blockedChips);
+                                                        ?>
+                                                    </div>
                                                 <?php endif; ?>
                                             </td>
                                             <td class="col-tim"><?= htmlspecialchars($row['club_name']) ?></td>
