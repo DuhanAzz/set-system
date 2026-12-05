@@ -1803,6 +1803,129 @@ class RollMedalHelper {
     }
 
     /**
+     * Render SpreadsheetML (.xls) untuk Klasemen Best Skater / MVP dan Audit Status Nomor Lomba.
+     */
+    public static function renderBestSkaterExcelXml(array $bestCalc, array $eventInfo = []): string {
+        $esc = static fn($v): string => htmlspecialchars((string)$v, ENT_XML1, 'UTF-8');
+        $eventName = trim((string)($eventInfo['event_name'] ?? 'Event'));
+        $rules = $bestCalc['thb_rules'] ?? [];
+        $filters = $bestCalc['filters'] ?? [];
+        $scopeParts = [];
+        if (!empty($filters['include_individu'])) $scopeParts[] = 'Individu';
+        if (!empty($filters['include_team'])) $scopeParts[] = 'Tim (Relay/Pair/TTT)';
+        $scopeText = !empty($scopeParts) ? implode(' + ', $scopeParts) : 'Tidak ada cakupan';
+        $thbText = !empty($rules['min_rule_enabled'])
+            ? ('Min Emas ' . (int)($rules['min_gold'] ?? 3) . ' / Perak ' . (int)($rules['min_silver'] ?? 4) . ' / Perunggu ' . (int)($rules['min_bronze'] ?? 5)
+                . ' (' . (($rules['count_mode'] ?? 'participant') === 'contingent' ? 'Per Kontingen' : 'Per Peserta') . ')')
+            : 'Batas Minimal THB: OFF';
+
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
+            . '<?mso-application progid="Excel.Sheet"?>' . "\n"
+            . '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"' . "\n"
+            . ' xmlns:o="urn:schemas-microsoft-com:office:office"' . "\n"
+            . ' xmlns:x="urn:schemas-microsoft-com:office:excel"' . "\n"
+            . ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' . "\n"
+            . ' <Styles>' . "\n"
+            . '  <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10"/></Style>' . "\n"
+            . '  <Style ss:ID="sTitle"><Font ss:FontName="Calibri" ss:Size="13" ss:Bold="1"/><Alignment ss:Vertical="Center"/></Style>' . "\n"
+            . '  <Style ss:ID="sSub"><Font ss:FontName="Calibri" ss:Size="9" ss:Italic="1" ss:Color="#475569"/><Alignment ss:Vertical="Center"/></Style>' . "\n"
+            . '  <Style ss:ID="sHeader"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#FFFFFF" ss:Bold="1"/><Interior ss:Color="#0F172A" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#334155"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#334155"/></Borders></Style>' . "\n"
+            . '  <Style ss:ID="sCell"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>' . "\n"
+            . '  <Style ss:ID="sNum"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>' . "\n"
+            . ' </Styles>' . "\n"
+            . ' <Worksheet ss:Name="Klasemen MVP">' . "\n"
+            . '  <Table>' . "\n";
+
+        foreach ([150, 45, 175, 85, 165, 50, 50, 60, 50, 230, 210] as $w) {
+            $xml .= '   <Column ss:Width="' . $w . '"/>' . "\n";
+        }
+        $xml .= '   <Row ss:Height="24"><Cell ss:MergeAcross="10" ss:StyleID="sTitle"><Data ss:Type="String">PESEPATU RODA TERBAIK (MVP) - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n";
+        $xml .= '   <Row ss:Height="18"><Cell ss:MergeAcross="10" ss:StyleID="sSub"><Data ss:Type="String">Cakupan: ' . $esc($scopeText) . ' | ' . $esc($thbText) . '</Data></Cell></Row>' . "\n";
+
+        $headersMvp = ['Kelompok', 'Rank', 'Nama Skater', 'Tgl Lahir', 'Klub / Tim', 'Emas', 'Perak', 'Perunggu', 'Total', 'Rincian Nomor Medali Terhitung', 'Nomor Gugur Aturan'];
+        $xml .= '   <Row ss:Height="24">' . "\n";
+        foreach ($headersMvp as $h) {
+            $xml .= '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">' . $esc($h) . '</Data></Cell>' . "\n";
+        }
+        $xml .= '   </Row>' . "\n";
+
+        foreach (($bestCalc['grouped_mvp'] ?? []) as $groupName => $skaters) {
+            $rank = 1;
+            foreach ($skaters as $row) {
+                $total = (int)($row['gold'] ?? 0) + (int)($row['silver'] ?? 0) + (int)($row['bronze'] ?? 0);
+                $birth = !empty($row['birth_date']) ? date('Y-m-d', strtotime((string)$row['birth_date'])) : '';
+                $medalsTxt = implode(', ', array_map(static function (array $m): string {
+                    $lbl = $m['rank'] === 1 ? 'Emas' : ($m['rank'] === 2 ? 'Perak' : 'Perunggu');
+                    return $lbl . ': ' . ($m['distance_name'] ?? '');
+                }, $row['medals'] ?? []));
+                $blockedTxt = implode(', ', array_map(static function (array $b): string {
+                    return ($b['distance_name'] ?? '') . ' (' . ($b['reason'] ?? '') . ')';
+                }, $row['blocked'] ?? []));
+
+                $cells = [
+                    [$groupName, false],
+                    [$rank++, true],
+                    [$row['skater_name'] ?? '', false],
+                    [$birth, false],
+                    [$row['club_name'] ?? '-', false],
+                    [(int)($row['gold'] ?? 0), true],
+                    [(int)($row['silver'] ?? 0), true],
+                    [(int)($row['bronze'] ?? 0), true],
+                    [$total, true],
+                    [$medalsTxt, false],
+                    [$blockedTxt, false],
+                ];
+                $xml .= '   <Row ss:Height="20">' . "\n";
+                foreach ($cells as [$val, $isNum]) {
+                    $type = $isNum ? 'Number' : 'String';
+                    $style = $isNum ? 'sNum' : 'sCell';
+                    $xml .= '    <Cell ss:StyleID="' . $style . '"><Data ss:Type="' . $type . '">' . $esc($val) . '</Data></Cell>' . "\n";
+                }
+                $xml .= '   </Row>' . "\n";
+            }
+        }
+        $xml .= '  </Table>' . "\n"
+            . ' </Worksheet>' . "\n"
+            . ' <Worksheet ss:Name="Status Nomor Lomba">' . "\n"
+            . '  <Table>' . "\n";
+
+        foreach ([240, 70, 65, 75, 115, 290] as $w) {
+            $xml .= '   <Column ss:Width="' . $w . '"/>' . "\n";
+        }
+        $xml .= '   <Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="sTitle"><Data ss:Type="String">STATUS PERHITUNGAN NOMOR LOMBA - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n";
+        $headersStatus = ['Nomor Lomba', 'Jenis', 'Peserta', 'Kontingen', 'Status', 'Keterangan Aturan'];
+        $xml .= '   <Row ss:Height="24">' . "\n";
+        foreach ($headersStatus as $h) {
+            $xml .= '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">' . $esc($h) . '</Data></Cell>' . "\n";
+        }
+        $xml .= '   </Row>' . "\n";
+
+        foreach (($bestCalc['class_breakdown'] ?? []) as $cb) {
+            $cells = [
+                [$cb['label'] ?? '', false],
+                [!empty($cb['is_team']) ? 'Tim' : 'Individu', false],
+                [(int)($cb['participants_count'] ?? 0), true],
+                [(int)($cb['contingents_count'] ?? 0), true],
+                [$cb['status_label'] ?? '', false],
+                [$cb['reason'] ?? '', false],
+            ];
+            $xml .= '   <Row ss:Height="20">' . "\n";
+            foreach ($cells as [$val, $isNum]) {
+                $type = $isNum ? 'Number' : 'String';
+                $style = $isNum ? 'sNum' : 'sCell';
+                $xml .= '    <Cell ss:StyleID="' . $style . '"><Data ss:Type="' . $type . '">' . $esc($val) . '</Data></Cell>' . "\n";
+            }
+            $xml .= '   </Row>' . "\n";
+        }
+
+        $xml .= '  </Table>' . "\n"
+            . ' </Worksheet>' . "\n"
+            . '</Workbook>' . "\n";
+
+        return $xml;
+    }
+
+    /**
      * Ambil data event dari database dan hitung klasemen Juara Umum Klub.
      */
     public static function calculateStandings($db, int $eventId, array $options = []): array {

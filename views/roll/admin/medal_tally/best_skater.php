@@ -236,8 +236,22 @@
     }
     </script>
 
-    <div class="flex justify-end mt-4 no-print">
-        <button onclick="window.print()" class="bg-slate-900 hover:bg-slate-800 text-white px-6 py-2 rounded text-xs font-bold uppercase shadow flex items-center gap-2 no-print">
+    <?php
+    $xlsQuery = http_build_query([
+        'submitted'        => 1,
+        'category'         => $selectedCategory ?? '',
+        'group'            => $selectedGroup ?? '',
+        'gender'           => $selectedGender ?? '',
+        'include_individu' => $includeIndividu ? 1 : 0,
+        'include_team'     => $includeTeam ? 1 : 0,
+    ]);
+    ?>
+    <div class="flex flex-wrap justify-end items-center gap-2 mt-4 no-print">
+        <a href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/export_best_skater_xls?<?= htmlspecialchars($xlsQuery) ?>"
+           class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2 rounded text-xs font-bold uppercase shadow flex items-center gap-2 no-print transition">
+            📊 Export Excel (.xls)
+        </a>
+        <button onclick="window.print()" class="bg-slate-900 hover:bg-slate-800 text-white px-6 py-2 rounded text-xs font-bold uppercase shadow flex items-center gap-2 no-print cursor-pointer">
             🖨️ Cetak Laporan
         </button>
     </div>

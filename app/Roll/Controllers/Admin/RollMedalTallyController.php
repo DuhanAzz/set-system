@@ -243,17 +243,7 @@ class RollMedalTallyController extends Controller {
         exit;
     }
 
-    public function best_skater() {
-        $db = Database::getInstance()->getConnection();
-        $eventId = $_SESSION['roll_admin_active_event_id'] ?? 0;
-
-        if ($eventId == 0) {
-            $_SESSION['flash_message'] = "Pilih Event terlebih dahulu!";
-            $_SESSION['flash_type'] = "warning";
-            header("Location: " . getenv('APP_URL') . "/roll/admin/dashboard");
-            exit;
-        }
-
+    private function buildBestSkaterPayload($db, int $eventId): array {
         $category = $_GET['category'] ?? '';
         $group = $_GET['group'] ?? '';
         $genderFilter = $_GET['gender'] ?? '';
@@ -273,7 +263,7 @@ class RollMedalTallyController extends Controller {
             default => 'club'
         };
 
-        $bestCalc = \App\Helpers\RollMedalHelper::calculateBestSkaters($db, (int)$eventId, [
+        $bestCalc = \App\Helpers\RollMedalHelper::calculateBestSkaters($db, $eventId, [
             'category'         => $category,
             'group'            => $group,
             'gender'           => $genderFilter,
@@ -281,6 +271,32 @@ class RollMedalTallyController extends Controller {
             'include_team'     => $includeTeam,
             'groupBy'          => $groupBy,
         ]);
+
+        return [
+            'eventInfo'        => $eventInfo,
+            'bestCalc'         => $bestCalc,
+            'selectedCategory' => $category,
+            'selectedGroup'    => $group,
+            'selectedGender'   => $genderFilter,
+            'includeIndividu'  => $includeIndividu,
+            'includeTeam'      => $includeTeam,
+            'hasSubmitted'     => $hasSubmitted,
+        ];
+    }
+
+    public function best_skater() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = $_SESSION['roll_admin_active_event_id'] ?? 0;
+
+        if ($eventId == 0) {
+            $_SESSION['flash_message'] = "Pilih Event terlebih dahulu!";
+            $_SESSION['flash_type'] = "warning";
+            header("Location: " . getenv('APP_URL') . "/roll/admin/dashboard");
+            exit;
+        }
+
+        $payload = $this->buildBestSkaterPayload($db, (int)$eventId);
+        $bestCalc = $payload['bestCalc'];
 
         // Fetch Filter Options
         $stmtCats = $db->prepare("SELECT DISTINCT sc.class_name FROM roll_event_details ed JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id WHERE ed.event_id = ? ORDER BY sc.class_name");
@@ -296,16 +312,39 @@ class RollMedalTallyController extends Controller {
             'classBreakdown'   => $bestCalc['class_breakdown'] ?? [],
             'mvpSummary'       => $bestCalc['summary'] ?? [],
             'thbRules'         => $bestCalc['thb_rules'] ?? [],
-            'includeIndividu'  => $includeIndividu,
-            'includeTeam'      => $includeTeam,
-            'hasSubmitted'     => $hasSubmitted,
-            'eventInfo'        => $eventInfo,
+            'includeIndividu'  => $payload['includeIndividu'],
+            'includeTeam'      => $payload['includeTeam'],
+            'hasSubmitted'     => $payload['hasSubmitted'],
+            'eventInfo'        => $payload['eventInfo'],
             'eventId'          => $eventId,
             'filterCategories' => $filterCategories,
             'filterGroups'     => $filterGroups,
-            'selectedCategory' => $category,
-            'selectedGroup'    => $group,
-            'selectedGender'   => $genderFilter
+            'selectedCategory' => $payload['selectedCategory'],
+            'selectedGroup'    => $payload['selectedGroup'],
+            'selectedGender'   => $payload['selectedGender']
         ]);
+    }
+
+    public function export_best_skater_xls() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+        if ($eventId <= 0) {
+            die("Event not selected.");
+        }
+
+        $payload = $this->buildBestSkaterPayload($db, $eventId);
+        $safeName = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)($payload['eventInfo']['event_name'] ?? ('Event_' . $eventId)));
+        $filename = 'Best_Skater_MVP_' . $safeName . '_' . date('Ymd_His') . '.xls';
+
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/vnd.ms-excel; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        echo \App\Helpers\RollMedalHelper::renderBestSkaterExcelXml($payload['bestCalc'], $payload['eventInfo']);
+        exit;
     }
 }

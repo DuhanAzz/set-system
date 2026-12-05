@@ -158,4 +158,14 @@ foreach ($bestWithTeam['class_breakdown'] as $cb) {
 }
 $check($bestTeamStatusById[2]['status_code'] === 'partial_counted', 'Best Skater includes Relay class when include_team checkbox is enabled');
 
+// XLS SpreadsheetML output contains both worksheets, MVP rows, and status breakdown
+$xlsXml = RollMedalHelper::renderBestSkaterExcelXml($bestIndvOnly, ['event_name' => 'Kejuaraan Uji']);
+$check(
+    strpos($xlsXml, '<Worksheet ss:Name="Klasemen MVP">') !== false
+    && strpos($xlsXml, '<Worksheet ss:Name="Status Nomor Lomba">') !== false
+    && strpos($xlsXml, 'Gagal Aturan THB') !== false
+    && strpos($xlsXml, '200m Dual TT') !== false,
+    'renderBestSkaterExcelXml exports both worksheets with rule failure status'
+);
+
 echo "ALL {$passed} THB MODE & REVIEW CHECKS PASSED\n";
