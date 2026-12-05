@@ -295,9 +295,9 @@
                 
                 <div class="overflow-x-auto">
                     <?php 
-                    $isTeamRace = (stripos($raceInfo['distance_name'] ?? '', 'pair') !== false || stripos($raceInfo['distance_name'] ?? '', 'relay') !== false);
-                    $teamSize = stripos($raceInfo['distance_name'] ?? '', 'pair') !== false ? 2 : (stripos($raceInfo['distance_name'] ?? '', 'relay') !== false ? 3 : 1);
-                    if (empty($teamSize) || $teamSize < 1) $teamSize = 1;
+                    $teamDistUi = (string)($raceInfo['distance_name'] ?? '');
+                    $isTeamRace = (\App\Helpers\RollTeamHelper::classifyDistance($teamDistUi) !== null);
+                    $teamQuotasUi = $teamQuotas ?? \App\Helpers\RollTeamHelper::getDefaultQuotas();
                     ?>
                     <table class="w-full text-left border-collapse heat-table min-w-[800px]" data-heat="<?= htmlspecialchars($heatName) ?>">
                         <thead>
@@ -327,15 +327,13 @@
                         <tbody class="divide-y divide-slate-100 text-sm">
                             <?php 
                             if ($isTeamRace) {
-                                $groupedTeams = [];
-                                foreach ($results as $r) {
-                                    $teamKey = $r['heat_name'] . '_' . (!empty($r['team_name']) ? $r['team_name'] : (!empty($r['club_name']) ? $r['club_name'] : ($r['bib_number'] ?? '')));
-                                    if (!isset($groupedTeams[$teamKey])) {
-                                        $groupedTeams[$teamKey] = [];
-                                    }
-                                    $groupedTeams[$teamKey][] = $r;
+                                $teamInputRows = [];
+                                foreach ($results as $rItem) {
+                                    $rItem['distance_name'] = $rItem['distance_name'] ?? $teamDistUi;
+                                    $teamInputRows[] = $rItem;
                                 }
-                                $teamChunks = array_values($groupedTeams);
+                                $teamGroupsUi = \App\Helpers\RollTeamHelper::groupEntriesByTeam($teamInputRows, $teamQuotasUi);
+                                $teamChunks = array_values(array_filter(array_map(static fn(array $tg): array => $tg['members'], $teamGroupsUi)));
                             } else {
                                 $teamChunks = array_chunk($results, 1);
                             }

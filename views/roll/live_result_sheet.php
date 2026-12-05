@@ -531,7 +531,7 @@
                                             <tbody>
                                                 <?php
                                                 $finalHeatMembers = (isset($isRelay) && $isRelay)
-                                                    ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatMembers, true)
+                                                    ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatMembers, true, null, (string)($classInfo['distance_name'] ?? ''))
                                                     : $heatMembers;
                                                 
                                                 foreach ($finalHeatMembers as $idx => $res):
@@ -611,7 +611,7 @@
                                     <?php else: ?>
                                         <?php
                                             $finalList = (isset($isRelay) && $isRelay)
-                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatResults, true)
+                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatResults, true, null, (string)($classInfo['distance_name'] ?? ''))
                                                 : $heatResults;
                                             $globalRank = 0;
                                             foreach ($finalList as $res): 
@@ -705,7 +705,7 @@
                                         </tr>
                                     <?php else:
                                             $finalList = (isset($isRelay) && $isRelay)
-                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true)
+                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true, null, (string)($classInfo['distance_name'] ?? ''))
                                                 : $results;
 
                                         $adv_count = (int)($classInfo['advancement_count'] ?? 0);

@@ -357,7 +357,7 @@
                                 <?php foreach ($heats as $heatName => $heatMembers):
                                     $isRelayFlag = !empty($isRelay);
                                     $finalHeatMembers = $isRelayFlag
-                                        ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatMembers, true)
+                                        ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatMembers, true, null, (string)($classInfo['distance_name'] ?? ''))
                                         : $heatMembers;
                                 ?>
                                     <div style="font-size: 9pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; margin-top: 4px; border-bottom: 1px dashed #000; padding-bottom: 2px;">
@@ -498,7 +498,7 @@
                                 }
                                 foreach ($heats as $heatName => $heatResults):
                                     $finalList = !empty($isRelay)
-                                        ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatResults, true)
+                                        ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatResults, true, null, (string)($classInfo['distance_name'] ?? ''))
                                         : $heatResults;
                         ?>
                         <div style="font-size: 11pt; font-weight: 900; text-transform: uppercase; margin-bottom: 5px; margin-top: 15px; border-bottom: 2px solid #000; padding-bottom: 3px; display: flex; justify-content: space-between; align-items: center;">
@@ -516,7 +516,7 @@
                         <?php endif; ?>
                         <?php endforeach; else:
                             $finalList = !empty($isRelay)
-                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true)
+                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true, null, (string)($classInfo['distance_name'] ?? ''))
                                 : $results;
                             if (!empty($isRelay) && $mixMode === 'split'):
                                 $parts = \App\Helpers\RollTeamHelper::partitionMixAndPureTeams($finalList);

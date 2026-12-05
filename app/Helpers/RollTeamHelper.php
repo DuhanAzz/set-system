@@ -541,51 +541,167 @@ class RollTeamHelper {
 
     /**
      * Kelompokkan baris hasil lomba beregu (Relay / Team Sprint / Pair) untuk tampilan cetak & live result,
-     * memisahkan tim berbeda meski nama tim/klub sama via team_group_id atau club_id.
+     * memisahkan tim berbeda meski nama tim/klub sama via team_group_id, club_id, atau batas kuota per tim.
      */
-    public static function groupResultRowsForDisplay(array $rows, bool $includeHeatInKey = true): array {
-        $grouped = [];
+    public static function groupResultRowsForDisplay(array $rows, bool $includeHeatInKey = true, ?array $quotas = null, string $fallbackDistance = ''): array {
+        if (empty($rows)) return [];
+
+        $quotas = $quotas ?? self::getDefaultQuotas();
+        $bucketsByHeat = [];
         foreach ($rows as $r) {
-            $tgId = trim((string)($r['team_group_id'] ?? ''));
-            $heatPart = $includeHeatInKey ? (trim((string)($r['heat_name'] ?? '')) . '|') : '';
-            if ($tgId !== '') {
-                $teamKey = $heatPart . 'tg:' . $tgId;
-            } else {
-                $tName = mb_strtolower(trim((string)($r['team_name'] ?? '')));
-                $cId = (int)($r['club_id'] ?? 0);
-                $cName = mb_strtolower(trim((string)($r['club_name'] ?? '')));
-                $clubPart = $cId > 0 ? ('c' . $cId) : $cName;
-                $teamKey = $heatPart . ($tName !== ''
-                    ? ('name:' . $tName)
-                    : ($clubPart . '|' . ($cName !== '' ? $cName : (string)($r['bib_number'] ?? $r['skater_id'] ?? ''))));
+            $hKey = $includeHeatInKey ? trim((string)($r['heat_name'] ?? '')) : '__ALL__';
+            if (empty($r['distance_name']) && $fallbackDistance !== '') {
+                $r['distance_name'] = $fallbackDistance;
             }
-            if (!isset($grouped[$teamKey])) {
-                $grouped[$teamKey] = $r;
-                $grouped[$teamKey]['members'] = [];
-                $grouped[$teamKey]['_seen_skaters'] = [];
-            }
-            $rowStatus = strtoupper(trim((string)($r['status'] ?? '')));
-            if (!empty($r['has_fs']) || in_array($rowStatus, ['FS 1', 'FS'], true)) {
-                $grouped[$teamKey]['has_fs'] = true;
-            }
-            $sid = (int)($r['skater_id'] ?? 0);
-            if ($sid <= 0 || empty($grouped[$teamKey]['_seen_skaters'][$sid])) {
-                if ($sid > 0) $grouped[$teamKey]['_seen_skaters'][$sid] = true;
-                $grouped[$teamKey]['members'][] = [
-                    'name'      => $r['skater_name'] ?? '-',
-                    'bib'       => $r['bib_number'] ?? '-',
-                    'club_id'   => (int)($r['club_id'] ?? 0),
-                    'club_name' => trim((string)($r['club_name'] ?? '')) ?: '-',
-                ];
-            }
+            $bucketsByHeat[$hKey][] = $r;
         }
-        $out = array_values($grouped);
-        foreach ($out as &$g) {
-            unset($g['_seen_skaters']);
-            $g['is_team_grouped'] = true;
-            $g = array_merge($g, self::detectTeamClubMix($g['members']));
+
+        $out = [];
+        foreach ($bucketsByHeat as $hKey => $heatRows) {
+            $sampleDist = trim((string)($heatRows[0]['distance_name'] ?? $fallbackDistance));
+            $canUseQuotaSplit = ($sampleDist !== '' && self::classifyDistance($sampleDist) !== null);
+
+            if ($canUseQuotaSplit) {
+                $groups = self::groupEntriesByTeam($heatRows, $quotas);
+                foreach ($groups as $gInfo) {
+                    $members = $gInfo['members'];
+                    if (empty($members)) continue;
+                    $rep = $members[0];
+                    $rep['members'] = [];
+                    $seen = [];
+                    $hasFs = false;
+                    foreach ($members as $mr) {
+                        $rowStatus = strtoupper(trim((string)($mr['status'] ?? '')));
+                        if (!empty($mr['has_fs']) || in_array($rowStatus, ['FS 1', 'FS'], true)) {
+                            $hasFs = true;
+                        }
+                        $sid = (int)($mr['skater_id'] ?? 0);
+                        if ($sid <= 0 || empty($seen[$sid])) {
+                            if ($sid > 0) $seen[$sid] = true;
+                            $rep['members'][] = [
+                                'name'      => $mr['skater_name'] ?? '-',
+                                'bib'       => $mr['bib_number'] ?? '-',
+                                'club_id'   => (int)($mr['club_id'] ?? 0),
+                                'club_name' => trim((string)($mr['club_name'] ?? '')) ?: '-',
+                            ];
+                        }
+                    }
+                    if ($hasFs) {
+                        $rep['has_fs'] = true;
+                    }
+                    $rep['is_team_grouped'] = true;
+                    $out[] = array_merge($rep, self::detectTeamClubMix($rep['members']));
+                }
+                continue;
+            }
+
+            $grouped = [];
+            foreach ($heatRows as $r) {
+                $tgId = trim((string)($r['team_group_id'] ?? ''));
+                $heatPart = $includeHeatInKey ? ($hKey . '|') : '';
+                if ($tgId !== '') {
+                    $teamKey = $heatPart . 'tg:' . $tgId;
+                } else {
+                    $tName = mb_strtolower(trim((string)($r['team_name'] ?? '')));
+                    $cId = (int)($r['club_id'] ?? 0);
+                    $cName = mb_strtolower(trim((string)($r['club_name'] ?? '')));
+                    $clubPart = $cId > 0 ? ('c' . $cId) : $cName;
+                    $teamKey = $heatPart . ($tName !== ''
+                        ? ('name:' . $tName)
+                        : ($clubPart . '|' . ($cName !== '' ? $cName : (string)($r['bib_number'] ?? $r['skater_id'] ?? ''))));
+                }
+                if (!isset($grouped[$teamKey])) {
+                    $grouped[$teamKey] = $r;
+                    $grouped[$teamKey]['members'] = [];
+                    $grouped[$teamKey]['_seen_skaters'] = [];
+                }
+                $rowStatus = strtoupper(trim((string)($r['status'] ?? '')));
+                if (!empty($r['has_fs']) || in_array($rowStatus, ['FS 1', 'FS'], true)) {
+                    $grouped[$teamKey]['has_fs'] = true;
+                }
+                $sid = (int)($r['skater_id'] ?? 0);
+                if ($sid <= 0 || empty($grouped[$teamKey]['_seen_skaters'][$sid])) {
+                    if ($sid > 0) $grouped[$teamKey]['_seen_skaters'][$sid] = true;
+                    $grouped[$teamKey]['members'][] = [
+                        'name'      => $r['skater_name'] ?? '-',
+                        'bib'       => $r['bib_number'] ?? '-',
+                        'club_id'   => (int)($r['club_id'] ?? 0),
+                        'club_name' => trim((string)($r['club_name'] ?? '')) ?: '-',
+                    ];
+                }
+            }
+            foreach ($grouped as $g) {
+                unset($g['_seen_skaters']);
+                $g['is_team_grouped'] = true;
+                $out[] = array_merge($g, self::detectTeamClubMix($g['members']));
+            }
         }
         return $out;
+    }
+
+    /**
+     * Ambil daftar skater_id anggota satu regu pada kelas/babak/heat tertentu sesuai pengelompokan resmi UI & Race Book.
+     *
+     * @return int[]
+     */
+    public static function resolveTeamPeerSkaterIds(
+        \PDO $db,
+        int $eventId,
+        int $classId,
+        string $round,
+        string $heatName,
+        int $skaterId,
+        ?array $quotas = null
+    ): array {
+        if ($eventId <= 0 || $classId <= 0 || $skaterId <= 0) {
+            return $skaterId > 0 ? [$skaterId] : [];
+        }
+        $quotas = $quotas ?? self::getEventQuotas($db, $eventId);
+
+        $rows = [];
+        try {
+            $stmt = $db->prepare("
+                SELECT e.id as entry_id, p.race_class_id, p.skater_id,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                       c.club_name, e.team_name, e.team_group_id, e.team_role, e.created_at,
+                       d.distance_name
+                FROM roll_pelotons p
+                JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                JOIN roll_skaters s ON p.skater_id = s.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
+                LEFT JOIN roll_event_details ed ON p.race_class_id = ed.id
+                LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+                WHERE p.event_id = ? AND p.race_class_id = ? AND p.heat_name = ? AND p.round = ?
+                ORDER BY p.start_grid ASC, e.id ASC
+            ");
+            $stmt->execute([$eventId, $classId, $heatName, $round]);
+            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            $stmt = $db->prepare("
+                SELECT e.id as entry_id, p.race_class_id, p.skater_id,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                       c.club_name, e.team_name, '' as team_group_id, '' as team_role, e.created_at,
+                       d.distance_name
+                FROM roll_pelotons p
+                JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                JOIN roll_skaters s ON p.skater_id = s.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
+                LEFT JOIN roll_event_details ed ON p.race_class_id = ed.id
+                LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+                WHERE p.event_id = ? AND p.race_class_id = ? AND p.heat_name = ? AND p.round = ?
+                ORDER BY p.start_grid ASC, e.id ASC
+            ");
+            $stmt->execute([$eventId, $classId, $heatName, $round]);
+            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        }
+
+        foreach (self::groupEntriesByTeam($rows, $quotas) as $tg) {
+            $memberIds = array_values(array_unique(array_filter(array_map('intval', array_column($tg['members'], 'skater_id')))));
+            if (in_array($skaterId, $memberIds, true)) {
+                return $memberIds;
+            }
+        }
+        return [$skaterId];
     }
 
     /**

@@ -348,7 +348,7 @@ $sponsors = !empty($event['sponsor_logos']) ? json_decode($event['sponsor_logos'
                                         </tr>
                                     <?php else:
                                             $finalList = $isRelay
-                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true)
+                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true, null, (string)($classInfo['distance_name'] ?? ''))
                                                 : $results;
 
                                         $globalRank = 0;

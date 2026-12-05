@@ -33,6 +33,43 @@ class RollResultController extends Controller {
         $migrated = true;
     }
 
+    /**
+     * Ambil baris target roll_event_results untuk seluruh anggota satu regu yang sama dengan $skaterId.
+     */
+    private function resolveTeamMemberResults(\PDO $db, int $eventId, int $classId, string $round, string $heatName, int $skaterId, ?array $quotas = null): array {
+        $peerIds = \App\Helpers\RollTeamHelper::resolveTeamPeerSkaterIds($db, $eventId, $classId, $round, $heatName, $skaterId, $quotas);
+        if (empty($peerIds)) {
+            $peerIds = [$skaterId];
+        }
+        $placeholders = implode(',', array_fill(0, count($peerIds), '?'));
+        $stmtRes = $db->prepare("
+            SELECT id as result_id, skater_id, status as cur_status, rank as cur_rank, point as cur_point
+            FROM roll_event_results
+            WHERE event_id = ? AND race_class_id = ? AND heat_name = ? AND round = ? AND skater_id IN ($placeholders)
+            ORDER BY id DESC
+        ");
+        $stmtRes->execute(array_merge([$eventId, $classId, $heatName, $round], $peerIds));
+        $bySkater = [];
+        foreach ($stmtRes->fetchAll(PDO::FETCH_ASSOC) as $rr) {
+            $sid = (int)$rr['skater_id'];
+            if (!isset($bySkater[$sid])) {
+                $bySkater[$sid] = $rr;
+            }
+        }
+        $members = [];
+        foreach ($peerIds as $sid) {
+            $row = $bySkater[$sid] ?? [];
+            $members[] = [
+                'skater_id'  => $sid,
+                'result_id'  => $row['result_id'] ?? null,
+                'cur_status' => $row['cur_status'] ?? 'OK',
+                'cur_rank'   => $row['cur_rank'] ?? null,
+                'cur_point'  => $row['cur_point'] ?? null,
+            ];
+        }
+        return $members;
+    }
+
     public function index() {
         $db = Database::getInstance()->getConnection();
         $this->ensureSchema($db);
@@ -157,7 +194,7 @@ class RollResultController extends Controller {
             } elseif (strpos($dn, 'ptp') !== false || strpos($dn, 'point') !== false) {
                 $raceFormat = 'PTP';
             }
-            $isRelay = stripos($raceInfo['distance_name'] ?? '', 'Relay') !== false || stripos($raceInfo['distance_name'] ?? '', 'Pair') !== false;
+            $isRelay = (\App\Helpers\RollTeamHelper::classifyDistance((string)($raceInfo['distance_name'] ?? '')) !== null);
 
             if ($raceFormat === 'ELIMINASI') {
                 $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN '99:99.999' ELSE r.time END ASC, p.start_grid ASC";
@@ -168,7 +205,7 @@ class RollResultController extends Controller {
             $raw_results = [];
             try {
                 $stmtRes = $db->prepare("
-                    SELECT r.id as result_id, p.skater_id, s.skater_name, c.club_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi, p.start_grid, e.bib_number,
+                    SELECT r.id as result_id, p.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id, s.skater_name, c.club_name, s.asal_sekolah, s.kota_kabupaten, s.provinsi, p.start_grid, e.bib_number,
                            r.time, r.rank, r.point, COALESCE(r.status, 'OK') as status, COALESCE(r.is_official, 0) as is_official,
                            p.heat_name, e.id as entry_id, e.team_name, e.team_group_id, e.team_role, e.created_at, p.race_class_id, r.print_round_name
                     FROM roll_pelotons p
@@ -184,9 +221,9 @@ class RollResultController extends Controller {
             } catch (\Exception $e) {
                 // Defensive fallback jika kolom puspernas belum ada
                 $stmtRes = $db->prepare("
-                    SELECT r.id as result_id, p.skater_id, s.skater_name, c.club_name, '' as asal_sekolah, '' as kota_kabupaten, '' as provinsi, p.start_grid, e.bib_number,
+                    SELECT r.id as result_id, p.skater_id, s.club_id as club_id, s.skater_name, c.club_name, '' as asal_sekolah, '' as kota_kabupaten, '' as provinsi, p.start_grid, e.bib_number,
                            r.time, r.rank, r.point, COALESCE(r.status, 'OK') as status, 0 as is_official,
-                           p.heat_name, e.team_name, p.race_class_id, '' as print_round_name
+                           p.heat_name, e.id as entry_id, e.team_name, p.race_class_id, '' as print_round_name
                     FROM roll_pelotons p
                     JOIN roll_skaters s ON p.skater_id = s.id
                     LEFT JOIN roll_clubs c ON s.club_id = c.id
@@ -279,6 +316,8 @@ class RollResultController extends Controller {
             }
         }
 
+        $teamQuotas = ($eventId > 0) ? \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId) : \App\Helpers\RollTeamHelper::getDefaultQuotas();
+
         return $this->view('roll/admin/results/index', [
             'classes' => $classes,
             'heatsData' => $heatsData,
@@ -296,7 +335,8 @@ class RollResultController extends Controller {
             'structural_round_name' => $current_round_name ?? 'Kualifikasi',
             'current_round_name' => $print_round_name,
             'prevFSSkaters' => $prevFSSkaters,
-            'eventSchedConfig' => $eventSchedConfig
+            'eventSchedConfig' => $eventSchedConfig,
+            'teamQuotas' => $teamQuotas,
         ]);
     }
 
@@ -369,10 +409,11 @@ class RollResultController extends Controller {
                     
                     $skater_ids = $_POST['skater_id'] ?? [];
                     
-                    // Cek apakah lomba ini Relay
+                    // Cek apakah lomba ini beregu (Relay / Pair / TTT)
                     $stmtC = $db->prepare("SELECT d.distance_name FROM roll_event_details ed LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id WHERE ed.id = ?");
                     $stmtC->execute([$filter_class_id]);
-                    $isRelay = stripos($stmtC->fetchColumn() ?: '', 'Relay') !== false;
+                    $isRelay = (\App\Helpers\RollTeamHelper::classifyDistance((string)($stmtC->fetchColumn() ?: '')) !== null);
+                    $teamQuotasSave = $isRelay ? \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId) : [];
 
                     // Group rows by heat_name
                     $heatsGrouped = [];
@@ -449,25 +490,7 @@ class RollResultController extends Controller {
                             
                             $membersToProcess = [];
                             if ($isRelay) {
-                                // Cari anggota tim lainnya berdasarkan logika yang sama dengan UI (team_name -> club_name -> bib_number)
-                                $stmtTeam = $db->prepare("
-                                    SELECT p.skater_id, r.id as result_id
-                                    FROM roll_pelotons p
-                                    JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
-                                    JOIN roll_skaters s ON p.skater_id = s.id
-                                    LEFT JOIN roll_clubs c ON s.club_id = c.id
-                                    LEFT JOIN roll_event_results r ON p.skater_id = r.skater_id AND p.race_class_id = r.race_class_id AND p.event_id = r.event_id AND p.heat_name = r.heat_name AND p.round = r.round
-                                    WHERE p.event_id = ? AND p.race_class_id = ? AND p.heat_name = ? AND p.round = ?
-                                      AND COALESCE(NULLIF(e.team_name, ''), c.club_name, e.bib_number) = (
-                                          SELECT COALESCE(NULLIF(e2.team_name, ''), c2.club_name, e2.bib_number)
-                                          FROM roll_entries e2
-                                          JOIN roll_skaters s2 ON e2.skater_id = s2.id
-                                          LEFT JOIN roll_clubs c2 ON s2.club_id = c2.id
-                                          WHERE e2.skater_id = ? AND e2.race_class_id = ?
-                                      )
-                                ");
-                                $stmtTeam->execute([$eventId, $row['race_class_id'], $row['heat_name'], $structural_round, $row['skater_id'], $row['race_class_id']]);
-                                $membersToProcess = $stmtTeam->fetchAll(PDO::FETCH_ASSOC);
+                                $membersToProcess = $this->resolveTeamMemberResults($db, (int)$eventId, (int)$row['race_class_id'], (string)$structural_round, (string)$row['heat_name'], (int)$row['skater_id'], $teamQuotasSave);
                             } else {
                                 $membersToProcess = [['skater_id' => $row['skater_id'], 'result_id' => $row['result_id']]];
                             }
@@ -843,7 +866,7 @@ class RollResultController extends Controller {
             $filenameLabel = $raceLabel . " - " . $round;
             $safeFilename = preg_replace('/[^A-Za-z0-9_]/', '_', str_replace(' ', '_', $filenameLabel));
             
-            $isRelay = stripos($raceInfo['distance_name'] ?? '', 'Relay') !== false || stripos($raceInfo['distance_name'] ?? '', 'Pair') !== false;
+            $isRelay = (\App\Helpers\RollTeamHelper::classifyDistance((string)($raceInfo['distance_name'] ?? '')) !== null);
             
             $dn = strtolower($raceInfo['distance_name'] ?? '');
             $raceFormat = 'DTT';
@@ -856,11 +879,13 @@ class RollResultController extends Controller {
             $orderBy = \App\Helpers\RollMedalHelper::buildResultOrderBy($raceFormat, false, false);
             
             $stmt = $db->prepare("
-                SELECT p.skater_id, e.bib_number, p.heat_name, p.start_grid, s.skater_name, r.time, r.rank, r.point, COALESCE(r.status, 'OK') as status, e.team_name, c.club_name
+                SELECT p.skater_id, e.id as entry_id, p.race_class_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                       e.bib_number, p.heat_name, p.start_grid, s.skater_name, r.time, r.rank, r.point, COALESCE(r.status, 'OK') as status,
+                       e.team_name, e.team_group_id, e.team_role, e.created_at, c.club_name
                 FROM roll_pelotons p
                 JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
                 JOIN roll_skaters s ON p.skater_id = s.id
-                LEFT JOIN roll_clubs c ON s.club_id = c.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                 LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
                 WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
                 $orderBy
@@ -887,23 +912,22 @@ class RollResultController extends Controller {
             fputcsv($output, ['BIB', 'TIME', 'HEAT', 'NAME']);
             
             if ($isRelay) {
-                $grouped = [];
+                $teamQuotasCsv = \App\Helpers\RollTeamHelper::getEventQuotas($db, (int)$eventId);
+                $byHeat = [];
                 foreach ($rows as $row) {
-                    $teamKey = $row['heat_name'] . '_' . ($row['team_name'] ?: $row['club_name'] ?: 'Regu '.$row['bib_number']);
-                    if (!isset($grouped[$teamKey])) {
-                        $grouped[$teamKey] = [
-                            'bib_number' => $row['bib_number'],
-                            'time' => $row['time'],
-                            'heat_name' => $row['heat_name'],
-                            'team_name' => $row['team_name'] ?: $row['club_name'] ?: 'Tim',
-                            'members' => []
-                        ];
-                    }
-                    $grouped[$teamKey]['members'][] = $row['skater_name'];
+                    $row['distance_name'] = $raceInfo['distance_name'] ?? '';
+                    $byHeat[(string)($row['heat_name'] ?? '')][] = $row;
                 }
-                foreach ($grouped as $g) {
-                    $nameStr = "TIM " . strtoupper($g['team_name']) . " (" . implode(", ", $g['members']) . ")";
-                    fputcsv($output, [$g['bib_number'], $g['time'] ?? '', $g['heat_name'], $nameStr]);
+                foreach ($byHeat as $heatNameCsv => $heatRows) {
+                    foreach (\App\Helpers\RollTeamHelper::groupEntriesByTeam($heatRows, $teamQuotasCsv) as $tg) {
+                        $firstM = $tg['members'][0] ?? [];
+                        $teamLabel = !empty($tg['display_name']) && $tg['display_name'] !== 'Tanpa Tim'
+                            ? $tg['display_name']
+                            : ($firstM['club_name'] ?? 'Tim');
+                        $memberNames = array_map(static fn($m) => $m['skater_name'] ?? '', $tg['members']);
+                        $nameStr = "TIM " . strtoupper((string)$teamLabel) . " (" . implode(", ", $memberNames) . ")";
+                        fputcsv($output, [$firstM['bib_number'] ?? '', $firstM['time'] ?? '', $heatNameCsv, $nameStr]);
+                    }
                 }
             } else {
                 foreach ($rows as $row) {
@@ -927,7 +951,7 @@ class RollResultController extends Controller {
                 $stmtC = $db->prepare("SELECT d.distance_name FROM roll_event_details ed LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id WHERE ed.id = ?");
                 $stmtC->execute([$classId]);
                 $distName = $stmtC->fetchColumn() ?: '';
-                $isRelay = stripos($distName, 'Relay') !== false || stripos($distName, 'Pair') !== false;
+                $isRelay = (\App\Helpers\RollTeamHelper::classifyDistance((string)$distName) !== null);
 
                 $file = fopen($_FILES['csv_backup']['tmp_name'], 'r');
                 
@@ -986,17 +1010,7 @@ class RollResultController extends Controller {
                                 
                                 $membersToProcess = [];
                                 if ($isRelay) {
-                                    $stmtTeam = $db->prepare("
-                                        SELECT p.skater_id, r.id as result_id
-                                        FROM roll_pelotons p
-                                        JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
-                                        LEFT JOIN roll_event_results r ON p.skater_id = r.skater_id AND p.race_class_id = r.race_class_id AND p.event_id = r.event_id AND p.heat_name = r.heat_name AND p.round = r.round
-                                        WHERE p.event_id = ? AND p.race_class_id = ? AND p.heat_name = ? AND p.round = ?
-                                          AND (e.team_name = (SELECT team_name FROM roll_entries WHERE skater_id = ? AND race_class_id = ?) 
-                                               OR e.bib_number = (SELECT bib_number FROM roll_entries WHERE skater_id = ? AND race_class_id = ?))
-                                    ");
-                                    $stmtTeam->execute([$eventId, $classId, $heat, $round, $skaterId, $classId, $skaterId, $classId]);
-                                    $membersToProcess = $stmtTeam->fetchAll(PDO::FETCH_ASSOC);
+                                    $membersToProcess = $this->resolveTeamMemberResults($db, (int)$eventId, (int)$classId, (string)$round, (string)$heat, (int)$skaterId);
                                 } else {
                                     $stmtR = $db->prepare("SELECT id FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ? ORDER BY (heat_name = ?) DESC, id DESC LIMIT 1");
                                     $stmtR->execute([$eventId, $classId, $skaterId, $round, $heat]);
@@ -1167,25 +1181,7 @@ class RollResultController extends Controller {
 
                         $membersToProcess = [];
                         if ($isRelay) {
-                            $stmtTeam = $db->prepare("
-                                SELECT p.skater_id, r.id as result_id, r.status as cur_status, r.rank as cur_rank, r.point as cur_point
-                                FROM roll_pelotons p
-                                JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
-                                JOIN roll_skaters s ON p.skater_id = s.id
-                                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(e.club_id, 0), s.club_id) = c.id
-                                LEFT JOIN roll_event_results r ON p.skater_id = r.skater_id AND p.race_class_id = r.race_class_id AND p.event_id = r.event_id AND p.heat_name = r.heat_name AND p.round = r.round
-                                WHERE p.event_id = ? AND p.race_class_id = ? AND p.heat_name = ? AND p.round = ?
-                                  AND COALESCE(NULLIF(e.team_group_id, ''), NULLIF(e.team_name, ''), c.club_name, e.bib_number) = (
-                                      SELECT COALESCE(NULLIF(e2.team_group_id, ''), NULLIF(e2.team_name, ''), c2.club_name, e2.bib_number)
-                                      FROM roll_entries e2
-                                      JOIN roll_skaters s2 ON e2.skater_id = s2.id
-                                      LEFT JOIN roll_clubs c2 ON COALESCE(NULLIF(e2.club_id, 0), s2.club_id) = c2.id
-                                      WHERE e2.skater_id = ? AND e2.race_class_id = ? AND e2.event_id = ?
-                                      LIMIT 1
-                                  )
-                            ");
-                            $stmtTeam->execute([$eventId, $classId, $heat, $round, $skaterId, $classId, $eventId]);
-                            $membersToProcess = $stmtTeam->fetchAll(PDO::FETCH_ASSOC);
+                            $membersToProcess = $this->resolveTeamMemberResults($db, (int)$eventId, (int)$classId, (string)$round, (string)$heat, (int)$skaterId);
                         } else {
                             $stmtR = $db->prepare("SELECT id as result_id, status as cur_status, rank as cur_rank, point as cur_point FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round = ? ORDER BY (heat_name = ?) DESC, id DESC LIMIT 1");
                             $stmtR->execute([$eventId, $classId, $skaterId, $round, $heat]);
