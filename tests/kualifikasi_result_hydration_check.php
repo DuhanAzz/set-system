@@ -212,4 +212,24 @@ $recoveredFull = RollMedalHelper::hydratePelotonResults($pdoFull, 5, 368, 'Kuali
 assert(count($recoveredFull) === 3, 'Hydration recovers 918 from roll_event_results into Kualifikasi');
 assert((int)$recoveredFull[1]['skater_id'] === 918 && $recoveredFull[1]['bib_number'] === '918' && $recoveredFull[1]['club_name'] === 'MEDAN INLINE SKATE', '918 retains bib, club_name, and ranks #2 overall by time 00.50.350');
 
-echo "ALL KUALIFIKASI HYDRATION CHECKS PASSED (10 assertions)\n";
+// Pastikan mode=racebook pada Kualifikasi juga memulihkan 918 dan menjaga urutan Heat 1 -> Heat 2
+$orderRb = RollMedalHelper::buildResultOrderBy('STANDARD', true, false);
+$stmtRb = $pdoFull->prepare("
+    SELECT r.id as result_id, p.skater_id, e.club_id, e.id as entry_id, e.race_class_id, e.bib_number,
+           e.team_name, e.team_group_id, e.team_role, e.created_at,
+           s.skater_name, s.gender, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+           c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name,
+           p.heat_name, p.start_grid, r.rank as heat_rank, r.rank, r.point, r.time, r.status, r.is_official, r.round, r.print_round_name
+    FROM roll_pelotons p
+    JOIN roll_skaters s ON p.skater_id = s.id
+    JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+    LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
+    LEFT JOIN roll_event_results r ON p.skater_id = r.skater_id AND p.race_class_id = r.race_class_id AND p.event_id = r.event_id AND p.heat_name = r.heat_name AND p.round = r.round
+    WHERE p.event_id = 5 AND p.race_class_id = 368 AND p.round = 'Kualifikasi'
+    $orderRb
+");
+$stmtRb->execute();
+$recoveredRb = RollMedalHelper::hydratePelotonResults($pdoFull, 5, 368, 'Kualifikasi', $stmtRb->fetchAll(PDO::FETCH_ASSOC), 'STANDARD', true, false);
+assert(count($recoveredRb) === 3 && (int)$recoveredRb[2]['skater_id'] === 918 && $recoveredRb[2]['heat_name'] === 'Heat 2', 'Racebook mode recovers 918 into Heat 2 cleanly');
+
+echo "ALL KUALIFIKASI HYDRATION CHECKS PASSED (11 assertions)\n";

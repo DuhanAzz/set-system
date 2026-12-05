@@ -414,9 +414,18 @@ class RollMedalHelper {
             $changed = true;
         }
 
-        if ($changed && !$isRaceBook) {
+        if ($changed) {
             $fmt = strtoupper(trim($raceFormat));
-            usort($rows, static function (array $a, array $b) use ($fmt, $isPerHeat): int {
+            usort($rows, static function (array $a, array $b) use ($fmt, $isPerHeat, $isRaceBook): int {
+                if ($isRaceBook) {
+                    $ha = self::parseHeatNum($a['heat_name'] ?? '');
+                    $hb = self::parseHeatNum($b['heat_name'] ?? '');
+                    if ($ha !== $hb) return $ha <=> $hb;
+                    $hc = strcmp((string)($a['heat_name'] ?? ''), (string)($b['heat_name'] ?? ''));
+                    if ($hc !== 0) return $hc;
+                    return ((int)($a['start_grid'] ?? 9999)) <=> ((int)($b['start_grid'] ?? 9999));
+                }
+
                 if ($isPerHeat) {
                     $ha = self::parseHeatNum($a['heat_name'] ?? '');
                     $hb = self::parseHeatNum($b['heat_name'] ?? '');
