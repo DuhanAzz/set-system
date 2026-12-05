@@ -313,9 +313,9 @@ class HomeController extends Controller {
         $round = $_GET['round'] ?? (!empty($webModes) ? array_key_first($webModes) : end($available_rounds));
         
         // Mode: 'all', 'per_heat', 'racebook'
+        $roundCfg = $webModes[$round] ?? [];
         $mode = $_GET['mode'] ?? '';
         if (empty($mode)) {
-            $roundCfg = $webModes[$round] ?? [];
             if (!empty($roundCfg['result_mode'])) {
                 $mode = $roundCfg['result_mode'];
             } elseif (!empty($roundCfg['show_racebook'])) {
@@ -323,6 +323,16 @@ class HomeController extends Controller {
             } else {
                 $mode = 'all';
             }
+        }
+
+        // Mode tampilan Relay Mix: pakai parameter URL bila ada, else ikuti setting Publish Admin ('combined' | 'split')
+        $mixModeParam = $_GET['mix_mode'] ?? '';
+        if (in_array($mixModeParam, ['combined', 'split'], true)) {
+            $mixMode = $mixModeParam;
+        } elseif (!empty($roundCfg['mix_mode']) && in_array($roundCfg['mix_mode'], ['combined', 'split'], true)) {
+            $mixMode = $roundCfg['mix_mode'];
+        } else {
+            $mixMode = 'combined';
         }
 
         $isRaceBook = ($mode === 'racebook');
@@ -429,6 +439,7 @@ class HomeController extends Controller {
             'eventId' => $eventId,
             'round' => $round,
             'mode' => $mode,
+            'mixMode' => $mixMode,
             'raceFormat' => $raceFormat,
             'isRaceBook' => $isRaceBook,
             'isPerHeat' => $isPerHeat,

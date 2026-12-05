@@ -150,10 +150,14 @@
                         <!-- KOLOM BARU: LIVE WEB & RACE BOOK -->
                         <td class="px-6 py-4" id="web_col_<?= $c['id'] ?>">
                             <div class="flex flex-col gap-2.5">
-                                <?php foreach ($c['available_rounds'] as $roundName): 
+                                <?php
+                                    $isTeamPublishClass = (\App\Helpers\RollTeamHelper::classifyDistance((string)($c['distance_name'] ?? '')) !== null);
+                                    foreach ($c['available_rounds'] as $roundName): 
                                     $modeCfg = $c['web_modes'][$roundName] ?? [];
                                     $resMode = $modeCfg['result_mode'] ?? '';
                                     $showRb = !empty($modeCfg['show_racebook']);
+                                    $mixModeCfg = (($modeCfg['mix_mode'] ?? 'combined') === 'split') ? 'split' : 'combined';
+                                    $mixQuerySuffix = ($isTeamPublishClass && $mixModeCfg === 'split') ? '&mix_mode=split' : '';
                                 ?>
                                     <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 shadow-sm flex flex-col gap-2">
                                         <div class="flex items-center justify-between border-b border-slate-200/60 pb-1.5">
@@ -162,20 +166,20 @@
                                             </span>
                                             <div class="flex items-center gap-1.5">
                                                 <?php if ($resMode): ?>
-                                                    <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=<?= urlencode($resMode) ?>" target="_blank" class="px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded text-[9px] font-black uppercase tracking-wider transition inline-flex items-center gap-1 shadow-xs" title="Preview Hasil Web">
+                                                    <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=<?= urlencode($resMode) . $mixQuerySuffix ?>" target="_blank" class="px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded text-[9px] font-black uppercase tracking-wider transition inline-flex items-center gap-1 shadow-xs" title="Preview Hasil Web">
                                                         <span>👁️</span> Hasil
                                                     </a>
                                                 <?php endif; ?>
                                                 <?php if ($showRb): ?>
-                                                    <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=racebook" target="_blank" class="px-2 py-0.5 bg-purple-100 hover:bg-purple-200 text-purple-800 rounded text-[9px] font-black uppercase tracking-wider transition inline-flex items-center gap-1 shadow-xs" title="Preview Race Book">
+                                                    <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=racebook<?= $mixQuerySuffix ?>" target="_blank" class="px-2 py-0.5 bg-purple-100 hover:bg-purple-200 text-purple-800 rounded text-[9px] font-black uppercase tracking-wider transition inline-flex items-center gap-1 shadow-xs" title="Preview Race Book">
                                                         <span>👁️</span> RaceBook
                                                     </a>
                                                 <?php endif; ?>
                                             </div>
                                         </div>
 
-                                        <!-- Kontrol Mode Hasil & Race Book -->
-                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                                        <!-- Kontrol Mode Hasil, Race Book & Tampilan Mix -->
+                                        <div class="grid grid-cols-1 <?= $isTeamPublishClass ? 'sm:grid-cols-3' : 'sm:grid-cols-2' ?> gap-2 pt-0.5">
                                             <!-- Dropdown Hasil Lomba -->
                                             <div>
                                                 <label class="block text-[8px] font-black uppercase text-slate-400 mb-0.5 tracking-wider">Mode Hasil</label>
@@ -185,6 +189,16 @@
                                                     <option value="per_heat" <?= $resMode === 'per_heat' ? 'selected' : '' ?>>🖨️ Per Heat</option>
                                                 </select>
                                             </div>
+
+                                            <?php if ($isTeamPublishClass): ?>
+                                            <div>
+                                                <label class="block text-[8px] font-black uppercase text-slate-400 mb-0.5 tracking-wider">Tampilan Mix</label>
+                                                <select onchange="updateWebMode(<?= $c['id'] ?>, '<?= htmlspecialchars($roundName, ENT_QUOTES) ?>', 'mix_mode', this.value)" class="w-full text-[10px] font-black rounded-lg border-slate-200 bg-white py-1 px-2 focus:ring-1 focus:ring-amber-500 cursor-pointer <?= $mixModeCfg === 'split' ? 'text-amber-700 border-amber-300 bg-amber-50/60' : 'text-slate-700' ?>">
+                                                    <option value="combined" <?= $mixModeCfg === 'combined' ? 'selected' : '' ?>>🔗 Jadi 1</option>
+                                                    <option value="split" <?= $mixModeCfg === 'split' ? 'selected' : '' ?>>✂️ Dipisah</option>
+                                                </select>
+                                            </div>
+                                            <?php endif; ?>
 
                                             <!-- Toggle Race Book -->
                                             <div>

@@ -572,8 +572,8 @@ class RollResultController extends Controller {
             if ($_POST['action'] === 'toggle_web_mode') {
                 $classId = (int)($_POST['class_id'] ?? 0);
                 $round = trim($_POST['round'] ?? 'Kualifikasi');
-                $field = $_POST['field'] ?? ''; // 'result_mode' or 'show_racebook'
-                $value = $_POST['value'] ?? ''; // for result_mode: 'all', 'per_heat', or ''; for show_racebook: 1 or 0
+                $field = $_POST['field'] ?? ''; // 'result_mode', 'show_racebook', or 'mix_mode'
+                $value = $_POST['value'] ?? '';
                 
                 try {
                     try {
@@ -590,7 +590,8 @@ class RollResultController extends Controller {
                     if (!isset($currModes[$round])) {
                         $currModes[$round] = [
                             'result_mode' => '',
-                            'show_racebook' => 0
+                            'show_racebook' => 0,
+                            'mix_mode' => 'combined',
                         ];
                     }
                     
@@ -598,18 +599,31 @@ class RollResultController extends Controller {
                         $currModes[$round]['result_mode'] = in_array($value, ['all', 'per_heat']) ? $value : '';
                     } elseif ($field === 'show_racebook') {
                         $currModes[$round]['show_racebook'] = !empty($value) ? 1 : 0;
+                    } elseif ($field === 'mix_mode') {
+                        $currModes[$round]['mix_mode'] = ($value === 'split') ? 'split' : 'combined';
                     }
                     
-                    // Jika round ini tidak memiliki mode aktif apapun, hapus kuncinya agar JSON bersih
-                    if (empty($currModes[$round]['result_mode']) && empty($currModes[$round]['show_racebook'])) {
+                    // Hapus kunci round hanya bila seluruh pengaturan kembali ke default kosong
+                    if (
+                        empty($currModes[$round]['result_mode'])
+                        && empty($currModes[$round]['show_racebook'])
+                        && (($currModes[$round]['mix_mode'] ?? 'combined') === 'combined')
+                    ) {
                         unset($currModes[$round]);
                     }
                     
                     $jsonModes = !empty($currModes) ? json_encode($currModes) : null;
                     
-                    // Cek jika ada mode aktif, otomatis published
+                    // Auto-publish hanya jika ada tampilan hasil / Race Book yang diaktifkan
+                    $hasPublicOutput = false;
+                    foreach ($currModes as $mCfg) {
+                        if (!empty($mCfg['result_mode']) || !empty($mCfg['show_racebook'])) {
+                            $hasPublicOutput = true;
+                            break;
+                        }
+                    }
                     $newStatus = $row['result_status'] ?? 'Draft';
-                    if (!empty($currModes) && $newStatus === 'Draft') {
+                    if ($hasPublicOutput && $newStatus === 'Draft') {
                         $newStatus = 'Published';
                     }
                     

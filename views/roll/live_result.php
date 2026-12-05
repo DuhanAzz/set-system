@@ -156,9 +156,11 @@ $siteDesc     = $s['site_description'] ?? 'Platform manajemen lomba sepatu roda 
                             </h2>
                             <div class="flex items-center gap-2 flex-wrap justify-end">
                                 <?php if (!empty($c['web_modes'])): ?>
-                                    <?php foreach ($c['web_modes'] as $roundName => $wConfig): ?>
+                                    <?php foreach ($c['web_modes'] as $roundName => $wConfig):
+                                        $mixSuffix = (($wConfig['mix_mode'] ?? 'combined') === 'split') ? '&mix_mode=split' : '';
+                                    ?>
                                         <?php if (!empty($wConfig['show_racebook'])): ?>
-                                            <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=racebook" class="px-3 py-1.5 bg-emerald-500/20 text-emerald-400 rounded-lg text-[10px] font-bold uppercase tracking-widest hover:bg-emerald-500 hover:text-white transition-all flex items-center gap-1.5 whitespace-nowrap border border-emerald-500/30 shadow-sm">
+                                            <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=racebook<?= $mixSuffix ?>" class="px-3 py-1.5 bg-emerald-500/20 text-emerald-400 rounded-lg text-[10px] font-bold uppercase tracking-widest hover:bg-emerald-500 hover:text-white transition-all flex items-center gap-1.5 whitespace-nowrap border border-emerald-500/30 shadow-sm">
                                                 <span>📖</span> Race Book: <?= htmlspecialchars($roundName) ?>
                                             </a>
                                         <?php endif; ?>
@@ -167,7 +169,7 @@ $siteDesc     = $s['site_description'] ?? 'Platform manajemen lomba sepatu roda 
                                                 $resMode = $wConfig['result_mode'];
                                                 $modeBadge = ($resMode === 'per_heat') ? 'Per Heat' : 'All Heat';
                                             ?>
-                                            <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=<?= urlencode($resMode) ?>" class="px-3 py-1.5 bg-gradient-to-r from-orange-500 to-amber-500 text-white rounded-lg text-[10px] font-black uppercase tracking-widest hover:from-orange-600 hover:to-amber-600 transition-all flex items-center gap-1.5 whitespace-nowrap shadow-md shadow-orange-500/20">
+                                            <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=<?= urlencode($resMode) . $mixSuffix ?>" class="px-3 py-1.5 bg-gradient-to-r from-orange-500 to-amber-500 text-white rounded-lg text-[10px] font-black uppercase tracking-widest hover:from-orange-600 hover:to-amber-600 transition-all flex items-center gap-1.5 whitespace-nowrap shadow-md shadow-orange-500/20">
                                                 <span>⚡</span> Hasil <?= htmlspecialchars($roundName) ?> <span class="text-[9px] opacity-80 font-normal">(<?= $modeBadge ?>)</span>
                                             </a>
                                         <?php endif; ?>

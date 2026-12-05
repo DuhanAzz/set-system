@@ -247,6 +247,25 @@
         .nav-modal-option:hover, .nav-modal-option:active { background: #334155; border-color: #f97316; }
         .nav-modal-option.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
 
+        .mix-section-title {
+            font-size: 10pt; font-weight: 900; text-transform: uppercase; letter-spacing: 0.6px;
+            margin-top: 12px; margin-bottom: 4px; padding: 4px 8px;
+            border-left: 4px solid #0f172a; background: #f1f5f9; color: #0f172a;
+        }
+        .mix-section-title.is-mix { border-left-color: #d97706; background: #fffbeb; color: #92400e; }
+        .mix-switch-group {
+            display: inline-flex; gap: 3px; padding: 2px;
+            background: #1e293b; border: 1px solid #334155; border-radius: 9999px;
+        }
+        .mix-switch-pill {
+            padding: 4px 10px; border-radius: 9999px; font-size: 10px; font-weight: 800;
+            text-decoration: none; color: #cbd5e1; text-transform: uppercase; white-space: nowrap;
+            transition: all 0.15s ease;
+        }
+        .mix-switch-pill:hover { color: #fff; background: rgba(255,255,255,0.08); }
+        .mix-switch-pill.active { background: #2563eb; color: #fff; }
+        .mix-switch-pill.active-split { background: #d97706; color: #fff; }
+
         /* --- RESPONSIVE MEDIA QUERIES --- */
         @media screen and (max-width: 768px) {
             .desktop-bar { display: none !important; }
@@ -304,17 +323,22 @@
 <body>
 
     <?php
+    $mixMode = (($mixMode ?? 'combined') === 'split') ? 'split' : 'combined';
+    $hasMixUrlOverride = isset($_GET['mix_mode']) && in_array($_GET['mix_mode'], ['combined', 'split'], true);
+
     // Prepare Navigation Options (Round & Mode)
     $navOptions = [];
     if (!empty($webModes)) {
         foreach ($webModes as $rName => $cfg) {
+            $effCfgMix = $hasMixUrlOverride ? $mixMode : ((($cfg['mix_mode'] ?? 'combined') === 'split') ? 'split' : 'combined');
+            $navMixSuffix = (!empty($isRelay) && $effCfgMix === 'split') ? '&mix_mode=split' : '';
             if (!empty($cfg['show_racebook'])) {
                 $navOptions[] = [
                     'round' => $rName,
                     'mode' => 'racebook',
                     'icon' => 'fa-book-open',
                     'label' => "Startlist / Race Book ({$rName})",
-                    'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=racebook",
+                    'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=racebook{$navMixSuffix}",
                     'active' => ($round === $rName && $isRaceBook)
                 ];
             }
@@ -325,20 +349,21 @@
                     'mode' => $cfg['result_mode'],
                     'icon' => 'fa-bolt',
                     'label' => "Hasil {$rName} ({$modeLabel})",
-                    'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=" . urlencode($cfg['result_mode']),
+                    'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=" . urlencode($cfg['result_mode']) . $navMixSuffix,
                     'active' => ($round === $rName && !$isRaceBook && $mode === $cfg['result_mode'])
                 ];
             }
         }
     }
     if (empty($navOptions)) {
+        $navMixSuffix = (!empty($isRelay) && $mixMode === 'split') ? '&mix_mode=split' : '';
         foreach ($available_rounds as $rName) {
             $navOptions[] = [
                 'round' => $rName,
                 'mode' => 'all',
                 'icon' => 'fa-bolt',
                 'label' => "Hasil {$rName} (All Heat)",
-                'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=all",
+                'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=all{$navMixSuffix}",
                 'active' => ($round === $rName && !$isRaceBook && !$isPerHeat)
             ];
             $navOptions[] = [
@@ -346,7 +371,7 @@
                 'mode' => 'per_heat',
                 'icon' => 'fa-bolt',
                 'label' => "Hasil {$rName} (Per Heat)",
-                'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=per_heat",
+                'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=per_heat{$navMixSuffix}",
                 'active' => ($round === $rName && $isPerHeat)
             ];
             $navOptions[] = [
@@ -354,11 +379,14 @@
                 'mode' => 'racebook',
                 'icon' => 'fa-book-open',
                 'label' => "Race Book ({$rName})",
-                'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=racebook",
+                'url' => getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode($rName) . "&mode=racebook{$navMixSuffix}",
                 'active' => ($round === $rName && $isRaceBook)
             ];
         }
     }
+
+    $mixSwitchCombinedUrl = getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode((string)$round) . "&mode=" . urlencode((string)$mode) . "&mix_mode=combined";
+    $mixSwitchSplitUrl    = getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode((string)$round) . "&mode=" . urlencode((string)$mode) . "&mix_mode=split";
 
     $rawHeader = !empty($event['header_logos']) ? json_decode($event['header_logos'], true) : [];
     $headerLogos = ['left' => [], 'center' => [], 'right' => []];
@@ -390,6 +418,13 @@
                     </option>
                 <?php endforeach; ?>
             </select>
+        <?php endif; ?>
+        <?php if (!empty($isRelay)): ?>
+            <div class="divider"></div>
+            <div class="mix-switch-group" title="Mode tampilan Relay Murni &amp; Relay Mix">
+                <a href="<?= htmlspecialchars($mixSwitchCombinedUrl) ?>" class="mix-switch-pill <?= $mixMode === 'combined' ? 'active' : '' ?>">🔗 Jadi 1</a>
+                <a href="<?= htmlspecialchars($mixSwitchSplitUrl) ?>" class="mix-switch-pill <?= $mixMode === 'split' ? 'active-split' : '' ?>">✂️ Pisah Mix</a>
+            </div>
         <?php endif; ?>
         <div class="divider"></div>
         <button type="button" onclick="window.print()" class="btn-print-action">
@@ -464,6 +499,15 @@
                             </div>
                             <?php endif; ?>
 
+                            <?php
+                            $renderClubHtml = static function (array $res): string {
+                                if (!empty($res['is_mix_club']) && !empty($res['members'])) {
+                                    $clubs = array_map(fn($m) => htmlspecialchars((string)($m['club_name'] ?? '-')), $res['members']);
+                                    return implode('<br>', $clubs);
+                                }
+                                return htmlspecialchars((string)($res['club_name'] ?? '-'));
+                            };
+                            ?>
                             <?php if(isset($isRaceBook) && $isRaceBook): 
                                 // Group by Heat Name
                                 $heats = [];
@@ -491,7 +535,63 @@
                                             $dateStr = date('d', $start) . ' ' . $m1 . ' - ' . date('d', $end) . ' ' . $m2 . ' ' . date('Y', $end);
                                         }
                                     }
+                                    $renderRaceBookHeatTable = static function (array $rows, bool $isRelayFlag) use ($renderClubHtml): void {
                                     ?>
+                                        <table style="table-layout: fixed; width: 100%; border-collapse: collapse; font-size: 10pt; margin-bottom: 2mm; margin-top: 1mm; border: 1px solid #000;">
+                                            <thead>
+                                                <tr>
+                                                    <th style="width: 40px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">NO</th>
+                                                    <?php if($isRelayFlag): ?>
+                                                    <th style="width: 20%; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">NAMA TIM</th>
+                                                    <?php endif; ?>
+                                                    <th style="width: 60px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">NO. BIB</th>
+                                                    <th style="width: <?= $isRelayFlag ? '24%' : '38%' ?>; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">NAMA ATLET</th>
+                                                    <th style="border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">KLUB / KONTINGEN</th>
+                                                    <th style="width: 44px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 8pt;">KET</th>
+                                                    <th style="width: 130px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">HASIL</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <?php if(empty($rows)): ?>
+                                                    <tr><td colspan="<?= $isRelayFlag ? 7 : 6 ?>" class="text-center" style="padding: 8px; border: 1px solid #000;">Tidak ada peserta.</td></tr>
+                                                <?php else: foreach ($rows as $idx => $res):
+                                                    $rbStatus = strtoupper(trim((string)($res['status'] ?? 'OK')));
+                                                    $rbHasFs = !empty($res['has_fs']) || in_array($rbStatus, ['FS 1', 'FS'], true);
+                                                ?>
+                                                <tr>
+                                                    <td style="text-align: center; border: 1px solid #000; padding: 4px; font-weight: bold; font-size: 11pt; vertical-align: middle;"><?= ($idx + 1) ?></td>
+                                                    <?php if($isRelayFlag): ?>
+                                                    <td style="border: 1px solid #000; padding: 4px; font-weight: bold; text-transform: uppercase; vertical-align: middle;">
+                                                        <?= htmlspecialchars($res['team_name'] ?: $res['club_name']) ?>
+                                                        <?php if(!empty($res['is_mix_club'])): ?><div style="font-size: 7pt; color: #b45309; font-weight: 900;">MIX CLUB</div><?php endif; ?>
+                                                    </td>
+                                                    <?php endif; ?>
+                                                    <td style="text-align: center; border: 1px solid #000; padding: 4px; font-weight: bold; font-size: 12pt; background-color: #f8fafc; vertical-align: middle;">
+                                                        <?php if(!empty($res['is_team_grouped']) && !empty($res['members'])): ?>
+                                                            <?php foreach($res['members'] as $midx => $m): ?>
+                                                                <?= htmlspecialchars($m['bib'] ?? '-') ?><?= $midx < count($res['members']) - 1 ? '<br>' : '' ?>
+                                                            <?php endforeach; ?>
+                                                        <?php else: ?>
+                                                            <?= htmlspecialchars($res['bib_number'] ?? '-') ?>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td style="border: 1px solid #000; padding: 4px; font-weight: bold; text-transform: uppercase; vertical-align: middle;">
+                                                        <?php if(!empty($res['is_team_grouped']) && !empty($res['members'])): ?>
+                                                            <?php foreach($res['members'] as $midx => $m): ?>
+                                                                <?= htmlspecialchars($m['name'] ?? '-') ?><?= $midx < count($res['members']) - 1 ? '<br>' : '' ?>
+                                                            <?php endforeach; ?>
+                                                        <?php else: ?>
+                                                            <?= htmlspecialchars($res['skater_name'] ?? '-') ?>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td style="border: 1px solid #000; padding: 4px; font-weight: bold; color: #444; vertical-align: middle;"><?= $renderClubHtml($res) ?></td>
+                                                    <td style="text-align: center; border: 1px solid #000; padding: 2px; vertical-align: middle; font-size: 8pt; font-weight: 900; color: #dc2626;"><?= $rbHasFs ? 'FS 1' : '&nbsp;' ?></td>
+                                                    <td style="text-align: center; border: 1px solid #000; padding: 4px; vertical-align: middle;">&nbsp;</td>
+                                                </tr>
+                                                <?php endforeach; endif; ?>
+                                            </tbody>
+                                        </table>
+                                    <?php }; ?>
                                     <div style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #000; padding-bottom: 2px; margin-bottom: 4px; margin-top: 10px; page-break-inside: avoid;">
                                         <div style="display: flex; flex-direction: column; gap: 2px; min-width: 120px;">
                                             <div style="font-size: 9pt; font-weight: 900; background: #000; color: #fff; display: inline-block; padding: 2px 6px; border-radius: 4px 4px 0 0; align-self: flex-start;">RACE <?= htmlspecialchars(str_pad($classInfo['race_number'], 3, '0', STR_PAD_LEFT)) ?></div>
@@ -509,89 +609,36 @@
                                         </div>
                                     </div>
                                     
-                                    <?php foreach ($heats as $heatName => $heatMembers): ?>
+                                    <?php foreach ($heats as $heatName => $heatMembers):
+                                        $isRelayFlag = !empty($isRelay);
+                                        $finalHeatMembers = $isRelayFlag
+                                            ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatMembers, true, null, (string)($classInfo['distance_name'] ?? ''))
+                                            : $heatMembers;
+                                    ?>
                                         <div style="font-size: 9pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; margin-top: 4px; border-bottom: 1px dashed #000; padding-bottom: 2px;">
-                                            <?= htmlspecialchars($heatName) ?> <span style="font-size: 8pt; color: #666; font-weight: normal; margin-left: 10px;">(<?= count($heatMembers) ?> ATLET)</span>
+                                            <?= htmlspecialchars($heatName) ?> <span style="font-size: 8pt; color: #666; font-weight: normal; margin-left: 10px;">(<?= $isRelayFlag ? count($finalHeatMembers) . ' TIM / ' . count($heatMembers) . ' ATLET' : count($heatMembers) . ' ATLET' ?>)</span>
                                         </div>
-                                        
-                                        <table style="table-layout: fixed; width: 100%; border-collapse: collapse; font-size: 10pt; margin-bottom: 2mm; margin-top: 1mm; border: 1px solid #000;">
-                                            <thead>
-                                                <tr>
-                                                    <th style="width: 40px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">NO</th>
-                                                    <?php if(isset($isRelay) && $isRelay): ?>
-                                                    <th style="width: 20%; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">NAMA TIM</th>
-                                                    <?php endif; ?>
-                                                    <th style="width: 60px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">NO. BIB</th>
-                                                    <th style="width: <?= isset($isRelay) && $isRelay ? '24%' : '38%' ?>; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">NAMA ATLET</th>
-                                                    <th style="border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-align: left;">KLUB / KONTINGEN</th>
-                                                    <th style="width: 44px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 8pt;">KET</th>
-                                                    <th style="width: 130px; text-align: center; border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt;">HASIL</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                <?php
-                                                $finalHeatMembers = (isset($isRelay) && $isRelay)
-                                                    ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatMembers, true, null, (string)($classInfo['distance_name'] ?? ''))
-                                                    : $heatMembers;
-                                                
-                                                foreach ($finalHeatMembers as $idx => $res):
-                                                    $rbStatus = strtoupper(trim((string)($res['status'] ?? 'OK')));
-                                                    $rbHasFs = !empty($res['has_fs']) || in_array($rbStatus, ['FS 1', 'FS'], true);
-                                                ?>
-                                                <tr>
-                                                    <td style="text-align: center; border: 1px solid #000; padding: 4px; font-weight: bold; font-size: 11pt; vertical-align: middle;"><?= ($idx + 1) ?></td>
-                                                    
-                                                    <?php if(isset($isRelay) && $isRelay): ?>
-                                                    <td style="border: 1px solid #000; padding: 4px; font-weight: bold; text-transform: uppercase; vertical-align: middle;">
-                                                        <?= htmlspecialchars($res['team_name'] ?: $res['club_name']) ?>
-                                                    </td>
-                                                    <?php endif; ?>
-
-                                                    <td style="text-align: center; border: 1px solid #000; padding: 4px; font-weight: bold; font-size: 12pt; background-color: #f8fafc; vertical-align: middle;">
-                                                        <?php if(isset($res['is_team_grouped']) && $res['is_team_grouped'] && !empty($res['members'])): ?>
-                                                            <?php foreach($res['members'] as $midx => $m): ?>
-                                                                <?= htmlspecialchars($m['bib'] ?? '-') ?><?= $midx < count($res['members']) - 1 ? '<br>' : '' ?>
-                                                            <?php endforeach; ?>
-                                                        <?php else: ?>
-                                                            <?= htmlspecialchars($res['bib_number'] ?? '-') ?>
-                                                        <?php endif; ?>
-                                                    </td>
-                                                    <td style="border: 1px solid #000; padding: 4px; font-weight: bold; text-transform: uppercase; vertical-align: middle;">
-                                                        <?php if(isset($res['is_team_grouped']) && $res['is_team_grouped'] && !empty($res['members'])): ?>
-                                                            <?php foreach($res['members'] as $midx => $m): ?>
-                                                                <?= htmlspecialchars($m['name'] ?? '-') ?><?= $midx < count($res['members']) - 1 ? '<br>' : '' ?>
-                                                            <?php endforeach; ?>
-                                                        <?php else: ?>
-                                                            <?= htmlspecialchars($res['skater_name'] ?? '-') ?>
-                                                        <?php endif; ?>
-                                                    </td>
-                                                    <td style="border: 1px solid #000; padding: 4px; font-weight: bold; color: #444; vertical-align: middle;"><?= htmlspecialchars($res['club_name'] ?? '-') ?></td>
-                                                    <td style="text-align: center; border: 1px solid #000; padding: 2px; vertical-align: middle; font-size: 8pt; font-weight: 900; color: #dc2626;"><?= $rbHasFs ? 'FS 1' : '&nbsp;' ?></td>
-                                                    <td style="text-align: center; border: 1px solid #000; padding: 4px; vertical-align: middle;">&nbsp;</td>
-                                                </tr>
-                                                <?php endforeach; ?>
-                                            </tbody>
-                                        </table>
+                                        <?php if ($isRelayFlag && $mixMode === 'split'):
+                                            $parts = \App\Helpers\RollTeamHelper::partitionMixAndPureTeams($finalHeatMembers);
+                                        ?>
+                                            <div class="mix-section-title">Relay Murni (Klub)</div>
+                                            <?php $renderRaceBookHeatTable($parts['pure'], true); ?>
+                                            <div class="mix-section-title is-mix">Relay Mix (Gabungan Klub)</div>
+                                            <?php $renderRaceBookHeatTable($parts['mix'], true); ?>
+                                        <?php else: ?>
+                                            <?php $renderRaceBookHeatTable($finalHeatMembers, $isRelayFlag); ?>
+                                        <?php endif; ?>
                                     <?php endforeach; 
                                 endif; ?>
-                            <?php else: ?>
-                            <?php 
-                                if (isset($isPerHeat) && $isPerHeat): 
-                                    $heats = [];
-                                    foreach ($results as $res) {
-                                        $heats[$res['heat_name']][] = $res;
-                                    }
-                                    foreach ($heats as $heatName => $heatResults):
+                            <?php else:
+                                $renderResultTable = static function (array $rows, bool $useSavedRank, string $emptyMsg) use ($isRelay, $raceFormat, $renderClubHtml): void {
+                                    $isRelayFlag = !empty($isRelay);
                             ?>
-                            <!-- START: TAMPILAN HASIL PERLOMBAAN PER HEAT -->
-                            <div style="font-size: 11pt; font-weight: 900; text-transform: uppercase; margin-bottom: 5px; margin-top: 15px; border-bottom: 2px solid #000; padding-bottom: 3px; display: flex; justify-content: space-between; align-items: center;">
-                                <div><?= htmlspecialchars($heatName) ?></div>
-                            </div>
                             <table class="schedule-table">
                                 <thead>
                                     <tr>
                                         <th class="text-center" style="width: 50px;">Rank</th>
-                                        <?php if(isset($isRelay) && $isRelay): ?>
+                                        <?php if($isRelayFlag): ?>
                                         <th>Nama Tim</th>
                                         <?php endif; ?>
                                         <th class="text-center" style="width: 50px;">BIB</th>
@@ -604,150 +651,64 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <?php if(empty($heatResults)): ?>
+                                    <?php if(empty($rows)): ?>
                                         <tr>
-                                            <td colspan="<?= isset($raceFormat) && $raceFormat === 'PTP' ? '6' : '5' ?>" class="text-center font-bold" style="padding: 10px;">Belum ada hasil untuk heat ini.</td>
+                                            <td colspan="<?= (isset($raceFormat) && $raceFormat === 'PTP' ? 6 : 5) + ($isRelayFlag ? 1 : 0) ?>" class="text-center font-bold" style="padding: 10px;"><?= htmlspecialchars($emptyMsg) ?></td>
                                         </tr>
-                                    <?php else: ?>
-                                        <?php
-                                            $finalList = (isset($isRelay) && $isRelay)
-                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatResults, true, null, (string)($classInfo['distance_name'] ?? ''))
-                                                : $heatResults;
-                                            $globalRank = 0;
-                                            foreach ($finalList as $res): 
-                                                $statusNorm = strtoupper(trim((string)($res['status'] ?? 'OK')));
-                                                $isOkFinish = \App\Helpers\RollMedalHelper::isOkStatus($statusNorm);
-                                                $isSfRr = \App\Helpers\RollMedalHelper::isSportFaultStatus($statusNorm);
-                                                $isFS = $isOkFinish && (in_array($statusNorm, ['FS 1', 'FS'], true) || !empty($res['has_fs']));
-                                                if ($isOkFinish) {
-                                                    $globalRank++;
-                                                    $displayRank = ($res['rank'] > 0) ? $res['rank'] : '-';
-                                                } else {
-                                                    $displayRank = $res['status'];
-                                                }
+                                    <?php else:
+                                        $globalRank = 0;
+                                        foreach ($rows as $res):
+                                            $statusStr = strtoupper(trim((string)($res['status'] ?? 'OK')));
+                                            $isOkFinish = \App\Helpers\RollMedalHelper::isOkStatus($statusStr);
+                                            $isSfRr = \App\Helpers\RollMedalHelper::isSportFaultStatus($statusStr);
+                                            $isFS = $isOkFinish && (in_array($statusStr, ['FS 1', 'FS'], true) || !empty($res['has_fs']));
+                                            if ($isOkFinish) {
+                                                $globalRank++;
+                                                $displayRank = $useSavedRank
+                                                    ? ((($res['rank'] ?? 0) > 0) ? $res['rank'] : '-')
+                                                    : $globalRank;
+                                            } else {
+                                                $displayRank = $statusStr;
+                                            }
 
+                                            if ($useSavedRank) {
                                                 $displayTime = '-';
-                                                if ($isOkFinish && ($res['time'] || $isSfRr)) {
-                                                    $displayTime = $res['time'] ? htmlspecialchars($res['time']) : '-';
+                                                if ($isOkFinish && (!empty($res['time']) || $isSfRr)) {
+                                                    $displayTime = !empty($res['time']) ? htmlspecialchars($res['time']) : '-';
                                                     if ($isFS) {
                                                         $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 2px;">fs1</span>';
                                                     }
                                                     if ($isSfRr) {
                                                         $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #6d28d9; margin-left: 2px;">SF(RR)</span>';
                                                     }
-                                                } else if (!$isOkFinish) {
-                                                    $displayTime = htmlspecialchars($res['status']);
+                                                } elseif (!$isOkFinish) {
+                                                    $displayTime = htmlspecialchars((string)($res['status'] ?? $statusStr));
                                                 }
-                                        ?>
-                                        <tr>
-                                            <td class="text-center font-bold" style="font-size: 12pt; vertical-align: middle;"><?= htmlspecialchars($displayRank) ?></td>
-                                            
-                                            <?php if(isset($isRelay) && $isRelay): ?>
-                                            <td class="font-bold" style="vertical-align: middle; text-transform: uppercase;">
-                                                <?= htmlspecialchars($res['team_name'] ?: $res['club_name']) ?>
-                                            </td>
-                                            <?php endif; ?>
-
-                                            <td class="text-center font-bold" style="font-size: 12pt; vertical-align: middle;">
-                                                <?php if(isset($res['is_team_grouped']) && $res['is_team_grouped'] && !empty($res['members'])): ?>
-                                                    <?php foreach($res['members'] as $idx => $m): ?>
-                                                        <?= htmlspecialchars($m['bib'] ?? '-') ?><?= $idx < count($res['members']) - 1 ? '<br>' : '' ?>
-                                                    <?php endforeach; ?>
-                                                <?php else: ?>
-                                                    <?= htmlspecialchars($res['bib_number'] ?? '-') ?>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td class="font-bold" style="vertical-align: middle;">
-                                                <?php if(isset($res['is_team_grouped']) && $res['is_team_grouped'] && !empty($res['members'])): ?>
-                                                    <?php foreach($res['members'] as $idx => $m): ?>
-                                                        <?= htmlspecialchars($m['name'] ?? '-') ?><?= $idx < count($res['members']) - 1 ? '<br>' : '' ?>
-                                                    <?php endforeach; ?>
-                                                <?php else: ?>
-                                                    <?= htmlspecialchars($res['skater_name'] ?? '-') ?>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td style="vertical-align: middle;"><?= htmlspecialchars($res['club_name'] ?? '-') ?></td>
-                                            <?php if(isset($raceFormat) && $raceFormat === 'PTP'): ?>
-                                            <td class="text-center font-bold" style="font-size: 11pt; vertical-align: middle;"><?= htmlspecialchars($res['point'] ?? '0') ?></td>
-                                            <?php endif; ?>
-                                            <td class="text-center font-bold" style="font-size: 11pt; vertical-align: middle;"><?= $displayTime ?></td>
-                                        </tr>
-                                        <?php endforeach; ?>
-                                    <?php endif; ?>
-                                </tbody>
-                            </table>
-                            <!-- END: TAMPILAN HASIL PERLOMBAAN PER HEAT -->
-                            <?php 
-                                    endforeach; 
-                                else: 
-                            ?>
-                            <!-- START: TAMPILAN HASIL PERLOMBAAN ALL HEAT -->
-                            <table class="schedule-table">
-                                <thead>
-                                    <tr>
-                                        <th class="text-center" style="width: 50px;">Rank</th>
-                                        <?php if(isset($isRelay) && $isRelay): ?>
-                                        <th>Nama Tim</th>
-                                        <?php endif; ?>
-                                        <th class="text-center" style="width: 50px;">BIB</th>
-                                        <th>Nama Atlet</th>
-                                        <th>Klub</th>
-                                        <?php if(isset($raceFormat) && $raceFormat === 'PTP'): ?>
-                                        <th class="text-center" style="width: 60px;">Poin</th>
-                                        <?php endif; ?>
-                                        <th class="text-center" style="width: 80px;">Waktu</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if(empty($results)): ?>
-                                        <tr>
-                                            <td colspan="<?= isset($raceFormat) && $raceFormat === 'PTP' ? '6' : '5' ?>" class="text-center">Belum ada hasil perlombaan.</td>
-                                        </tr>
-                                    <?php else:
-                                            $finalList = (isset($isRelay) && $isRelay)
-                                                ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true, null, (string)($classInfo['distance_name'] ?? ''))
-                                                : $results;
-
-                                        $adv_count = (int)($classInfo['advancement_count'] ?? 0);
-                                        $next_round = $classInfo['next_round'] ?? '';
-                                        
-                                        $globalRank = 0;
-                                        foreach ($finalList as $res): 
-                                            $statusStr = strtoupper(trim((string)($res['status'] ?? 'OK')));
-                                            $isOkFinish = \App\Helpers\RollMedalHelper::isOkStatus($statusStr);
-                                            $isSfRr = \App\Helpers\RollMedalHelper::isSportFaultStatus($statusStr);
-                                            if ($isOkFinish) {
-                                                $globalRank++;
-                                                $displayRank = $globalRank;
                                             } else {
-                                                $displayRank = $statusStr;
-                                            }
-                                            $isFS = $isOkFinish && (in_array($statusStr, ['FS 1', 'FS'], true) || !empty($res['has_fs']));
-                                            
-                                            $displayTime = htmlspecialchars($res['time'] ?? '00.00.000');
-                                            if ($isOkFinish && $isFS && !empty($res['time']) && $res['time'] !== '00.00.000') {
-                                                $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 2px;">fs1</span>';
-                                            }
-                                            if ($isOkFinish && $isSfRr) {
-                                                if (empty($res['time']) || $res['time'] === '00.00.000') {
-                                                    $displayTime = '-';
+                                                $displayTime = htmlspecialchars($res['time'] ?? '00.00.000');
+                                                if ($isOkFinish && $isFS && !empty($res['time']) && $res['time'] !== '00.00.000') {
+                                                    $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 2px;">fs1</span>';
                                                 }
-                                                $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #6d28d9; margin-left: 2px;">SF(RR)</span>';
-                                            } elseif (!$isOkFinish) {
-                                                $displayTime = "<strong>" . htmlspecialchars($statusStr) . "</strong>";
+                                                if ($isOkFinish && $isSfRr) {
+                                                    if (empty($res['time']) || $res['time'] === '00.00.000') {
+                                                        $displayTime = '-';
+                                                    }
+                                                    $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #6d28d9; margin-left: 2px;">SF(RR)</span>';
+                                                } elseif (!$isOkFinish) {
+                                                    $displayTime = "<strong>" . htmlspecialchars($statusStr) . "</strong>";
+                                                }
                                             }
                                     ?>
                                         <tr>
-                                            <td class="text-center font-bold" style="font-size: 12pt; vertical-align: middle;"><?= htmlspecialchars($displayRank) ?></td>
-                                            
-                                            <?php if(isset($isRelay) && $isRelay): ?>
+                                            <td class="text-center font-bold" style="font-size: 12pt; vertical-align: middle;"><?= htmlspecialchars((string)$displayRank) ?></td>
+                                            <?php if($isRelayFlag): ?>
                                             <td class="font-bold" style="vertical-align: middle; text-transform: uppercase;">
                                                 <?= htmlspecialchars($res['team_name'] ?: $res['club_name']) ?>
+                                                <?php if(!empty($res['is_mix_club'])): ?><div style="font-size: 7pt; color: #b45309; font-weight: 900;">MIX CLUB</div><?php endif; ?>
                                             </td>
                                             <?php endif; ?>
-
                                             <td class="text-center font-bold" style="font-size: 12pt; vertical-align: middle;">
-                                                <?php if(isset($res['is_team_grouped']) && $res['is_team_grouped'] && !empty($res['members'])): ?>
+                                                <?php if(!empty($res['is_team_grouped']) && !empty($res['members'])): ?>
                                                     <?php foreach($res['members'] as $idx => $m): ?>
                                                         <?= htmlspecialchars($m['bib'] ?? '-') ?><?= $idx < count($res['members']) - 1 ? '<br>' : '' ?>
                                                     <?php endforeach; ?>
@@ -756,7 +717,7 @@
                                                 <?php endif; ?>
                                             </td>
                                             <td class="font-bold" style="vertical-align: middle;">
-                                                <?php if(isset($res['is_team_grouped']) && $res['is_team_grouped'] && !empty($res['members'])): ?>
+                                                <?php if(!empty($res['is_team_grouped']) && !empty($res['members'])): ?>
                                                     <?php foreach($res['members'] as $idx => $m): ?>
                                                         <?= htmlspecialchars($m['name'] ?? '-') ?><?= $idx < count($res['members']) - 1 ? '<br>' : '' ?>
                                                     <?php endforeach; ?>
@@ -764,21 +725,55 @@
                                                     <?= htmlspecialchars($res['skater_name'] ?? '-') ?>
                                                 <?php endif; ?>
                                             </td>
-                                            <td style="vertical-align: middle;"><?= htmlspecialchars($res['club_name'] ?? '-') ?></td>
+                                            <td style="vertical-align: middle;"><?= $renderClubHtml($res) ?></td>
                                             <?php if(isset($raceFormat) && $raceFormat === 'PTP'): ?>
                                             <td class="text-center font-bold" style="font-size: 11pt; vertical-align: middle;"><?= htmlspecialchars($res['point'] ?? '0') ?></td>
                                             <?php endif; ?>
                                             <td class="text-center font-bold" style="font-size: 11pt; vertical-align: middle;"><?= $displayTime ?></td>
                                         </tr>
-                                        <?php endforeach; ?>
-                                    <?php endif; ?>
+                                    <?php endforeach; endif; ?>
                                 </tbody>
                             </table>
-                            <!-- END: TAMPILAN HASIL PERLOMBAAN ALL HEAT -->
-                            <?php 
-                                endif;
-                            endif; 
+                            <?php
+                                };
+
+                                if (isset($isPerHeat) && $isPerHeat):
+                                    $heats = [];
+                                    foreach ($results as $res) {
+                                        $heats[$res['heat_name']][] = $res;
+                                    }
+                                    foreach ($heats as $heatName => $heatResults):
+                                        $finalList = !empty($isRelay)
+                                            ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($heatResults, true, null, (string)($classInfo['distance_name'] ?? ''))
+                                            : $heatResults;
                             ?>
+                            <div style="font-size: 11pt; font-weight: 900; text-transform: uppercase; margin-bottom: 5px; margin-top: 15px; border-bottom: 2px solid #000; padding-bottom: 3px; display: flex; justify-content: space-between; align-items: center;">
+                                <div><?= htmlspecialchars($heatName) ?></div>
+                            </div>
+                            <?php if (!empty($isRelay) && $mixMode === 'split'):
+                                $parts = \App\Helpers\RollTeamHelper::partitionMixAndPureTeams($finalList);
+                            ?>
+                                <div class="mix-section-title">Relay Murni (Klub)</div>
+                                <?php $renderResultTable($parts['pure'], true, 'Tidak ada peserta Relay Murni di heat ini.'); ?>
+                                <div class="mix-section-title is-mix">Relay Mix (Gabungan Klub)</div>
+                                <?php $renderResultTable($parts['mix'], true, 'Tidak ada peserta Relay Mix di heat ini.'); ?>
+                            <?php else: ?>
+                                <?php $renderResultTable($finalList, true, 'Belum ada hasil untuk heat ini.'); ?>
+                            <?php endif; ?>
+                            <?php endforeach; else:
+                                $finalList = !empty($isRelay)
+                                    ? \App\Helpers\RollTeamHelper::groupResultRowsForDisplay($results, true, null, (string)($classInfo['distance_name'] ?? ''))
+                                    : $results;
+                                if (!empty($isRelay) && $mixMode === 'split'):
+                                    $parts = \App\Helpers\RollTeamHelper::partitionMixAndPureTeams($finalList);
+                            ?>
+                                <div class="mix-section-title">🏅 Hasil Relay Murni (Klub)</div>
+                                <?php $renderResultTable($parts['pure'], false, 'Tidak ada hasil Relay Murni pada nomor ini.'); ?>
+                                <div class="mix-section-title is-mix">🤝 Hasil Relay Mix (Gabungan Klub)</div>
+                                <?php $renderResultTable($parts['mix'], false, 'Tidak ada hasil Relay Mix pada nomor ini.'); ?>
+                            <?php else: ?>
+                                <?php $renderResultTable($finalList, false, 'Belum ada hasil perlombaan.'); ?>
+                            <?php endif; endif; endif; ?>
 
                         </td>
                     </tr>
@@ -847,6 +842,19 @@
             <span>Pilih Babak & Mode Tampilan</span>
             <button type="button" onclick="closeNavModal()" style="background:none; border:none; color:#94a3b8; font-size:18px; cursor:pointer;">&times;</button>
         </div>
+        <?php if (!empty($isRelay)): ?>
+        <div class="nav-modal-title" style="margin-top: 10px;">
+            <span>Tampilan Relay Mix</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px;">
+            <a href="<?= htmlspecialchars($mixSwitchCombinedUrl) ?>" class="nav-modal-option <?= $mixMode === 'combined' ? 'active' : '' ?>" style="margin-bottom: 0; justify-content: center;">
+                🔗 Jadi 1
+            </a>
+            <a href="<?= htmlspecialchars($mixSwitchSplitUrl) ?>" class="nav-modal-option <?= $mixMode === 'split' ? 'active' : '' ?>" style="margin-bottom: 0; justify-content: center;">
+                ✂️ Pisah Mix
+            </a>
+        </div>
+        <?php endif; ?>
         <div>
             <?php foreach ($navOptions as $opt): ?>
                 <a href="<?= htmlspecialchars($opt['url']) ?>" class="nav-modal-option <?= $opt['active'] ? 'active' : '' ?>">

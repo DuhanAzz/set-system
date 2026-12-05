@@ -107,4 +107,25 @@ $check(count($manualSum['mix_teams']) === 1 && $manualSum['mix_teams'][0]['displ
 $check(count($manualSum['pure_teams']) === 1 && $manualSum['pure_teams'][0]['display_name'] === 'KISS PURE' && !$manualSum['pure_teams'][0]['is_mix_club'], 'summarizeManualEntries isolates Pure Club team');
 $check(count($manualSum['individu']) === 1 && $manualSum['individu'][0]['skater_name'] === 'ATLET INDV', 'summarizeManualEntries separates individual admin bypass entries');
 
+// 8. Live Result & Publish Center support mix_mode (combined vs split) and Mix Club multi-club badge
+$liveSheetSrc = file_get_contents(__DIR__ . '/../views/roll/live_result_sheet.php');
+$check(
+    strpos($liveSheetSrc, 'MIX CLUB') !== false
+    && strpos($liveSheetSrc, 'partitionMixAndPureTeams') !== false
+    && strpos($liveSheetSrc, '$renderClubHtml') !== false
+    && strpos($liveSheetSrc, "mix_mode=split") !== false,
+    'live_result_sheet renders MIX CLUB badge, multi-club list, and split/combined mix_mode'
+);
+$homeCtrlSrc = file_get_contents(__DIR__ . '/../app/Roll/Controllers/HomeController.php');
+$check(
+    strpos($homeCtrlSrc, "\$roundCfg['mix_mode']") !== false
+    && strpos($homeCtrlSrc, "'mixMode' => \$mixMode") !== false,
+    'HomeController resolves mix_mode from URL or published web_modes config'
+);
+$publishViewSrc = file_get_contents(__DIR__ . '/../views/roll/admin/results/publish.php');
+$check(
+    strpos($publishViewSrc, "'mix_mode'") !== false && strpos($publishViewSrc, 'Jadi 1') !== false && strpos($publishViewSrc, 'Dipisah') !== false,
+    'Admin publish view provides combined (Jadi 1) vs split (Dipisah) mix_mode selector for team classes'
+);
+
 echo "ALL {$passed} RELAY MIX CLUB CHECKS PASSED\n";
