@@ -49,7 +49,7 @@ class Controller {
                 }
             }
 
-            if ($isBackend) {
+            if ($isBackend && empty($data['isPrintStandalone'])) {
                 // Layout Engine untuk Semua Dasbor (Master, Admin, User)
                 ob_start();
                 require_once $file;

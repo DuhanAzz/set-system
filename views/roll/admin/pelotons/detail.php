@@ -82,9 +82,29 @@ if ($startTs && $endTs) {
         ? date('d', $startTs) . ' - ' . date('d', $endTs) . ' ' . $m2 . ' ' . date('Y', $endTs)
         : date('d', $startTs) . ' ' . $m1 . ' - ' . date('d', $endTs) . ' ' . $m2 . ' ' . date('Y', $endTs);
 }
+$isPrintStandalone = !empty($isPrintStandalone);
+$backUrl = getenv('APP_URL') . '/roll/admin/pelotons/detail?class_id=' . (int)$classId . ($activeRound ? '&round=' . urlencode($activeRound) : '');
+$printUrl = $backUrl . '&print=1';
 ?>
+<?php if ($isPrintStandalone): ?>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RACE <?= htmlspecialchars($raceNumStr) ?> - <?= htmlspecialchars($classTitleMiddle) ?> (<?= htmlspecialchars($roundMeta['label']) ?>)</title>
+    <link rel="icon" type="image/png" href="<?= getenv('APP_URL') ?>/favicon.png?v=2">
+<?php endif; ?>
 
 <style>
+<?php if ($isPrintStandalone): ?>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 64px 15px 40px 15px; background: #334155; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+    .standalone-bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1000; background: rgba(15, 23, 42, 0.95); border: 1px solid #334155; border-radius: 9999px; padding: 8px 18px; display: flex; align-items: center; gap: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.45); }
+    .standalone-btn { border: none; border-radius: 9999px; padding: 7px 14px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .standalone-btn-back { background: #1e293b; color: #e2e8f0; }
+    .standalone-btn-print { background: #059669; color: #fff; }
+<?php endif; ?>
     /* FORMAT RACE BOOK IDENTIK DENGAN LIVE RESULT (mode=racebook) */
     .racebook-sheet {
         width: 210mm;
@@ -136,7 +156,7 @@ if ($startTs && $endTs) {
             min-height: 0 !important;
             height: auto !important;
         }
-        body > *:not(#main-wrapper) { display: none !important; }
+        body > *:not(#main-wrapper):not(.racebook-sheet) { display: none !important; }
         .print-hidden, .no-print, aside, header, nav, #logo-sidebar, #globalConfirmModal { display: none !important; }
         #main-wrapper {
             margin: 0 !important;
@@ -167,6 +187,14 @@ if ($startTs && $endTs) {
     }
 </style>
 
+<?php if ($isPrintStandalone): ?>
+</head>
+<body>
+<div class="standalone-bar print-hidden">
+    <a href="<?= htmlspecialchars($backUrl) ?>" onclick="if (window.opener) { window.close(); return false; }" class="standalone-btn standalone-btn-back">⬅ Tutup</a>
+    <button type="button" onclick="window.print()" class="standalone-btn standalone-btn-print">🖨️ Cetak / PDF</button>
+</div>
+<?php else: ?>
 <div class="max-w-7xl mx-auto mb-6 flex flex-col sm:flex-row justify-between items-center gap-4 print-hidden px-4">
     <div>
         <a href="<?= getenv('APP_URL') ?>/roll/admin/pelotons" class="bg-slate-800 text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-widest hover:bg-slate-700 transition inline-flex items-center gap-2">
@@ -201,10 +229,11 @@ if ($startTs && $endTs) {
         <?php endif; ?>
     </div>
 
-    <button onclick="window.print()" class="bg-emerald-600 text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-widest hover:bg-emerald-500 transition shadow-lg inline-flex items-center gap-2">
+    <a href="<?= htmlspecialchars($printUrl) ?>" target="_blank" rel="noopener" class="bg-emerald-600 text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-widest hover:bg-emerald-500 transition shadow-lg inline-flex items-center gap-2">
         <span>🖨️</span> Cetak Halaman
-    </button>
+    </a>
 </div>
+<?php endif; ?>
 
 <!-- KERTAS A4 RACE BOOK (IDENTIK DENGAN LIVE RESULT MODE=RACEBOOK) -->
 <div class="racebook-sheet overflow-x-auto">
@@ -506,3 +535,12 @@ if ($startTs && $endTs) {
         </div>
     </div>
 </div>
+<?php if ($isPrintStandalone): ?>
+<script>
+    window.addEventListener('load', function () {
+        setTimeout(function () { window.print(); }, 250);
+    });
+</script>
+</body>
+</html>
+<?php endif; ?>

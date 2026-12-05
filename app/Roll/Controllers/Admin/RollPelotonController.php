@@ -1026,6 +1026,7 @@ class RollPelotonController extends Controller {
             'raceType' => $mech['race_type'],
             'eventSchedConfig' => $eventSchedConfig,
             'teamQuotas' => $teamQuotas,
+            'isPrintStandalone' => !empty($_GET['print']),
         ]);
     }
 
