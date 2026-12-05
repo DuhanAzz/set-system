@@ -275,9 +275,7 @@ foreach ($rawData as $row) {
 // Muat entri tim lunas agar atlet cadangan selalu terlampir ke tim/heat-nya meskipun peloton digenerate sebelumnya
 $paidTeamEntriesByClass = [];
 $buildTeamEntriesSql = static function (bool $useUnicodeCollate): string {
-    $mpayJoin = $useUnicodeCollate
-        ? "mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci"
-        : "mpay.invoice_code = e.manual_invoice_code";
+    $teamPaidSql = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', $useUnicodeCollate);
     return "
         SELECT e.id as entry_id, e.race_class_id, e.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
@@ -289,12 +287,10 @@ $buildTeamEntriesSql = static function (bool $useUnicodeCollate): string {
         LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
         JOIN roll_skaters s ON e.skater_id = s.id
         LEFT JOIN roll_clubs cl ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = cl.id
-        LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-        LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-        LEFT JOIN roll_manual_payments mpay ON {$mpayJoin} AND e.is_manual = 1
+        {$teamPaidSql['joins']}
         WHERE e.event_id = ?
           AND (LOWER(COALESCE(d.distance_name, '')) LIKE '%relay%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%pair%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%ttt%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%team%')
-          AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+          AND {$teamPaidSql['where']}
         ORDER BY e.id ASC
     ";
 };

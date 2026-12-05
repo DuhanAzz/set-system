@@ -110,14 +110,15 @@ class RollPelotonController extends Controller {
             exit;
         }
 
+        $paidSql = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', true);
+
         // Statistik: total atlet lunas
         $stmt = $db->prepare("
             SELECT COUNT(DISTINCT e.skater_id) 
             FROM roll_entries e
             JOIN roll_skaters s ON e.skater_id = s.id
-            LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-            LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
-            WHERE e.event_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
+            {$paidSql['joins']}
+            WHERE e.event_id = ? AND {$paidSql['where']}
         ");
         $stmt->execute([$eventId]);
         $totalPaidAthletes = (int)$stmt->fetchColumn();
@@ -139,19 +140,16 @@ class RollPelotonController extends Controller {
                    ed.dtt_mode, ed.dtt_final_quota,
             (SELECT COUNT(*) FROM roll_entries e 
              JOIN roll_skaters s ON e.skater_id = s.id
-             LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-             LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
-             WHERE e.race_class_id = ed.id AND (pay.status = 'Paid' OR mpay.status = 'Paid')) as total_entries,
+             {$paidSql['joins']}
+             WHERE e.race_class_id = ed.id AND {$paidSql['where']}) as total_entries,
             (SELECT COUNT(*) FROM roll_entries e 
              JOIN roll_skaters s ON e.skater_id = s.id
-             LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-             LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
-             WHERE e.race_class_id = ed.id AND (pay.status = 'Paid' OR mpay.status = 'Paid') AND s.gender IN ('M', 'Male', 'L', 'Man', 'Putra', 'Pa')) as total_pa_entries,
+             {$paidSql['joins']}
+             WHERE e.race_class_id = ed.id AND {$paidSql['where']} AND s.gender IN ('M', 'Male', 'L', 'Man', 'Putra', 'Pa')) as total_pa_entries,
             (SELECT COUNT(*) FROM roll_entries e 
              JOIN roll_skaters s ON e.skater_id = s.id
-             LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-             LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code = e.manual_invoice_code AND e.is_manual = 1
-             WHERE e.race_class_id = ed.id AND (pay.status = 'Paid' OR mpay.status = 'Paid') AND s.gender IN ('F', 'Female', 'P', 'Woman', 'Putri', 'Pi')) as total_pi_entries
+             {$paidSql['joins']}
+             WHERE e.race_class_id = ed.id AND {$paidSql['where']} AND s.gender IN ('F', 'Female', 'P', 'Woman', 'Putri', 'Pi')) as total_pi_entries
             FROM roll_event_details ed 
             LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id 
             LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id 
@@ -165,9 +163,7 @@ class RollPelotonController extends Controller {
         // Hitung jumlah tim lunas akurat per kelas untuk kelas beregu (Relay/Pair/TTT)
         $teamCountByClass = [];
         $buildTeamsGlobalSql = static function (bool $useUnicodeCollate): string {
-            $mpayJoin = $useUnicodeCollate
-                ? "mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci"
-                : "mpay.invoice_code = e.manual_invoice_code";
+            $teamPaidSql = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', $useUnicodeCollate);
             return "
                 SELECT e.id as entry_id, e.race_class_id, e.skater_id,
                        COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
@@ -176,12 +172,10 @@ class RollPelotonController extends Controller {
                 JOIN roll_event_details ed ON e.race_class_id = ed.id
                 LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
                 JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                LEFT JOIN roll_manual_payments mpay ON {$mpayJoin} AND e.is_manual = 1
+                {$teamPaidSql['joins']}
                 WHERE e.event_id = ?
                   AND (LOWER(COALESCE(d.distance_name, '')) LIKE '%relay%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%pair%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%ttt%' OR LOWER(COALESCE(d.distance_name, '')) LIKE '%team%')
-                  AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+                  AND {$teamPaidSql['where']}
                 ORDER BY e.id ASC
             ";
         };
@@ -478,22 +472,20 @@ class RollPelotonController extends Controller {
         $type = $_GET['type'] ?? '';
         $distance = $_GET['distance'] ?? '';
 
+        $paidSql = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', true);
         $sqlClasses = "SELECT ed.id as class_id, ed.race_number, ed.category_name, d.distance_name, a.group_name, ed.custom_name, sc.class_name as roller_name, ed.gender, ed.max_lanes,
                        (SELECT COUNT(*) FROM roll_entries e 
                         JOIN roll_skaters s ON e.skater_id = s.id
-                        LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                        LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci AND e.is_manual = 1
-                        WHERE e.race_class_id = ed.id AND (pay.status = 'Paid' OR mpay.status = 'Paid')) as total_paid_entries,
+                        {$paidSql['joins']}
+                        WHERE e.race_class_id = ed.id AND {$paidSql['where']}) as total_paid_entries,
                        (SELECT COUNT(*) FROM roll_entries e 
                         JOIN roll_skaters s ON e.skater_id = s.id
-                        LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                        LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci AND e.is_manual = 1
-                        WHERE e.race_class_id = ed.id AND (pay.status = 'Paid' OR mpay.status = 'Paid') AND s.gender IN ('M', 'Male', 'L', 'Man', 'Putra', 'Pa')) as total_pa_entries,
+                        {$paidSql['joins']}
+                        WHERE e.race_class_id = ed.id AND {$paidSql['where']} AND s.gender IN ('M', 'Male', 'L', 'Man', 'Putra', 'Pa')) as total_pa_entries,
                        (SELECT COUNT(*) FROM roll_entries e 
                         JOIN roll_skaters s ON e.skater_id = s.id
-                        LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                        LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci AND e.is_manual = 1
-                        WHERE e.race_class_id = ed.id AND (pay.status = 'Paid' OR mpay.status = 'Paid') AND s.gender IN ('F', 'Female', 'P', 'Woman', 'Putri', 'Pi')) as total_pi_entries
+                        {$paidSql['joins']}
+                        WHERE e.race_class_id = ed.id AND {$paidSql['where']} AND s.gender IN ('F', 'Female', 'P', 'Woman', 'Putri', 'Pi')) as total_pi_entries
                        FROM roll_event_details ed 
                        LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id 
                        LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id 
@@ -1079,14 +1071,14 @@ class RollPelotonController extends Controller {
             $stmtDelete = $db->prepare("DELETE FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? AND round = ?");
             $stmtDelete->execute([$eventId, $classId, $round]);
 
-            // Tarik seluruh atlet Valid (Paid)
+            // Tarik seluruh atlet Valid (Paid / Bypass Manual)
+            $paidSqlCustom = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', true);
             $stmtAthletes = $db->prepare("
-                SELECT e.skater_id, s.club_id AS club_id
+                SELECT e.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) AS club_id
                 FROM roll_entries e
                 JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci AND e.is_manual = 1
-                WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
+                {$paidSqlCustom['joins']}
+                WHERE e.event_id = ? AND e.race_class_id = ? AND {$paidSqlCustom['where']}
             ");
             $stmtAthletes->execute([$eventId, $classId]);
             $allAthletes = $stmtAthletes->fetchAll(PDO::FETCH_ASSOC);
@@ -1222,14 +1214,14 @@ class RollPelotonController extends Controller {
             foreach ($classes as $cls) {
                 $classId = $cls['id'];
                 
-                // Get all paid skaters in this class
+                // Get all paid/bypass skaters in this class
+                $paidSqlHeat = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', true);
                 $stmt = $db->prepare("
-                    SELECT e.skater_id, s.club_id AS club_id 
+                    SELECT e.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) AS club_id 
                     FROM roll_entries e
                     JOIN roll_skaters s ON e.skater_id = s.id
-                    LEFT JOIN roll_payments pay ON pay.club_id = s.club_id AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                    LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci AND e.is_manual = 1
-                    WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR mpay.status = 'Paid')
+                    {$paidSqlHeat['joins']}
+                    WHERE e.event_id = ? AND e.race_class_id = ? AND {$paidSqlHeat['where']}
                 ");
                 $stmt->execute([$eventId, $classId]);
                 $skaters = $stmt->fetchAll(PDO::FETCH_ASSOC);

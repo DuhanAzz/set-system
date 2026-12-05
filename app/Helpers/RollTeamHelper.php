@@ -638,6 +638,7 @@ class RollTeamHelper {
                 'class_gender'        => (string)($first['class_gender'] ?? '-'),
                 'race_number'         => (string)($first['race_number'] ?? ''),
                 'manual_invoice_code' => (string)($first['manual_invoice_code'] ?? ''),
+                'payment_id'          => (int)($first['payment_id'] ?? 0),
                 'payment_status'      => (string)($first['payment_status'] ?? ''),
                 'created_at'          => (string)($first['created_at'] ?? ''),
             ]);
@@ -690,5 +691,25 @@ class RollTeamHelper {
         ");
         $stmt->execute();
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Klausa SQL seragam untuk menarik entri sah (klub lunas, invoice manual lunas, atau bypass admin).
+     *
+     * @return array{joins: string, where: string}
+     */
+    public static function paidEntrySqlParts(string $entryAlias = 'e', string $skaterAlias = 's', bool $useUnicodeCollate = true): array {
+        $mpayJoin = $useUnicodeCollate
+            ? "mpay.invoice_code COLLATE utf8mb4_unicode_ci = {$entryAlias}.manual_invoice_code COLLATE utf8mb4_unicode_ci"
+            : "mpay.invoice_code = {$entryAlias}.manual_invoice_code";
+
+        $joins = "
+            LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF({$entryAlias}.club_id, 0), {$skaterAlias}.club_id) AND pay.event_id = {$entryAlias}.event_id AND ({$entryAlias}.is_manual = 0 OR {$entryAlias}.is_manual IS NULL)
+            LEFT JOIN roll_payments pay_s ON pay_s.club_id = {$skaterAlias}.club_id AND pay_s.event_id = {$entryAlias}.event_id AND ({$entryAlias}.is_manual = 0 OR {$entryAlias}.is_manual IS NULL)
+            LEFT JOIN roll_manual_payments mpay ON {$mpayJoin} AND {$entryAlias}.is_manual = 1
+        ";
+        $where = "(pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid' OR ({$entryAlias}.is_manual = 1 AND ({$entryAlias}.manual_invoice_code IS NULL OR {$entryAlias}.manual_invoice_code = '')))";
+
+        return ['joins' => $joins, 'where' => $where];
     }
 }

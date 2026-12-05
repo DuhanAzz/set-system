@@ -187,7 +187,11 @@
                 </div>
             </div>
 
-            <div class="pt-6 border-t border-slate-100 flex justify-end">
+            <div class="pt-6 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <label class="inline-flex items-center gap-2.5 cursor-pointer bg-emerald-50 border border-emerald-200 px-4 py-2.5 rounded-xl">
+                    <input type="checkbox" name="bypass_payment" value="1" checked class="w-4 h-4 text-emerald-600 border-emerald-300 rounded focus:ring-emerald-500">
+                    <span class="text-xs font-bold text-emerald-800">Langsung Aktif / Bypass Admin (langsung masuk Seeding &amp; Race Book tanpa tagihan Unpaid)</span>
+                </label>
                 <button type="submit" id="btn_submit_team" disabled class="px-8 py-3 bg-slate-300 text-white rounded-xl font-black uppercase tracking-widest text-xs transition cursor-not-allowed">
                     Simpan Tim / Relay
                 </button>
@@ -483,12 +487,28 @@
                                 </td>
                                 <td class="px-4 py-3.5 whitespace-nowrap">
                                     <?php if ($invCode !== ''): ?>
-                                        <a href="<?= getenv('APP_URL') ?>/roll/admin/entries/manual_invoice_detail?invoice=<?= urlencode($invCode) ?>&event_id=<?= (int)$targetEventId ?>" class="font-black text-[11px] text-indigo-600 hover:underline block">
+                                        <a href="<?= getenv('APP_URL') ?>/roll/admin/entries/manual_invoice_detail?invoice_code=<?= urlencode($invCode) ?>&event_id=<?= (int)$targetEventId ?>" class="font-black text-[11px] text-indigo-600 hover:underline block">
                                             <?= htmlspecialchars($invCode) ?>
                                         </a>
-                                        <span class="inline-block mt-1 px-2 py-0.5 rounded text-[9px] font-black uppercase <?= $payStat === 'Paid' ? 'bg-emerald-100 text-emerald-700' : ($payStat === 'Rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700') ?>">
-                                            <?= htmlspecialchars($payStat ?: 'Unpaid') ?>
-                                        </span>
+                                        <div class="mt-1 flex items-center gap-1.5 flex-wrap">
+                                            <span class="inline-block px-2 py-0.5 rounded text-[9px] font-black uppercase <?= $payStat === 'Paid' ? 'bg-emerald-100 text-emerald-700' : ($payStat === 'Rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700') ?>">
+                                                <?= htmlspecialchars($payStat ?: 'Unpaid') ?>
+                                            </span>
+                                            <?php if ($payStat !== 'Paid'): ?>
+                                                <form action="<?= getenv('APP_URL') ?>/roll/admin/entries/manual_invoice_action" method="POST" class="inline">
+                                                    <input type="hidden" name="id" value="<?= (int)($tm['payment_id'] ?? 0) ?>">
+                                                    <input type="hidden" name="invoice_code" value="<?= htmlspecialchars($invCode) ?>">
+                                                    <input type="hidden" name="action" value="approve">
+                                                    <input type="hidden" name="redirect_to" value="manual_add">
+                                                    <button type="submit" class="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-600 hover:bg-emerald-700 text-white transition" title="Tandai Lunas agar masuk Seeding &amp; printFull">
+                                                        ✓ Tandai Lunas
+                                                    </button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </div>
+                                        <?php if ($payStat !== 'Paid'): ?>
+                                            <div class="text-[9px] font-bold text-amber-600 mt-1">Perlu Paid untuk masuk Race Book</div>
+                                        <?php endif; ?>
                                     <?php else: ?>
                                         <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">Admin Bypass</span>
                                     <?php endif; ?>

@@ -746,6 +746,7 @@ class RollEntryController extends Controller {
             \App\Helpers\RollTeamHelper::ensureColumns($db);
             $teamGroupIdManual = null;
             $manualTeamQuota = null;
+            $bypassTeamPayment = ($entry_type === 'team' && !empty($_POST['bypass_payment']));
             if ($entry_type === 'team') {
                 $team_name = trim($_POST['team_name'] ?? '');
                 $rawTeamSkaters = array_values(array_filter(array_map('intval', $_POST['skater_id'] ?? [])));
@@ -885,7 +886,7 @@ class RollEntryController extends Controller {
                     $stmtCat->execute([$race_class_id]);
                     $isEksebisi = $stmtCat->fetchColumn() === 'EKSEBISI';
 
-                    $invCode = $isEksebisi ? $invoice_code_eks : ($entry_type === 'team' ? $invoice_code : null);
+                    $invCode = $isEksebisi ? $invoice_code_eks : ($entry_type === 'team' && !$bypassTeamPayment ? $invoice_code : null);
 
                     if ($entry_type === 'team') {
                         $manualTeamRole = $manualTeamQuota ? ($skaterIdx < $manualTeamQuota['inti'] ? 'inti' : 'cadangan') : null;
@@ -900,7 +901,7 @@ class RollEntryController extends Controller {
                     if ($res) {
                         if ($isEksebisi) {
                             $eksebisiEntriesInserted[] = $db->lastInsertId();
-                        } else if ($entry_type === 'team') {
+                        } else if ($entry_type === 'team' && !$bypassTeamPayment) {
                             $manualEntriesInserted[] = $db->lastInsertId();
                         }
                         $successCount++;
@@ -950,6 +951,13 @@ class RollEntryController extends Controller {
                 $stmtPM->execute([$targetEventId, $invoice_code, $totalAmount]);
 
                 $msg = "Berhasil mendaftarkan $successCount entri Tim manual. Invoice $invoice_code telah diterbitkan.";
+                if (!empty($failMessages)) {
+                    $msg .= " Peringatan: " . implode(" ", array_unique($failMessages));
+                }
+                $_SESSION['flash_message'] = $msg;
+                $_SESSION['flash_type'] = "success";
+            } else if ($entry_type === 'team' && $successCount > 0) {
+                $msg = "Berhasil mendaftarkan $successCount entri Tim manual (Admin Bypass — langsung masuk Seeding & Race Book saat Generate).";
                 if (!empty($failMessages)) {
                     $msg .= " Peringatan: " . implode(" ", array_unique($failMessages));
                 }
@@ -1062,7 +1070,7 @@ class RollEntryController extends Controller {
                            s.skater_name, s.gender, c.club_name,
                            ed.race_number, ed.category_name, ed.gender as class_gender,
                            d.distance_name, a.group_name, sc.class_name,
-                           mp.status as payment_status
+                           mp.id as payment_id, mp.status as payment_status
                     FROM roll_entries e
                     JOIN roll_skaters s ON e.skater_id = s.id
                     LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
@@ -1087,7 +1095,7 @@ class RollEntryController extends Controller {
                                s.skater_name, s.gender, c.club_name,
                                ed.race_number, ed.category_name, ed.gender as class_gender,
                                d.distance_name, a.group_name, sc.class_name,
-                               '' as payment_status
+                               0 as payment_id, '' as payment_status
                         FROM roll_entries e
                         JOIN roll_skaters s ON e.skater_id = s.id
                         LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
@@ -1218,6 +1226,14 @@ class RollEntryController extends Controller {
             return $stmt->execute([$newStatus, $payId]);
         }
 
+        if ($invoiceCode !== '' && strpos($invoiceCode, 'MAN-TOK-') !== 0) {
+            $stmtByCode = $db->prepare("UPDATE roll_manual_payments SET status = ? WHERE event_id = ? AND invoice_code = ?");
+            $stmtByCode->execute([$newStatus, $eventId, $invoiceCode]);
+            if ($stmtByCode->rowCount() > 0) {
+                return true;
+            }
+        }
+
         // Jika masih draf token (id = 0), buat record roll_manual_payments dengan nominal dinamis
         if ($invoiceCode !== '' && strpos($invoiceCode, 'MAN-TOK-') === 0) {
             $draft = $this->getManualPaymentOrDraft($db, $eventId, $invoiceCode);
@@ -1256,7 +1272,7 @@ class RollEntryController extends Controller {
         
         $db = \App\Core\Database::getInstance()->getConnection();
         $eventId = (int)($_GET['event_id'] ?? 0);
-        $invoiceCode = $_GET['invoice_code'] ?? '';
+        $invoiceCode = $_GET['invoice_code'] ?? ($_GET['invoice'] ?? '');
         
         if ($eventId == 0 || empty($invoiceCode)) {
             die("Parameter URL tidak lengkap.");
@@ -1365,7 +1381,7 @@ class RollEntryController extends Controller {
         
         $db = \App\Core\Database::getInstance()->getConnection();
         $eventId = (int)($_GET['event_id'] ?? 0);
-        $invoiceCode = $_GET['invoice_code'] ?? '';
+        $invoiceCode = $_GET['invoice_code'] ?? ($_GET['invoice'] ?? '');
         
         if ($eventId == 0 || empty($invoiceCode)) {
             die("Parameter URL tidak lengkap.");
@@ -1608,6 +1624,10 @@ class RollEntryController extends Controller {
             // Biarkan saja jika dibutuhkan nanti.
         }
 
+        if (($_POST['redirect_to'] ?? '') === 'manual_add') {
+            header("Location: " . getenv('APP_URL') . "/roll/admin/entries/manual_add");
+            exit;
+        }
         header("Location: " . getenv('APP_URL') . "/roll/admin/entries/manual_invoices");
         exit;
     }
