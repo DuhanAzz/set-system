@@ -110,18 +110,18 @@ class RollPelotonController extends Controller {
             exit;
         }
 
-        $paidSql = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', true);
-
         // Statistik: total atlet lunas
-        $stmt = $db->prepare("
-            SELECT COUNT(DISTINCT e.skater_id) 
-            FROM roll_entries e
-            JOIN roll_skaters s ON e.skater_id = s.id
-            {$paidSql['joins']}
-            WHERE e.event_id = ? AND {$paidSql['where']}
-        ");
-        $stmt->execute([$eventId]);
-        $totalPaidAthletes = (int)$stmt->fetchColumn();
+        $paidRows = \App\Helpers\RollTeamHelper::fetchAllWithCollateFallback($db, static function (bool $useCollate): string {
+            $paidSql = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', $useCollate);
+            return "
+                SELECT COUNT(DISTINCT e.skater_id) as cnt
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                {$paidSql['joins']}
+                WHERE e.event_id = ? AND {$paidSql['where']}
+            ";
+        }, [$eventId]);
+        $totalPaidAthletes = (int)($paidRows[0]['cnt'] ?? 0);
 
         // Statistik: total kelas lomba
         $stmt2 = $db->prepare("SELECT COUNT(*) FROM roll_event_details WHERE event_id = ?");
@@ -135,30 +135,31 @@ class RollPelotonController extends Controller {
 
         // Ambil daftar kelas untuk ditampilkan di bagian Generate Seri (dikelompokkan per kategori alat)
         \App\Helpers\RollScheduleHelper::ensureDttColumns($db);
-        $stmtClasses = $db->prepare("
-            SELECT ed.id as class_id, ed.race_number, ed.category_name, d.distance_name, a.group_name, ed.custom_name, sc.class_name as roller_name, ed.gender, ed.max_lanes,
-                   ed.dtt_mode, ed.dtt_final_quota,
-            (SELECT COUNT(*) FROM roll_entries e 
-             JOIN roll_skaters s ON e.skater_id = s.id
-             {$paidSql['joins']}
-             WHERE e.race_class_id = ed.id AND {$paidSql['where']}) as total_entries,
-            (SELECT COUNT(*) FROM roll_entries e 
-             JOIN roll_skaters s ON e.skater_id = s.id
-             {$paidSql['joins']}
-             WHERE e.race_class_id = ed.id AND {$paidSql['where']} AND s.gender IN ('M', 'Male', 'L', 'Man', 'Putra', 'Pa')) as total_pa_entries,
-            (SELECT COUNT(*) FROM roll_entries e 
-             JOIN roll_skaters s ON e.skater_id = s.id
-             {$paidSql['joins']}
-             WHERE e.race_class_id = ed.id AND {$paidSql['where']} AND s.gender IN ('F', 'Female', 'P', 'Woman', 'Putri', 'Pi')) as total_pi_entries
-            FROM roll_event_details ed 
-            LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id 
-            LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id 
-            LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
-            WHERE ed.event_id = ?
-            ORDER BY sc.id ASC, CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, CASE WHEN LOWER(TRIM(ed.gender)) IN ('putra', 'pa', 'm', 'male', 'l') THEN 1 WHEN LOWER(TRIM(ed.gender)) IN ('putri', 'pi', 'f', 'female', 'p') THEN 2 ELSE 3 END ASC, a.id ASC
-        ");
-        $stmtClasses->execute([$eventId]);
-        $allClasses = $stmtClasses->fetchAll(\PDO::FETCH_ASSOC);
+        $allClasses = \App\Helpers\RollTeamHelper::fetchAllWithCollateFallback($db, static function (bool $useCollate): string {
+            $paidSql = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', $useCollate);
+            return "
+                SELECT ed.id as class_id, ed.race_number, ed.category_name, d.distance_name, a.group_name, ed.custom_name, sc.class_name as roller_name, ed.gender, ed.max_lanes,
+                       ed.dtt_mode, ed.dtt_final_quota,
+                (SELECT COUNT(*) FROM roll_entries e 
+                 JOIN roll_skaters s ON e.skater_id = s.id
+                 {$paidSql['joins']}
+                 WHERE e.race_class_id = ed.id AND {$paidSql['where']}) as total_entries,
+                (SELECT COUNT(*) FROM roll_entries e 
+                 JOIN roll_skaters s ON e.skater_id = s.id
+                 {$paidSql['joins']}
+                 WHERE e.race_class_id = ed.id AND {$paidSql['where']} AND s.gender IN ('M', 'Male', 'L', 'Man', 'Putra', 'Pa')) as total_pa_entries,
+                (SELECT COUNT(*) FROM roll_entries e 
+                 JOIN roll_skaters s ON e.skater_id = s.id
+                 {$paidSql['joins']}
+                 WHERE e.race_class_id = ed.id AND {$paidSql['where']} AND s.gender IN ('F', 'Female', 'P', 'Woman', 'Putri', 'Pi')) as total_pi_entries
+                FROM roll_event_details ed 
+                LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id 
+                LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id 
+                LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
+                WHERE ed.event_id = ?
+                ORDER BY sc.id ASC, CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, CASE WHEN LOWER(TRIM(ed.gender)) IN ('putra', 'pa', 'm', 'male', 'l') THEN 1 WHEN LOWER(TRIM(ed.gender)) IN ('putri', 'pi', 'f', 'female', 'p') THEN 2 ELSE 3 END ASC, a.id ASC
+            ";
+        }, [$eventId]);
 
         // Hitung jumlah tim lunas akurat per kelas untuk kelas beregu (Relay/Pair/TTT)
         $teamCountByClass = [];
@@ -635,21 +636,20 @@ class RollPelotonController extends Controller {
             $stmtDelete = $db->prepare("DELETE FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? AND round = ?");
             $stmtDelete->execute([$eventId, $classId, $roundName]);
 
-            // 2. Tarik atlet lunas lebih dulu agar jumlah peserta bisa menentukan mekanisme (mis. DTT Penyisihan vs Langsung Final)
-            $stmtAthletes = $db->prepare("
-                SELECT DISTINCT e.id as entry_id, e.skater_id, e.race_class_id,
-                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
-                       e.team_name, e.team_role, e.team_group_id, e.created_at
-                FROM roll_entries e
-                JOIN roll_skaters s ON e.skater_id = s.id
-                LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-                LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci AND e.is_manual = 1
-                WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid' OR (e.is_manual = 1 AND (e.manual_invoice_code IS NULL OR e.manual_invoice_code = '')))
-                ORDER BY e.id ASC
-            ");
-            $stmtAthletes->execute([$eventId, $classId]);
-            $athletes = $stmtAthletes->fetchAll(PDO::FETCH_ASSOC);
+            // 2. Tarik atlet lunas/manual admin lebih dulu agar jumlah peserta bisa menentukan mekanisme (mis. DTT Penyisihan vs Langsung Final)
+            $athletes = \App\Helpers\RollTeamHelper::fetchAllWithCollateFallback($db, static function (bool $useCollate): string {
+                $paidSql = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', $useCollate);
+                return "
+                    SELECT DISTINCT e.id as entry_id, e.skater_id, e.race_class_id,
+                           COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                           e.team_name, e.team_role, e.team_group_id, e.created_at
+                    FROM roll_entries e
+                    JOIN roll_skaters s ON e.skater_id = s.id
+                    {$paidSql['joins']}
+                    WHERE e.event_id = ? AND e.race_class_id = ? AND {$paidSql['where']}
+                    ORDER BY e.id ASC
+                ";
+            }, [$eventId, $classId]);
             $totalAthletes = count($athletes);
 
             // 3. Tentukan maxLanes dan Mekanisme
@@ -931,25 +931,25 @@ class RollPelotonController extends Controller {
         $eventBibLookup = \App\Helpers\RollTeamHelper::buildEventBibLookup($db, (int)$eventId);
 
         // Fetch heats/entries
-        $stmtEntries = $db->prepare("
-            SELECT e.id as entry_id, e.race_class_id, e.skater_id, s.skater_name, s.gender,
-                   COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
-                   c.club_name, c.province as club_province, c.city_province as club_city,
-                   s.asal_sekolah, s.kota_kabupaten, s.provinsi, e.bib_number,
-                   p.heat_name, p.start_grid, p.round, e.team_name, e.team_group_id, e.team_role, e.created_at, a.group_name
-            FROM roll_entries e
-            JOIN roll_skaters s ON e.skater_id = s.id
-            LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
-            LEFT JOIN roll_pelotons p ON e.skater_id = p.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
-            LEFT JOIN roll_event_details ed ON ed.id = e.race_class_id
-            LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
-            LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-            LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
-            LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci AND e.is_manual = 1
-            WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid' OR (e.is_manual = 1 AND (e.manual_invoice_code IS NULL OR e.manual_invoice_code = '')))
-            ORDER BY p.round ASC, LENGTH(p.heat_name) ASC, p.heat_name ASC, p.start_grid ASC, s.skater_name ASC
-        ");
-        $stmtEntries->execute([$eventId, $classId]);
+        $entryRows = \App\Helpers\RollTeamHelper::fetchAllWithCollateFallback($db, static function (bool $useCollate): string {
+            $paidSql = \App\Helpers\RollTeamHelper::paidEntrySqlParts('e', 's', $useCollate);
+            return "
+                SELECT e.id as entry_id, e.race_class_id, e.skater_id, s.skater_name, s.gender,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                       c.club_name, c.province as club_province, c.city_province as club_city,
+                       s.asal_sekolah, s.kota_kabupaten, s.provinsi, e.bib_number,
+                       p.heat_name, p.start_grid, p.round, e.team_name, e.team_group_id, e.team_role, e.created_at, a.group_name
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
+                LEFT JOIN roll_pelotons p ON e.skater_id = p.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                LEFT JOIN roll_event_details ed ON ed.id = e.race_class_id
+                LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
+                {$paidSql['joins']}
+                WHERE e.event_id = ? AND e.race_class_id = ? AND {$paidSql['where']}
+                ORDER BY p.round ASC, LENGTH(p.heat_name) ASC, p.heat_name ASC, p.start_grid ASC, s.skater_name ASC
+            ";
+        }, [$eventId, $classId]);
         
         $evtPartType = $event['participation_type'] ?? 'club';
 
@@ -970,7 +970,7 @@ class RollPelotonController extends Controller {
         $allPaidEntries = [];
         $distNameForDetail = (string)($classData['distance_name'] ?? '');
         
-        foreach ($stmtEntries->fetchAll(PDO::FETCH_ASSOC) as $ent) {
+        foreach ($entryRows as $ent) {
             $ent['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($ent, $evtPartType);
             $resolvedBib = \App\Helpers\RollTeamHelper::resolveBibFromLookup($ent, $eventBibLookup);
             if ($resolvedBib !== '') {

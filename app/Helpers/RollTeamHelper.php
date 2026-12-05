@@ -694,7 +694,7 @@ class RollTeamHelper {
     }
 
     /**
-     * Klausa SQL seragam untuk menarik entri sah (klub lunas, invoice manual lunas, atau bypass admin).
+     * Klausa SQL seragam untuk menarik entri sah (klub lunas, invoice token lunas, atau entri manual admin).
      *
      * @return array{joins: string, where: string}
      */
@@ -708,8 +708,28 @@ class RollTeamHelper {
             LEFT JOIN roll_payments pay_s ON pay_s.club_id = {$skaterAlias}.club_id AND pay_s.event_id = {$entryAlias}.event_id AND ({$entryAlias}.is_manual = 0 OR {$entryAlias}.is_manual IS NULL)
             LEFT JOIN roll_manual_payments mpay ON {$mpayJoin} AND {$entryAlias}.is_manual = 1
         ";
-        $where = "(pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid' OR ({$entryAlias}.is_manual = 1 AND ({$entryAlias}.manual_invoice_code IS NULL OR {$entryAlias}.manual_invoice_code = '')))";
+        $where = "(pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid' OR ({$entryAlias}.is_manual = 1 AND ({$entryAlias}.manual_invoice_code IS NULL OR {$entryAlias}.manual_invoice_code = '' OR ({$entryAlias}.manual_invoice_code NOT LIKE 'MAN-TOK-%' AND COALESCE(mpay.status, '') != 'Rejected'))))";
 
         return ['joins' => $joins, 'where' => $where];
+    }
+
+    /**
+     * Jalankan query dengan fallback tanpa COLLATE utf8mb4_unicode_ci bila kolasi tabel server berbeda.
+     */
+    public static function fetchAllWithCollateFallback(\PDO $db, callable $sqlBuilder, array $params = []): array {
+        $lastEx = null;
+        foreach ([true, false] as $useCollate) {
+            try {
+                $stmt = $db->prepare($sqlBuilder($useCollate));
+                $stmt->execute($params);
+                return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            } catch (\Throwable $e) {
+                $lastEx = $e;
+            }
+        }
+        if ($lastEx) {
+            throw $lastEx;
+        }
+        return [];
     }
 }

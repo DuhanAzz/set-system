@@ -1234,8 +1234,8 @@ class RollEntryController extends Controller {
             }
         }
 
-        // Jika masih draf token (id = 0), buat record roll_manual_payments dengan nominal dinamis
-        if ($invoiceCode !== '' && strpos($invoiceCode, 'MAN-TOK-') === 0) {
+        // Jika belum ada record roll_manual_payments (draf token atau entri manual lama), buat record baru
+        if ($invoiceCode !== '') {
             $draft = $this->getManualPaymentOrDraft($db, $eventId, $invoiceCode);
             if ($draft) {
                 $stmtEnt = $db->prepare("
@@ -1248,14 +1248,16 @@ class RollEntryController extends Controller {
                 ");
                 $stmtEnt->execute([$eventId, $invoiceCode]);
                 $entRows = $stmtEnt->fetchAll(PDO::FETCH_ASSOC);
-                $fees = \App\Helpers\RollFinanceHelper::getTokenInvoiceFees($db, $eventId, $invoiceCode);
+                $fees = strpos($invoiceCode, 'MAN-TOK-') === 0
+                    ? \App\Helpers\RollFinanceHelper::getTokenInvoiceFees($db, $eventId, $invoiceCode)
+                    : \App\Helpers\RollFinanceHelper::getEventFees($db, $eventId);
                 $calc = \App\Helpers\RollFinanceHelper::calculateTotalTagihan($entRows, $fees);
 
                 try { $db->exec("ALTER TABLE roll_manual_payments ADD COLUMN club_id INT NULL"); } catch (\Throwable $e) {}
                 try { $db->exec("ALTER TABLE roll_manual_payments ADD COLUMN created_at DATETIME NULL"); } catch (\Throwable $e) {}
                 $stmtIns = $db->prepare("INSERT INTO roll_manual_payments (club_id, event_id, total_amount, payment_proof, status, invoice_code, created_at) VALUES (?, ?, ?, '', ?, ?, NOW())");
                 $ok = $stmtIns->execute([(int)$draft['club_id'], $eventId, (float)$calc['total_amount'], $newStatus, $invoiceCode]);
-                if ($ok && $newStatus === 'Paid') {
+                if ($ok && $newStatus === 'Paid' && strpos($invoiceCode, 'MAN-TOK-') === 0) {
                     $db->prepare("UPDATE roll_event_tokens SET is_used = 1, used_at = COALESCE(used_at, NOW()) WHERE event_id = ? AND manual_invoice_code = ?")->execute([$eventId, $invoiceCode]);
                 }
                 return $ok;

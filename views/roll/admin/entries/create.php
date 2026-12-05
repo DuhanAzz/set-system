@@ -506,9 +506,6 @@
                                                 </form>
                                             <?php endif; ?>
                                         </div>
-                                        <?php if ($payStat !== 'Paid'): ?>
-                                            <div class="text-[9px] font-bold text-amber-600 mt-1">Perlu Paid untuk masuk Race Book</div>
-                                        <?php endif; ?>
                                     <?php else: ?>
                                         <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">Admin Bypass</span>
                                     <?php endif; ?>
