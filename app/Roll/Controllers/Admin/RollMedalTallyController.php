@@ -16,6 +16,46 @@ class RollMedalTallyController extends Controller {
         }
     }
 
+    private function buildMedalTallyPayload($db, int $eventId): array {
+        $stmtEvt = $db->prepare("SELECT * FROM roll_events WHERE id = ?");
+        $stmtEvt->execute([$eventId]);
+        $eventInfo = $stmtEvt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $partType = $eventInfo['participation_type'] ?? 'club';
+        $defaultGroup = match($partType) {
+            'school' => 'school',
+            'contingent_province' => 'province',
+            'contingent_city' => 'city',
+            default => 'club'
+        };
+
+        $groupBy = $_GET['group_by'] ?? $defaultGroup;
+        $labelTitle = match($groupBy) {
+            'school' => 'NAMA SEKOLAH',
+            'province' => 'KONTINGEN PROVINSI',
+            'city' => 'KONTINGEN KOTA / KABUPATEN',
+            default => 'NAMA KLUB / TIM'
+        };
+
+        $savedRules = \App\Helpers\RollMedalHelper::getThbRules($db, $eventId);
+        list($effectiveRules, $previewMode) = $this->resolveEffectiveRulesForPreview($savedRules, (string)($_GET['preview_mode'] ?? ''));
+
+        $reviewBundle = \App\Helpers\RollMedalHelper::calculateStandingsWithReview($db, $eventId, [
+            'groupBy'  => $groupBy,
+            'thbRules' => $effectiveRules,
+        ]);
+
+        return [
+            'eventInfo'    => $eventInfo,
+            'partType'     => $partType,
+            'groupBy'      => $groupBy,
+            'labelTitle'   => $labelTitle,
+            'savedRules'   => $savedRules,
+            'previewMode'  => $previewMode,
+            'reviewBundle' => $reviewBundle,
+        ];
+    }
+
     public function index() {
         $db = Database::getInstance()->getConnection();
         $eventId = $_SESSION['roll_admin_active_event_id'] ?? 0;
@@ -27,42 +67,8 @@ class RollMedalTallyController extends Controller {
             exit;
         }
 
-        $stmtEvt = $db->prepare("SELECT * FROM roll_events WHERE id = ?");
-        $stmtEvt->execute([$eventId]);
-        $eventInfo = $stmtEvt->fetch(PDO::FETCH_ASSOC) ?: [];
-
-        $partType = $eventInfo['participation_type'] ?? 'club';
-
-        // Tentukan default grouping berdasarkan model event
-        $defaultGroup = match($partType) {
-            'school' => 'school',
-            'contingent_province' => 'province',
-            'contingent_city' => 'city',
-            default => 'club'
-        };
-
-        $groupBy = $_GET['group_by'] ?? $defaultGroup;
-
-        if ($groupBy === 'school') {
-            $labelTitle = "NAMA SEKOLAH";
-        } elseif ($groupBy === 'province') {
-            $labelTitle = "KONTINGEN PROVINSI";
-        } elseif ($groupBy === 'city') {
-            $labelTitle = "KONTINGEN KOTA / KABUPATEN";
-        } else {
-            $labelTitle = "NAMA KLUB / TIM";
-        }
-
-        // Ambil aturan tersimpan, lalu dukung preview mode sementara di admin (?preview_mode=participant|contingent|off)
-        $savedRules = \App\Helpers\RollMedalHelper::getThbRules($db, (int)$eventId);
-        list($effectiveRules, $previewMode) = $this->resolveEffectiveRulesForPreview($savedRules, (string)($_GET['preview_mode'] ?? ''));
-
-        // Rekap Medali Juara Umum (Speed & Standart) + review perbandingan antar mode THB
-        $reviewBundle = \App\Helpers\RollMedalHelper::calculateStandingsWithReview($db, (int)$eventId, [
-            'groupBy'  => $groupBy,
-            'thbRules' => $effectiveRules,
-        ]);
-        $calc = $reviewBundle['active'];
+        $payload = $this->buildMedalTallyPayload($db, (int)$eventId);
+        $calc = $payload['reviewBundle']['active'];
 
         return $this->view('roll/admin/medal_tally/index', [
             'standings'     => $calc['standings'],
@@ -70,17 +76,45 @@ class RollMedalTallyController extends Controller {
             'classAudit'    => $calc['class_audit'],
             'classReview'   => $calc['class_review'] ?? [],
             'mixExclusions' => $calc['mix_exclusions'],
-            'thbRules'      => $calc['thb_rules'] ?? $savedRules,
-            'savedThbRules' => $savedRules,
-            'previewMode'   => $previewMode,
-            'modeReview'    => $reviewBundle,
+            'thbRules'      => $calc['thb_rules'] ?? $payload['savedRules'],
+            'savedThbRules' => $payload['savedRules'],
+            'previewMode'   => $payload['previewMode'],
+            'modeReview'    => $payload['reviewBundle'],
             'medalTally'    => $calc['standings']['Speed'] ?? [],
-            'eventInfo'     => $eventInfo,
-            'labelTitle'    => $labelTitle,
-            'groupBy'       => $groupBy,
-            'partType'      => $partType,
+            'eventInfo'     => $payload['eventInfo'],
+            'labelTitle'    => $payload['labelTitle'],
+            'groupBy'       => $payload['groupBy'],
+            'partType'      => $payload['partType'],
             'eventId'       => $eventId
         ]);
+    }
+
+    public function export_medal_tally_xls() {
+        $db = Database::getInstance()->getConnection();
+        $eventId = (int)($_SESSION['roll_admin_active_event_id'] ?? 0);
+        if ($eventId <= 0) {
+            die("Event not selected.");
+        }
+
+        $payload = $this->buildMedalTallyPayload($db, $eventId);
+        $safeEvent = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)($payload['eventInfo']['event_name'] ?? ('Event_' . $eventId)));
+        $safeGrp = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)$payload['groupBy']);
+        $filename = 'Klasemen_Medali_' . $safeEvent . '_' . $safeGrp . '_' . date('Ymd_His') . '.xls';
+
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/vnd.ms-excel; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        echo \App\Helpers\RollMedalHelper::renderMedalTallyExcelXml(
+            $payload['reviewBundle']['active'],
+            $payload['eventInfo'],
+            $payload['labelTitle']
+        );
+        exit;
     }
 
     private function resolveEffectiveRulesForPreview(array $savedRules, string $previewMode): array {

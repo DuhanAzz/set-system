@@ -164,8 +164,18 @@ $check(
     strpos($xlsXml, '<Worksheet ss:Name="Klasemen MVP">') !== false
     && strpos($xlsXml, '<Worksheet ss:Name="Status Nomor Lomba">') !== false
     && strpos($xlsXml, 'Gagal Aturan THB') !== false
-    && strpos($xlsXml, '200m Dual TT') !== false,
-    'renderBestSkaterExcelXml exports both worksheets with rule failure status'
+    && strpos($xlsXml, '200m Dual TT') !== false
+    && @simplexml_load_string($xlsXml) !== false,
+    'renderBestSkaterExcelXml exports valid SpreadsheetML XML with both worksheets and rule status'
+);
+
+$tallyXlsXml = RollMedalHelper::renderMedalTallyExcelXml($review['active'], ['event_name' => 'Kejuaraan Uji'], 'NAMA KLUB / TIM');
+$check(
+    strpos($tallyXlsXml, '<Worksheet ss:Name="Juara Umum">') !== false
+    && strpos($tallyXlsXml, '<Worksheet ss:Name="Audit THB &amp; Mix">') !== false
+    && strpos($tallyXlsXml, 'TOTAL KESELURUHAN') !== false
+    && @simplexml_load_string($tallyXlsXml) !== false,
+    'renderMedalTallyExcelXml exports valid SpreadsheetML XML with Juara Umum & Audit THB & Mix worksheets'
 );
 
 echo "ALL {$passed} THB MODE & REVIEW CHECKS PASSED\n";

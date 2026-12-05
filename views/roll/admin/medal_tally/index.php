@@ -150,9 +150,15 @@
                 <?php endif; ?>
             </button>
         </div>
-        <button onclick="window.print()" class="bg-slate-900 hover:bg-slate-800 text-white px-6 py-2 rounded text-xs font-bold uppercase shadow flex items-center gap-2 no-print cursor-pointer">
-            🖨️ Cetak Laporan
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="<?= getenv('APP_URL') ?>/roll/admin/medal_tally/export_medal_tally_xls?group_by=<?= urlencode($currGrp) ?>&preview_mode=<?= urlencode($previewMode) ?>"
+               class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2 rounded text-xs font-bold uppercase shadow flex items-center gap-2 no-print transition">
+                📊 Export Excel (.xls)
+            </a>
+            <button onclick="window.print()" class="bg-slate-900 hover:bg-slate-800 text-white px-6 py-2 rounded text-xs font-bold uppercase shadow flex items-center gap-2 no-print cursor-pointer">
+                🖨️ Cetak Laporan
+            </button>
+        </div>
     </div>
 
     <!-- PANEL PENGATURAN ATURAN THB PER EVENT -->

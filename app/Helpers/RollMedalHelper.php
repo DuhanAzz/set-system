@@ -1802,23 +1802,20 @@ class RollMedalHelper {
         );
     }
 
-    /**
-     * Render SpreadsheetML (.xls) untuk Klasemen Best Skater / MVP dan Audit Status Nomor Lomba.
-     */
-    public static function renderBestSkaterExcelXml(array $bestCalc, array $eventInfo = []): string {
-        $esc = static fn($v): string => htmlspecialchars((string)$v, ENT_XML1, 'UTF-8');
-        $eventName = trim((string)($eventInfo['event_name'] ?? 'Event'));
-        $rules = $bestCalc['thb_rules'] ?? [];
-        $filters = $bestCalc['filters'] ?? [];
-        $scopeParts = [];
-        if (!empty($filters['include_individu'])) $scopeParts[] = 'Individu';
-        if (!empty($filters['include_team'])) $scopeParts[] = 'Tim (Relay/Pair/TTT)';
-        $scopeText = !empty($scopeParts) ? implode(' + ', $scopeParts) : 'Tidak ada cakupan';
-        $thbText = !empty($rules['min_rule_enabled'])
-            ? ('Min Emas ' . (int)($rules['min_gold'] ?? 3) . ' / Perak ' . (int)($rules['min_silver'] ?? 4) . ' / Perunggu ' . (int)($rules['min_bronze'] ?? 5)
-                . ' (' . (($rules['count_mode'] ?? 'participant') === 'contingent' ? 'Per Kontingen' : 'Per Peserta') . ')')
-            : 'Batas Minimal THB: OFF';
+    private static function xmlCell(mixed $value, bool $isNum = false, string $styleOverride = ''): string {
+        $esc = htmlspecialchars((string)$value, ENT_XML1, 'UTF-8');
+        $type = ($isNum && is_numeric($value)) ? 'Number' : 'String';
+        $style = $styleOverride !== '' ? $styleOverride : ($type === 'Number' ? 'sNum' : 'sCell');
+        return '    <Cell ss:StyleID="' . $style . '"><Data ss:Type="' . $type . '">' . $esc . '</Data></Cell>' . "\n";
+    }
 
+    /**
+     * Render workbook SpreadsheetML (.xls) dengan gaya baku dari daftar worksheet.
+     *
+     * @param array<int, array{name: string, widths: int[], blocks: array}> $sheets
+     */
+    private static function buildExcelWorkbookXml(array $sheets): string {
+        $esc = static fn($v): string => htmlspecialchars((string)$v, ENT_XML1, 'UTF-8');
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
             . '<?mso-application progid="Excel.Sheet"?>' . "\n"
             . '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"' . "\n"
@@ -1828,26 +1825,64 @@ class RollMedalHelper {
             . ' <Styles>' . "\n"
             . '  <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10"/></Style>' . "\n"
             . '  <Style ss:ID="sTitle"><Font ss:FontName="Calibri" ss:Size="13" ss:Bold="1"/><Alignment ss:Vertical="Center"/></Style>' . "\n"
+            . '  <Style ss:ID="sSection"><Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#0F172A"/><Interior ss:Color="#F1F5F9" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>' . "\n"
             . '  <Style ss:ID="sSub"><Font ss:FontName="Calibri" ss:Size="9" ss:Italic="1" ss:Color="#475569"/><Alignment ss:Vertical="Center"/></Style>' . "\n"
             . '  <Style ss:ID="sHeader"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#FFFFFF" ss:Bold="1"/><Interior ss:Color="#0F172A" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#334155"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#334155"/></Borders></Style>' . "\n"
             . '  <Style ss:ID="sCell"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>' . "\n"
             . '  <Style ss:ID="sNum"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/></Borders></Style>' . "\n"
-            . ' </Styles>' . "\n"
-            . ' <Worksheet ss:Name="Klasemen MVP">' . "\n"
-            . '  <Table>' . "\n";
+            . '  <Style ss:ID="sTotal"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1"/><Interior ss:Color="#E2E8F0" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0F172A"/><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0F172A"/></Borders></Style>' . "\n"
+            . ' </Styles>' . "\n";
 
-        foreach ([150, 45, 175, 85, 165, 50, 50, 60, 50, 230, 210] as $w) {
-            $xml .= '   <Column ss:Width="' . $w . '"/>' . "\n";
+        foreach ($sheets as $sheet) {
+            $xml .= ' <Worksheet ss:Name="' . $esc($sheet['name']) . '">' . "\n"
+                . '  <Table>' . "\n";
+            foreach ($sheet['widths'] ?? [] as $w) {
+                $xml .= '   <Column ss:Width="' . (int)$w . '"/>' . "\n";
+            }
+            foreach ($sheet['blocks'] ?? [] as $rowXml) {
+                $xml .= $rowXml;
+            }
+            $xml .= '  </Table>' . "\n"
+                . ' </Worksheet>' . "\n";
         }
-        $xml .= '   <Row ss:Height="24"><Cell ss:MergeAcross="10" ss:StyleID="sTitle"><Data ss:Type="String">PESEPATU RODA TERBAIK (MVP) - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n";
-        $xml .= '   <Row ss:Height="18"><Cell ss:MergeAcross="10" ss:StyleID="sSub"><Data ss:Type="String">Cakupan: ' . $esc($scopeText) . ' | ' . $esc($thbText) . '</Data></Cell></Row>' . "\n";
 
-        $headersMvp = ['Kelompok', 'Rank', 'Nama Skater', 'Tgl Lahir', 'Klub / Tim', 'Emas', 'Perak', 'Perunggu', 'Total', 'Rincian Nomor Medali Terhitung', 'Nomor Gugur Aturan'];
-        $xml .= '   <Row ss:Height="24">' . "\n";
-        foreach ($headersMvp as $h) {
-            $xml .= '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">' . $esc($h) . '</Data></Cell>' . "\n";
+        return $xml . '</Workbook>' . "\n";
+    }
+
+    private static function formatThbSummaryText(array $rules): string {
+        $mixText = !empty($rules['exclude_mix_club']) ? 'Mix Club Eksklusif' : 'Mix Club Dihitung';
+        if (empty($rules['min_rule_enabled'])) {
+            return 'Batas Minimal THB: OFF | ' . $mixText;
         }
-        $xml .= '   </Row>' . "\n";
+        return 'Min Emas ' . (int)($rules['min_gold'] ?? 3)
+            . ' / Perak ' . (int)($rules['min_silver'] ?? 4)
+            . ' / Perunggu ' . (int)($rules['min_bronze'] ?? 5)
+            . ' (' . (($rules['count_mode'] ?? 'participant') === 'contingent' ? 'Per Kontingen' : 'Per Peserta') . ') | '
+            . $mixText;
+    }
+
+    /**
+     * Render SpreadsheetML (.xls) untuk Klasemen Best Skater / MVP dan Audit Status Nomor Lomba.
+     */
+    public static function renderBestSkaterExcelXml(array $bestCalc, array $eventInfo = []): string {
+        $esc = static fn($v): string => htmlspecialchars((string)$v, ENT_XML1, 'UTF-8');
+        $eventName = trim((string)($eventInfo['event_name'] ?? 'Event'));
+        $filters = $bestCalc['filters'] ?? [];
+        $scopeParts = [];
+        if (!empty($filters['include_individu'])) $scopeParts[] = 'Individu';
+        if (!empty($filters['include_team'])) $scopeParts[] = 'Tim (Relay/Pair/TTT)';
+        $scopeText = !empty($scopeParts) ? implode(' + ', $scopeParts) : 'Tidak ada cakupan';
+        $thbText = self::formatThbSummaryText($bestCalc['thb_rules'] ?? []);
+
+        $mvpRowsXml = [
+            '   <Row ss:Height="24"><Cell ss:MergeAcross="10" ss:StyleID="sTitle"><Data ss:Type="String">PESEPATU RODA TERBAIK (MVP) - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n",
+            '   <Row ss:Height="18"><Cell ss:MergeAcross="10" ss:StyleID="sSub"><Data ss:Type="String">Cakupan: ' . $esc($scopeText) . ' | ' . $esc($thbText) . '</Data></Cell></Row>' . "\n",
+        ];
+        $hdr = '   <Row ss:Height="24">' . "\n";
+        foreach (['Kelompok', 'Rank', 'Nama Skater', 'Tgl Lahir', 'Klub / Tim', 'Emas', 'Perak', 'Perunggu', 'Total', 'Rincian Nomor Medali Terhitung', 'Nomor Gugur Aturan'] as $h) {
+            $hdr .= self::xmlCell($h, false, 'sHeader');
+        }
+        $mvpRowsXml[] = $hdr . '   </Row>' . "\n";
 
         foreach (($bestCalc['grouped_mvp'] ?? []) as $groupName => $skaters) {
             $rank = 1;
@@ -1862,67 +1897,147 @@ class RollMedalHelper {
                     return ($b['distance_name'] ?? '') . ' (' . ($b['reason'] ?? '') . ')';
                 }, $row['blocked'] ?? []));
 
-                $cells = [
-                    [$groupName, false],
-                    [$rank++, true],
-                    [$row['skater_name'] ?? '', false],
-                    [$birth, false],
-                    [$row['club_name'] ?? '-', false],
-                    [(int)($row['gold'] ?? 0), true],
-                    [(int)($row['silver'] ?? 0), true],
-                    [(int)($row['bronze'] ?? 0), true],
-                    [$total, true],
-                    [$medalsTxt, false],
-                    [$blockedTxt, false],
-                ];
-                $xml .= '   <Row ss:Height="20">' . "\n";
-                foreach ($cells as [$val, $isNum]) {
-                    $type = $isNum ? 'Number' : 'String';
-                    $style = $isNum ? 'sNum' : 'sCell';
-                    $xml .= '    <Cell ss:StyleID="' . $style . '"><Data ss:Type="' . $type . '">' . $esc($val) . '</Data></Cell>' . "\n";
-                }
-                $xml .= '   </Row>' . "\n";
+                $mvpRowsXml[] = '   <Row ss:Height="20">' . "\n"
+                    . self::xmlCell($groupName)
+                    . self::xmlCell($rank++, true)
+                    . self::xmlCell($row['skater_name'] ?? '')
+                    . self::xmlCell($birth)
+                    . self::xmlCell($row['club_name'] ?? '-')
+                    . self::xmlCell((int)($row['gold'] ?? 0), true)
+                    . self::xmlCell((int)($row['silver'] ?? 0), true)
+                    . self::xmlCell((int)($row['bronze'] ?? 0), true)
+                    . self::xmlCell($total, true)
+                    . self::xmlCell($medalsTxt)
+                    . self::xmlCell($blockedTxt)
+                    . '   </Row>' . "\n";
             }
         }
-        $xml .= '  </Table>' . "\n"
-            . ' </Worksheet>' . "\n"
-            . ' <Worksheet ss:Name="Status Nomor Lomba">' . "\n"
-            . '  <Table>' . "\n";
 
-        foreach ([240, 70, 65, 75, 115, 290] as $w) {
-            $xml .= '   <Column ss:Width="' . $w . '"/>' . "\n";
+        $statusRowsXml = [
+            '   <Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="sTitle"><Data ss:Type="String">STATUS PERHITUNGAN NOMOR LOMBA - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n",
+        ];
+        $hdrSt = '   <Row ss:Height="24">' . "\n";
+        foreach (['Nomor Lomba', 'Jenis', 'Peserta', 'Kontingen', 'Status', 'Keterangan Aturan'] as $h) {
+            $hdrSt .= self::xmlCell($h, false, 'sHeader');
         }
-        $xml .= '   <Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="sTitle"><Data ss:Type="String">STATUS PERHITUNGAN NOMOR LOMBA - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n";
-        $headersStatus = ['Nomor Lomba', 'Jenis', 'Peserta', 'Kontingen', 'Status', 'Keterangan Aturan'];
-        $xml .= '   <Row ss:Height="24">' . "\n";
-        foreach ($headersStatus as $h) {
-            $xml .= '    <Cell ss:StyleID="sHeader"><Data ss:Type="String">' . $esc($h) . '</Data></Cell>' . "\n";
-        }
-        $xml .= '   </Row>' . "\n";
+        $statusRowsXml[] = $hdrSt . '   </Row>' . "\n";
 
         foreach (($bestCalc['class_breakdown'] ?? []) as $cb) {
-            $cells = [
-                [$cb['label'] ?? '', false],
-                [!empty($cb['is_team']) ? 'Tim' : 'Individu', false],
-                [(int)($cb['participants_count'] ?? 0), true],
-                [(int)($cb['contingents_count'] ?? 0), true],
-                [$cb['status_label'] ?? '', false],
-                [$cb['reason'] ?? '', false],
-            ];
-            $xml .= '   <Row ss:Height="20">' . "\n";
-            foreach ($cells as [$val, $isNum]) {
-                $type = $isNum ? 'Number' : 'String';
-                $style = $isNum ? 'sNum' : 'sCell';
-                $xml .= '    <Cell ss:StyleID="' . $style . '"><Data ss:Type="' . $type . '">' . $esc($val) . '</Data></Cell>' . "\n";
-            }
-            $xml .= '   </Row>' . "\n";
+            $statusRowsXml[] = '   <Row ss:Height="20">' . "\n"
+                . self::xmlCell($cb['label'] ?? '')
+                . self::xmlCell(!empty($cb['is_team']) ? 'Tim' : 'Individu')
+                . self::xmlCell((int)($cb['participants_count'] ?? 0), true)
+                . self::xmlCell((int)($cb['contingents_count'] ?? 0), true)
+                . self::xmlCell($cb['status_label'] ?? '')
+                . self::xmlCell($cb['reason'] ?? '')
+                . '   </Row>' . "\n";
         }
 
-        $xml .= '  </Table>' . "\n"
-            . ' </Worksheet>' . "\n"
-            . '</Workbook>' . "\n";
+        return self::buildExcelWorkbookXml([
+            ['name' => 'Klasemen MVP', 'widths' => [150, 45, 175, 85, 165, 50, 50, 60, 50, 230, 210], 'blocks' => $mvpRowsXml],
+            ['name' => 'Status Nomor Lomba', 'widths' => [240, 70, 65, 75, 115, 290], 'blocks' => $statusRowsXml],
+        ]);
+    }
 
-        return $xml;
+    /**
+     * Render SpreadsheetML (.xls) untuk Rekapitulasi Medali Juara Umum (Speed & Standart) beserta Audit THB & Mix Club.
+     */
+    public static function renderMedalTallyExcelXml(array $calc, array $eventInfo = [], string $labelTitle = 'NAMA KLUB / TIM'): string {
+        $esc = static fn($v): string => htmlspecialchars((string)$v, ENT_XML1, 'UTF-8');
+        $eventName = trim((string)($eventInfo['event_name'] ?? 'Event'));
+        $thbText = self::formatThbSummaryText($calc['thb_rules'] ?? []);
+        $standings = $calc['standings'] ?? [];
+
+        $tallyRows = [
+            '   <Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="sTitle"><Data ss:Type="String">KLASEMEN JUARA UMUM MEDALI - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n",
+            '   <Row ss:Height="18"><Cell ss:MergeAcross="5" ss:StyleID="sSub"><Data ss:Type="String">Pengelompokan: ' . $esc($labelTitle) . ' | ' . $esc($thbText) . '</Data></Cell></Row>' . "\n",
+        ];
+
+        foreach (['Speed' => 'KATEGORI SPEED', 'Standart' => 'KATEGORI STANDARD'] as $catKey => $catTitle) {
+            $tallyRows[] = '   <Row ss:Height="12"></Row>' . "\n";
+            $tallyRows[] = '   <Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="sSection"><Data ss:Type="String">' . $esc($catTitle) . '</Data></Cell></Row>' . "\n";
+            $hdr = '   <Row ss:Height="24">' . "\n";
+            foreach (['RANK', $labelTitle, 'EMAS', 'PERAK', 'PERUNGGU', 'TOTAL'] as $h) {
+                $hdr .= self::xmlCell($h, false, 'sHeader');
+            }
+            $tallyRows[] = $hdr . '   </Row>' . "\n";
+
+            $catRows = $standings[$catKey] ?? [];
+            $totG = 0; $totS = 0; $totB = 0; $totAll = 0;
+            if (empty($catRows)) {
+                $tallyRows[] = '   <Row ss:Height="20"><Cell ss:MergeAcross="5" ss:StyleID="sCell"><Data ss:Type="String">Belum ada perolehan medali untuk kategori ini.</Data></Cell></Row>' . "\n";
+            } else {
+                foreach ($catRows as $r) {
+                    $g = (int)($r['gold'] ?? 0);
+                    $s = (int)($r['silver'] ?? 0);
+                    $b = (int)($r['bronze'] ?? 0);
+                    $t = $g + $s + $b;
+                    $totG += $g; $totS += $s; $totB += $b; $totAll += $t;
+                    $tallyRows[] = '   <Row ss:Height="20">' . "\n"
+                        . self::xmlCell((int)($r['rank'] ?? 0), true)
+                        . self::xmlCell($r['club_name'] ?? ($r['entity_name'] ?? '-'))
+                        . self::xmlCell($g, true)
+                        . self::xmlCell($s, true)
+                        . self::xmlCell($b, true)
+                        . self::xmlCell($t, true)
+                        . '   </Row>' . "\n";
+                }
+                $tallyRows[] = '   <Row ss:Height="22">' . "\n"
+                    . self::xmlCell('', false, 'sTotal')
+                    . self::xmlCell('TOTAL KESELURUHAN', false, 'sTotal')
+                    . self::xmlCell($totG, true, 'sTotal')
+                    . self::xmlCell($totS, true, 'sTotal')
+                    . self::xmlCell($totB, true, 'sTotal')
+                    . self::xmlCell($totAll, true, 'sTotal')
+                    . '   </Row>' . "\n";
+            }
+        }
+
+        $auditRows = [
+            '   <Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="sTitle"><Data ss:Type="String">AUDIT ATURAN THB &amp; PENGECUALIAN MIX CLUB - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n",
+            '   <Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="sSection"><Data ss:Type="String">STATUS PER NOMOR LOMBA</Data></Cell></Row>' . "\n",
+        ];
+        $hdrAudit = '   <Row ss:Height="24">' . "\n";
+        foreach (['Nomor Lomba', 'Kategori', 'Peserta', 'Kontingen', 'Status Mode Aktif', 'Rincian Kontingen'] as $h) {
+            $hdrAudit .= self::xmlCell($h, false, 'sHeader');
+        }
+        $auditRows[] = $hdrAudit . '   </Row>' . "\n";
+        foreach (($calc['class_review'] ?? []) as $cr) {
+            $auditRows[] = '   <Row ss:Height="20">' . "\n"
+                . self::xmlCell($cr['label'] ?? '')
+                . self::xmlCell($cr['category'] ?? '')
+                . self::xmlCell((int)($cr['participants_count'] ?? 0), true)
+                . self::xmlCell((int)($cr['contingents_count'] ?? 0), true)
+                . self::xmlCell($cr['note'] ?? '')
+                . self::xmlCell($cr['contingent_summary'] ?? '-')
+                . '   </Row>' . "\n";
+        }
+
+        $mixList = $calc['mix_exclusions'] ?? [];
+        if (!empty($mixList)) {
+            $auditRows[] = '   <Row ss:Height="12"></Row>' . "\n";
+            $auditRows[] = '   <Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="sSection"><Data ss:Type="String">RELAY MIX CLUB DIKECUALIKAN DARI POIN KLUB</Data></Cell></Row>' . "\n";
+            $hdrMix = '   <Row ss:Height="24">' . "\n";
+            foreach (['Nomor Lomba', 'Nama Tim', 'Rank Podium', 'Jumlah Klub', 'Status', 'Keterangan'] as $h) {
+                $hdrMix .= self::xmlCell($h, false, 'sHeader');
+            }
+            $auditRows[] = $hdrMix . '   </Row>' . "\n";
+            foreach ($mixList as $mx) {
+                $auditRows[] = '   <Row ss:Height="20">' . "\n"
+                    . self::xmlCell($mx['label'] ?? '')
+                    . self::xmlCell($mx['team_name'] ?? '')
+                    . self::xmlCell((int)($mx['rank'] ?? 0), true)
+                    . self::xmlCell((int)($mx['club_count'] ?? 0), true)
+                    . self::xmlCell('Dikecualikan')
+                    . self::xmlCell('Gabungan >1 klub tidak dihitung ke Juara Umum Klub')
+                    . '   </Row>' . "\n";
+            }
+        }
+
+        return self::buildExcelWorkbookXml([
+            ['name' => 'Juara Umum', 'widths' => [50, 260, 65, 65, 75, 70], 'blocks' => $tallyRows],
+            ['name' => 'Audit THB & Mix', 'widths' => [230, 80, 65, 75, 190, 260], 'blocks' => $auditRows],
+        ]);
     }
 
     /**
