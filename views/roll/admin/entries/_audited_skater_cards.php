@@ -25,7 +25,7 @@ $cardReturnUrl = $corrReturnUrl ?? ($_SERVER['REQUEST_URI'] ?? (getenv('APP_URL'
             'raw_gender'     => (string)($info['raw_gender'] ?? ($isMale ? 'M' : 'F')),
             'lahir'          => (string)($info['lahir'] ?? ''),
             'is_pon_veteran' => (int)($info['is_pon_veteran'] ?? 0),
-        ]), ENT_QUOTES, 'UTF-8');
+        ], JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}', ENT_QUOTES, 'UTF-8');
     ?>
         <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm card-atlet">
             <div class="p-4 flex flex-wrap justify-between items-center gap-3 border-b border-slate-100 <?= $bgHeader ?> card-header">
@@ -49,7 +49,7 @@ $cardReturnUrl = $corrReturnUrl ?? ($_SERVER['REQUEST_URI'] ?? (getenv('APP_URL'
                     </div>
                 </div>
                 <div class="flex items-center gap-2.5">
-                    <button type="button" onclick='openProfileCorrectionModal(<?= $profilePayload ?>)'
+                    <button type="button" data-profile="<?= $profilePayload ?>" onclick="openProfileCorrectionModal(this)"
                             class="px-2.5 py-1.5 rounded-lg bg-white/90 hover:bg-slate-900 text-slate-700 hover:text-white border border-slate-300 text-[10px] font-black uppercase tracking-wider transition cursor-pointer shadow-sm"
                             title="Ubah Gender / Tgl Lahir Atlet & Migrasi Otomatis Kelas">
                         ✏️ Koreksi Profil
@@ -69,15 +69,16 @@ $cardReturnUrl = $corrReturnUrl ?? ($_SERVER['REQUEST_URI'] ?? (getenv('APP_URL'
                     $entryId = (int)($ev['entry_id'] ?? 0);
                     $sourceLabel = trim(($ev['class_name'] ?? '') . ' | ' . ($ev['distance_name'] ?? $ev['distance'] ?? '') . ' - KU ' . ($ev['age_group'] ?? '-') . ' (' . ($ev['class_gender'] ?? '-') . ')');
                     $movePayload = htmlspecialchars(json_encode([
-                        'entry_id'      => $entryId,
-                        'race_class_id' => (int)($ev['race_class_id'] ?? 0),
-                        'skate_class_id'=> (int)($ev['skate_class_id'] ?? 0),
-                        'distance_id'   => (int)($ev['distance_id'] ?? 0),
-                        'skater_name'   => (string)$info['nama'],
-                        'skater_gender' => (string)($info['raw_gender'] ?? ($isMale ? 'M' : 'F')),
-                        'effective_age' => (int)($info['effective_age'] ?? 0),
-                        'source_label'  => $sourceLabel,
-                    ]), ENT_QUOTES, 'UTF-8');
+                        'entry_id'       => $entryId,
+                        'race_class_id'  => (int)($ev['race_class_id'] ?? 0),
+                        'skate_class_id' => (int)($ev['skate_class_id'] ?? 0),
+                        'distance_id'    => (int)($ev['distance_id'] ?? 0),
+                        'skater_name'    => (string)$info['nama'],
+                        'skater_gender'  => (string)($info['raw_gender'] ?? ($isMale ? 'M' : 'F')),
+                        'effective_age'  => (int)($info['effective_age'] ?? 0),
+                        'is_pon_veteran' => (int)($info['is_pon_veteran'] ?? 0),
+                        'source_label'   => $sourceLabel,
+                    ], JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}', ENT_QUOTES, 'UTF-8');
                 ?>
                     <div class="px-4 py-3 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 transition-colors card-row <?= $rowHighlight ?>">
                         <div class="flex flex-col">
@@ -128,7 +129,7 @@ $cardReturnUrl = $corrReturnUrl ?? ($_SERVER['REQUEST_URI'] ?? (getenv('APP_URL'
                             <?php endif; ?>
 
                             <?php if (empty($ev['is_team'])): ?>
-                                <button type="button" onclick='openMoveEntryClassModal(<?= $movePayload ?>)'
+                                <button type="button" data-move="<?= $movePayload ?>" onclick="openMoveEntryClassModal(this)"
                                         class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-600 text-slate-600 hover:text-white border border-slate-200 text-[9px] font-black uppercase tracking-wider transition cursor-pointer"
                                         title="Pilih kelas tujuan secara manual">
                                     ↔️ Pilih Kelas

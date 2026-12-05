@@ -5,7 +5,7 @@
  */
 $anomTot = $anomalySummary ?? ['total' => 0, 'gender' => 0, 'age' => 0, 'pon' => 0];
 $corrReturnUrl = $returnUrl ?? ($_SERVER['REQUEST_URI'] ?? (getenv('APP_URL') . '/roll/admin/entries'));
-$corrClassesJson = htmlspecialchars(json_encode(array_map(static function ($c) {
+$corrClassesJson = json_encode(array_map(static function ($c) {
     return [
         'id'            => (int)$c['id'],
         'race_number'   => (string)($c['race_number'] ?? ''),
@@ -16,10 +16,10 @@ $corrClassesJson = htmlspecialchars(json_encode(array_map(static function ($c) {
         'group_name'    => (string)($c['group_name'] ?? ''),
         'class_gender'  => (string)($c['class_gender'] ?? ''),
         'category_name' => (string)($c['category_name'] ?? ''),
-        'min_year'      => (int)($c['min_year'] ?? 0),
-        'max_year'      => (int)($c['max_year'] ?? 99),
+        'min_year'      => (isset($c['min_year']) && $c['min_year'] !== '' && $c['min_year'] !== null) ? (int)$c['min_year'] : 0,
+        'max_year'      => (isset($c['max_year']) && $c['max_year'] !== '' && $c['max_year'] !== null) ? (int)$c['max_year'] : 99,
     ];
-}, $eventClasses ?? [])));
+}, $eventClasses ?? []), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?: '[]';
 ?>
 
 <?php if (($anomTot['total'] ?? 0) > 0): ?>
@@ -42,7 +42,7 @@ $corrClassesJson = htmlspecialchars(json_encode(array_map(static function ($c) {
 <?php endif; ?>
 
 <!-- Modal Koreksi Profil Atlet & Sinkronisasi Kelas Otomatis -->
-<div id="modalCorrectSkaterProfile" class="fixed inset-0 z-50 hidden bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+<div id="modalCorrectSkaterProfile" class="fixed inset-0 z-[100] hidden bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeProfileCorrectionModal()">
     <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
         <div class="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
             <div>
@@ -99,7 +99,7 @@ $corrClassesJson = htmlspecialchars(json_encode(array_map(static function ($c) {
 </div>
 
 <!-- Modal Pindah Kelas Lomba Manual -->
-<div id="modalMoveEntryClass" class="fixed inset-0 z-50 hidden bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+<div id="modalMoveEntryClass" class="fixed inset-0 z-[100] hidden bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeMoveEntryClassModal()">
     <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
         <div class="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
             <div>
@@ -133,11 +133,27 @@ $corrClassesJson = htmlspecialchars(json_encode(array_map(static function ($c) {
 <script>
 const EVENT_CORRECTION_CLASSES = <?= $corrClassesJson ?>;
 
-function openProfileCorrectionModal(skater) {
+function parseModalBtnPayload(arg, attrName) {
+    if (arg && typeof arg.getAttribute === 'function') {
+        const raw = arg.getAttribute(attrName) || '{}';
+        return JSON.parse(raw);
+    }
+    return arg || {};
+}
+
+function normCorrectionClassGender(raw) {
+    const g = String(raw || '').toLowerCase().trim();
+    if (['putra', 'pa', 'm', 'male', 'l', 'laki-laki'].includes(g)) return 'putra';
+    if (['putri', 'pi', 'f', 'female', 'p', 'perempuan'].includes(g)) return 'putri';
+    return 'campuran';
+}
+
+function openProfileCorrectionModal(arg) {
+    const skater = parseModalBtnPayload(arg, 'data-profile');
     document.getElementById('corr_skater_id').value = skater.id || '';
     document.getElementById('corrProfileSkaterTitle').textContent = skater.nama || '';
     document.getElementById('corr_gender').value = (skater.raw_gender === 'F' ? 'F' : 'M');
-    document.getElementById('corr_birth_date').value = skater.lahir || '';
+    document.getElementById('corr_birth_date').value = String(skater.lahir || '').substring(0, 10);
     document.getElementById('corr_is_pon').checked = !!(skater.is_pon_veteran == 1);
     document.getElementById('modalCorrectSkaterProfile').classList.remove('hidden');
 }
@@ -146,7 +162,8 @@ function closeProfileCorrectionModal() {
     document.getElementById('modalCorrectSkaterProfile').classList.add('hidden');
 }
 
-function openMoveEntryClassModal(payload) {
+function openMoveEntryClassModal(arg) {
+    const payload = parseModalBtnPayload(arg, 'data-move');
     document.getElementById('move_entry_id').value = payload.entry_id || '';
     document.getElementById('moveClassSkaterTitle').textContent = (payload.skater_name || '') + ' (' + (payload.skater_gender === 'F' ? 'Putri' : 'Putra') + ', ' + (payload.effective_age || 0) + ' Thn)';
     document.getElementById('move_source_label').textContent = payload.source_label || '-';
@@ -156,6 +173,7 @@ function openMoveEntryClassModal(payload) {
 
     const sGender = (payload.skater_gender === 'F' ? 'F' : 'M');
     const sAge = parseInt(payload.effective_age || '0', 10);
+    const isPon = !!(payload.is_pon_veteran == 1);
     const curCid = parseInt(payload.race_class_id || '0', 10);
 
     const eligible = EVENT_CORRECTION_CLASSES.filter(c => {
@@ -163,12 +181,13 @@ function openMoveEntryClassModal(payload) {
         const dLower = (c.distance_name || '').toLowerCase();
         if (dLower.includes('relay') || dLower.includes('team') || dLower.includes('pair') || /\bttt\b/.test(dLower)) return false;
 
-        const cg = (c.class_gender || '').toLowerCase();
-        const gOk = (cg === 'campuran' || cg === 'mix') || (cg === 'putra' && sGender === 'M') || (cg === 'putri' && sGender === 'F');
+        const cg = normCorrectionClassGender(c.class_gender);
+        const gOk = (cg === 'campuran') || (cg === 'putra' && sGender === 'M') || (cg === 'putri' && sGender === 'F');
         if (!gOk) return false;
 
         const isEks = (c.category_name || '').toUpperCase() === 'EKSEBISI';
         if (!isEks && (sAge < c.min_year || sAge > c.max_year)) return false;
+        if (isPon && !isEks && !(c.group_name || '').toLowerCase().includes('senior')) return false;
         return true;
     });
 
