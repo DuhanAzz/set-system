@@ -179,7 +179,7 @@
                                         </div>
 
                                         <!-- Kontrol Mode Hasil, Race Book & Tampilan Mix -->
-                                        <div class="grid grid-cols-1 <?= $isTeamPublishClass ? 'sm:grid-cols-3' : 'sm:grid-cols-2' ?> gap-2 pt-0.5">
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
                                             <!-- Dropdown Hasil Lomba -->
                                             <div>
                                                 <label class="block text-[8px] font-black uppercase text-slate-400 mb-0.5 tracking-wider">Mode Hasil</label>
@@ -190,19 +190,36 @@
                                                 </select>
                                             </div>
 
-                                            <?php if ($isTeamPublishClass): ?>
-                                            <div>
-                                                <label class="block text-[8px] font-black uppercase text-slate-400 mb-0.5 tracking-wider">Tampilan Mix</label>
-                                                <select onchange="updateWebMode(<?= $c['id'] ?>, '<?= htmlspecialchars($roundName, ENT_QUOTES) ?>', 'mix_mode', this.value)" class="w-full text-[10px] font-black rounded-lg border-slate-200 bg-white py-1 px-2 focus:ring-1 focus:ring-amber-500 cursor-pointer <?= $mixModeCfg === 'split' ? 'text-amber-700 border-amber-300 bg-amber-50/60' : 'text-slate-700' ?>">
-                                                    <option value="combined" <?= $mixModeCfg === 'combined' ? 'selected' : '' ?>>🔗 Jadi 1</option>
-                                                    <option value="split" <?= $mixModeCfg === 'split' ? 'selected' : '' ?>>✂️ Dipisah</option>
-                                                </select>
-                                            </div>
-                                            <?php endif; ?>
-
                                             <!-- Toggle Race Book -->
                                             <div>
                                                 <label class="block text-[8px] font-black uppercase text-slate-400 mb-0.5 tracking-wider">Race Book</label>
+                                                <label class="inline-flex items-center gap-1.5 cursor-pointer mt-1">
+                                                    <input type="checkbox" class="sr-only peer" onchange="updateWebMode(<?= $c['id'] ?>, '<?= htmlspecialchars($roundName, ENT_QUOTES) ?>', 'show_racebook', this.checked ? 1 : 0)" <?= $showRb ? 'checked' : '' ?>>
+                                                    <div class="relative w-8 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-purple-600 shadow-inner"></div>
+                                                    <span class="text-[9px] font-black uppercase tracking-wider <?= $showRb ? 'text-purple-700' : 'text-slate-400' ?>">
+                                                        <?= $showRb ? 'Tayang' : 'Off' ?>
+                                                    </span>
+                                                </label>
+                                            </div>
+                                        </div>
+
+                                        <?php if ($isTeamPublishClass): ?>
+                                        <div class="pt-1.5 border-t border-slate-200/70">
+                                            <label class="block text-[8px] font-black uppercase text-slate-400 mb-1 tracking-wider">Tampilan Relay Mix (Live Web)</label>
+                                            <div class="grid grid-cols-2 gap-1.5">
+                                                <button type="button"
+                                                        onclick="updateWebMode(<?= $c['id'] ?>, '<?= htmlspecialchars($roundName, ENT_QUOTES) ?>', 'mix_mode', 'combined')"
+                                                        class="px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wide border transition cursor-pointer <?= $mixModeCfg === 'combined' ? 'bg-blue-600 text-white border-blue-600 shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100' ?>">
+                                                    🔗 Jadi 1
+                                                </button>
+                                                <button type="button"
+                                                        onclick="updateWebMode(<?= $c['id'] ?>, '<?= htmlspecialchars($roundName, ENT_QUOTES) ?>', 'mix_mode', 'split')"
+                                                        class="px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wide border transition cursor-pointer <?= $mixModeCfg === 'split' ? 'bg-amber-600 text-white border-amber-600 shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100' ?>">
+                                                    ✂️ Pisah Mix
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <?php endif; ?>
                                                 <label class="inline-flex items-center gap-1.5 cursor-pointer mt-1">
                                                     <input type="checkbox" class="sr-only peer" onchange="updateWebMode(<?= $c['id'] ?>, '<?= htmlspecialchars($roundName, ENT_QUOTES) ?>', 'show_racebook', this.checked ? 1 : 0)" <?= $showRb ? 'checked' : '' ?>>
                                                     <div class="relative w-8 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-purple-600 shadow-inner"></div>

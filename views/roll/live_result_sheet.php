@@ -253,18 +253,6 @@
             border-left: 4px solid #0f172a; background: #f1f5f9; color: #0f172a;
         }
         .mix-section-title.is-mix { border-left-color: #d97706; background: #fffbeb; color: #92400e; }
-        .mix-switch-group {
-            display: inline-flex; gap: 3px; padding: 2px;
-            background: #1e293b; border: 1px solid #334155; border-radius: 9999px;
-        }
-        .mix-switch-pill {
-            padding: 4px 10px; border-radius: 9999px; font-size: 10px; font-weight: 800;
-            text-decoration: none; color: #cbd5e1; text-transform: uppercase; white-space: nowrap;
-            transition: all 0.15s ease;
-        }
-        .mix-switch-pill:hover { color: #fff; background: rgba(255,255,255,0.08); }
-        .mix-switch-pill.active { background: #2563eb; color: #fff; }
-        .mix-switch-pill.active-split { background: #d97706; color: #fff; }
 
         /* --- RESPONSIVE MEDIA QUERIES --- */
         @media screen and (max-width: 768px) {
@@ -385,9 +373,6 @@
         }
     }
 
-    $mixSwitchCombinedUrl = getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode((string)$round) . "&mode=" . urlencode((string)$mode) . "&mix_mode=combined";
-    $mixSwitchSplitUrl    = getenv('APP_URL') . "/roll/liveresult/view/{$classId}?round=" . urlencode((string)$round) . "&mode=" . urlencode((string)$mode) . "&mix_mode=split";
-
     $rawHeader = !empty($event['header_logos']) ? json_decode($event['header_logos'], true) : [];
     $headerLogos = ['left' => [], 'center' => [], 'right' => []];
     if (isset($rawHeader[0]) && !is_array($rawHeader[0])) {
@@ -418,13 +403,6 @@
                     </option>
                 <?php endforeach; ?>
             </select>
-        <?php endif; ?>
-        <?php if (!empty($isRelay)): ?>
-            <div class="divider"></div>
-            <div class="mix-switch-group" title="Mode tampilan Relay Murni &amp; Relay Mix">
-                <a href="<?= htmlspecialchars($mixSwitchCombinedUrl) ?>" class="mix-switch-pill <?= $mixMode === 'combined' ? 'active' : '' ?>">🔗 Jadi 1</a>
-                <a href="<?= htmlspecialchars($mixSwitchSplitUrl) ?>" class="mix-switch-pill <?= $mixMode === 'split' ? 'active-split' : '' ?>">✂️ Pisah Mix</a>
-            </div>
         <?php endif; ?>
         <div class="divider"></div>
         <button type="button" onclick="window.print()" class="btn-print-action">
@@ -842,19 +820,6 @@
             <span>Pilih Babak & Mode Tampilan</span>
             <button type="button" onclick="closeNavModal()" style="background:none; border:none; color:#94a3b8; font-size:18px; cursor:pointer;">&times;</button>
         </div>
-        <?php if (!empty($isRelay)): ?>
-        <div class="nav-modal-title" style="margin-top: 10px;">
-            <span>Tampilan Relay Mix</span>
-        </div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px;">
-            <a href="<?= htmlspecialchars($mixSwitchCombinedUrl) ?>" class="nav-modal-option <?= $mixMode === 'combined' ? 'active' : '' ?>" style="margin-bottom: 0; justify-content: center;">
-                🔗 Jadi 1
-            </a>
-            <a href="<?= htmlspecialchars($mixSwitchSplitUrl) ?>" class="nav-modal-option <?= $mixMode === 'split' ? 'active' : '' ?>" style="margin-bottom: 0; justify-content: center;">
-                ✂️ Pisah Mix
-            </a>
-        </div>
-        <?php endif; ?>
         <div>
             <?php foreach ($navOptions as $opt): ?>
                 <a href="<?= htmlspecialchars($opt['url']) ?>" class="nav-modal-option <?= $opt['active'] ? 'active' : '' ?>">

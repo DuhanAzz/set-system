@@ -113,8 +113,8 @@ $check(
     strpos($liveSheetSrc, 'MIX CLUB') !== false
     && strpos($liveSheetSrc, 'partitionMixAndPureTeams') !== false
     && strpos($liveSheetSrc, '$renderClubHtml') !== false
-    && strpos($liveSheetSrc, "mix_mode=split") !== false,
-    'live_result_sheet renders MIX CLUB badge, multi-club list, and split/combined mix_mode'
+    && strpos($liveSheetSrc, 'mix-switch-group') === false,
+    'live_result_sheet renders MIX CLUB badge & multi-club list cleanly without public mix switcher'
 );
 $homeCtrlSrc = file_get_contents(__DIR__ . '/../app/Roll/Controllers/HomeController.php');
 $check(
@@ -124,8 +124,8 @@ $check(
 );
 $publishViewSrc = file_get_contents(__DIR__ . '/../views/roll/admin/results/publish.php');
 $check(
-    strpos($publishViewSrc, "'mix_mode'") !== false && strpos($publishViewSrc, 'Jadi 1') !== false && strpos($publishViewSrc, 'Dipisah') !== false,
-    'Admin publish view provides combined (Jadi 1) vs split (Dipisah) mix_mode selector for team classes'
+    strpos($publishViewSrc, "'mix_mode'") !== false && strpos($publishViewSrc, '🔗 Jadi 1') !== false && strpos($publishViewSrc, '✂️ Pisah Mix') !== false,
+    'Admin publish view provides Jadi 1 / Pisah Mix buttons for team classes'
 );
 
 echo "ALL {$passed} RELAY MIX CLUB CHECKS PASSED\n";
