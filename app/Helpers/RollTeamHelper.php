@@ -583,22 +583,74 @@ class RollTeamHelper {
         foreach ($out as &$g) {
             unset($g['_seen_skaters']);
             $g['is_team_grouped'] = true;
-
-            $clubIds = [];
-            $clubNames = [];
-            foreach ($g['members'] as $mem) {
-                $mcId = (int)($mem['club_id'] ?? 0);
-                if ($mcId > 0) $clubIds[$mcId] = true;
-                $mcName = trim((string)($mem['club_name'] ?? ''));
-                if ($mcName !== '' && $mcName !== '-') {
-                    $clubNames[mb_strtolower($mcName)] = $mcName;
-                }
-            }
-            $g['club_ids'] = array_keys($clubIds);
-            $g['club_names'] = array_values($clubNames);
-            $g['is_mix_club'] = (count($clubIds) > 1 || count($clubNames) > 1);
+            $g = array_merge($g, self::detectTeamClubMix($g['members']));
         }
         return $out;
+    }
+
+    /**
+     * Hitung daftar klub unik anggota tim dan tentukan apakah tim berstatus Mix Club (>1 klub).
+     *
+     * @return array{club_ids: array, club_names: array, is_mix_club: bool}
+     */
+    public static function detectTeamClubMix(array $members): array {
+        $clubIds = [];
+        $clubNames = [];
+        foreach ($members as $mem) {
+            $mcId = (int)($mem['club_id'] ?? 0);
+            if ($mcId > 0) $clubIds[$mcId] = true;
+            $mcName = trim((string)($mem['club_name'] ?? ''));
+            if ($mcName !== '' && $mcName !== '-') {
+                $clubNames[mb_strtolower($mcName)] = $mcName;
+            }
+        }
+        return [
+            'club_ids'    => array_keys($clubIds),
+            'club_names'  => array_values($clubNames),
+            'is_mix_club' => (count($clubIds) > 1 || count($clubNames) > 1),
+        ];
+    }
+
+    /**
+     * Kelompokkan daftar entri manual admin menjadi Tim (Mix Club / Murni) dan Individu.
+     *
+     * @return array{all_teams: array, mix_teams: array, pure_teams: array, individu: array}
+     */
+    public static function summarizeManualEntries(array $rows, ?array $quotas = null): array {
+        $teamRows = [];
+        $indivRows = [];
+        foreach ($rows as $row) {
+            $dName = (string)($row['distance_name'] ?? '');
+            if (!empty($row['team_name']) || self::classifyDistance($dName) !== null) {
+                $teamRows[] = $row;
+            } else {
+                $indivRows[] = $row;
+            }
+        }
+
+        $groupedTeams = self::groupEntriesByTeam($teamRows, $quotas);
+        foreach ($groupedTeams as &$gt) {
+            $first = $gt['members'][0] ?? [];
+            $gt = array_merge($gt, self::detectTeamClubMix($gt['members']), [
+                'class_name'          => (string)($first['class_name'] ?? '-'),
+                'distance_name'       => (string)($first['distance_name'] ?? '-'),
+                'group_name'          => (string)($first['group_name'] ?? '-'),
+                'class_gender'        => (string)($first['class_gender'] ?? '-'),
+                'race_number'         => (string)($first['race_number'] ?? ''),
+                'manual_invoice_code' => (string)($first['manual_invoice_code'] ?? ''),
+                'payment_status'      => (string)($first['payment_status'] ?? ''),
+                'created_at'          => (string)($first['created_at'] ?? ''),
+            ]);
+        }
+        unset($gt);
+
+        $parts = self::partitionMixAndPureTeams($groupedTeams);
+        return [
+            'all_teams'  => $groupedTeams,
+            'mix_teams'  => $parts['mix'],
+            'pure_teams' => $parts['pure'],
+            'individu'   => $indivRows,
+        ];
     }
 
     /**

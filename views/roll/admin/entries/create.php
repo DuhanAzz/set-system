@@ -356,6 +356,220 @@
         </div>
         <?php endif; ?>
     </div>
+
+    <?php
+        $mSummary = $manualEntriesSummary ?? ['all_teams' => [], 'mix_teams' => [], 'pure_teams' => [], 'individu' => []];
+        $mMixTeams = $mSummary['mix_teams'] ?? [];
+        $mPureTeams = $mSummary['pure_teams'] ?? [];
+        $mAllTeams = $mSummary['all_teams'] ?? [];
+        $mIndividu = $mSummary['individu'] ?? [];
+        $mTotalEntries = count($mAllTeams) + count($mIndividu);
+    ?>
+    <div id="admin_manual_entries_panel" class="mt-8 bg-white rounded-[2.5rem] shadow-sm border border-slate-200 p-8">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-100 pb-5 mb-6">
+            <div>
+                <h2 class="text-lg font-black uppercase italic text-slate-900 leading-none">Daftar Entri Ditambahkan Admin</h2>
+                <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider mt-1.5">
+                    Rekap pendaftaran manual Admin (memisahkan Tim Mix Club, Tim Murni, dan Individu Bypass)
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="filterManualList('all')" id="ml_btn_all" class="ml-filter-btn px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white transition">
+                    Semua (<?= $mTotalEntries ?>)
+                </button>
+                <button type="button" onclick="filterManualList('mix')" id="ml_btn_mix" class="ml-filter-btn px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition">
+                    🤝 Mix Club (<?= count($mMixTeams) ?>)
+                </button>
+                <button type="button" onclick="filterManualList('pure')" id="ml_btn_pure" class="ml-filter-btn px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 transition">
+                    🛡️ Murni (<?= count($mPureTeams) ?>)
+                </button>
+                <button type="button" onclick="filterManualList('individu')" id="ml_btn_individu" class="ml-filter-btn px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition">
+                    👤 Individu (<?= count($mIndividu) ?>)
+                </button>
+            </div>
+        </div>
+
+        <?php if ($mTotalEntries === 0): ?>
+            <div class="p-8 bg-slate-50 border border-dashed border-slate-200 rounded-2xl text-center">
+                <p class="text-xs font-bold text-slate-400 uppercase tracking-widest">Belum ada entri manual yang ditambahkan Admin untuk event ini.</p>
+            </div>
+        <?php else: ?>
+            <div class="mb-5">
+                <input type="text" id="manual_list_search" oninput="filterManualList()" placeholder="🔍 Cari nama tim, atlet, klub, nomor lomba, atau kode invoice..." class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
+            </div>
+
+            <!-- TIM: MIX CLUB & MURNI -->
+            <?php if (!empty($mAllTeams)): ?>
+            <div id="ml_section_teams" class="mb-8">
+                <h3 class="text-xs font-black text-slate-500 uppercase tracking-widest mb-3">Entri Tim / Relay (Mix Club &amp; Murni)</h3>
+                <div class="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table class="w-full text-left text-xs text-slate-600">
+                        <thead class="bg-slate-50 text-[10px] uppercase font-black text-slate-400 tracking-widest border-b border-slate-200">
+                            <tr>
+                                <th class="px-4 py-3">Tipe &amp; Nama Tim</th>
+                                <th class="px-4 py-3">Kelas / Nomor Lomba</th>
+                                <th class="px-4 py-3">Anggota &amp; Asal Klub</th>
+                                <th class="px-4 py-3">Invoice / Status</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <?php foreach ($mAllTeams as $tm):
+                                $isMix = !empty($tm['is_mix_club']);
+                                $rowKind = $isMix ? 'mix' : 'pure';
+                                $clubsLabel = !empty($tm['club_names']) ? implode(', ', $tm['club_names']) : '-';
+                                $invCode = trim((string)($tm['manual_invoice_code'] ?? ''));
+                                $payStat = trim((string)($tm['payment_status'] ?? ''));
+                                $memberSearchParts = [];
+                                foreach ($tm['members'] as $m) {
+                                    $memberSearchParts[] = ($m['skater_name'] ?? '') . ' ' . ($m['club_name'] ?? '');
+                                }
+                                $searchBlob = strtolower(
+                                    ($tm['display_name'] ?? '') . ' ' .
+                                    ($tm['class_name'] ?? '') . ' ' .
+                                    ($tm['distance_name'] ?? '') . ' ' .
+                                    ($tm['group_name'] ?? '') . ' ' .
+                                    $clubsLabel . ' ' .
+                                    $invCode . ' ' .
+                                    ($isMix ? 'mix club' : 'murni') . ' ' .
+                                    implode(' ', $memberSearchParts)
+                                );
+                            ?>
+                            <tr class="ml-item hover:bg-slate-50/70 align-top" data-kind="<?= $rowKind ?>" data-search="<?= htmlspecialchars($searchBlob, ENT_QUOTES) ?>">
+                                <td class="px-4 py-3.5">
+                                    <div class="mb-1.5">
+                                        <?php if ($isMix): ?>
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300">
+                                                🤝 MIX CLUB
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                                🛡️ MURNI
+                                            </span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="font-black text-slate-900 text-sm uppercase"><?= htmlspecialchars($tm['display_name']) ?></div>
+                                    <div class="text-[10px] font-bold text-slate-500 mt-1">
+                                        <?= count($tm['club_names'] ?? []) ?> Klub: <?= htmlspecialchars($clubsLabel) ?>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3.5">
+                                    <div class="text-[10px] font-black uppercase text-slate-500"><?= htmlspecialchars($tm['class_name'] ?? '-') ?></div>
+                                    <div class="font-bold text-slate-800 mt-0.5">
+                                        <?= !empty($tm['race_number']) ? htmlspecialchars($tm['race_number']) . ' - ' : '' ?><?= htmlspecialchars($tm['distance_name'] ?? '-') ?>
+                                    </div>
+                                    <div class="text-[10px] font-bold text-slate-500 mt-0.5">
+                                        <?= htmlspecialchars($tm['group_name'] ?? '-') ?> • <?= htmlspecialchars($tm['class_gender'] ?? '-') ?>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3.5">
+                                    <div class="space-y-1.5">
+                                        <?php foreach ($tm['members'] as $m): ?>
+                                        <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-1.5">
+                                            <div>
+                                                <span class="font-bold text-slate-800 uppercase"><?= htmlspecialchars($m['skater_name'] ?? '-') ?></span>
+                                                <?php if (!empty($m['team_role'])): ?>
+                                                    <span class="ml-1 px-1.5 py-0.5 rounded text-[8px] font-black uppercase <?= $m['team_role'] === 'cadangan' ? 'bg-amber-100 text-amber-700' : 'bg-indigo-100 text-indigo-700' ?>">
+                                                        <?= htmlspecialchars($m['team_role']) ?>
+                                                    </span>
+                                                <?php endif; ?>
+                                                <div class="text-[10px] font-semibold text-slate-500"><?= htmlspecialchars($m['club_name'] ?? '-') ?></div>
+                                            </div>
+                                            <form action="<?= getenv('APP_URL') ?>/roll/admin/entries/delete_entry/<?= (int)($m['entry_id'] ?? 0) ?>" method="POST" onsubmit="return confirm('Hapus anggota manual <?= htmlspecialchars(addslashes((string)($m['skater_name'] ?? ''))) ?> dari tim ini?');">
+                                                <button type="submit" class="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-600 font-bold text-[9px] uppercase">Hapus</button>
+                                            </form>
+                                        </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3.5 whitespace-nowrap">
+                                    <?php if ($invCode !== ''): ?>
+                                        <a href="<?= getenv('APP_URL') ?>/roll/admin/entries/manual_invoice_detail?invoice=<?= urlencode($invCode) ?>&event_id=<?= (int)$targetEventId ?>" class="font-black text-[11px] text-indigo-600 hover:underline block">
+                                            <?= htmlspecialchars($invCode) ?>
+                                        </a>
+                                        <span class="inline-block mt-1 px-2 py-0.5 rounded text-[9px] font-black uppercase <?= $payStat === 'Paid' ? 'bg-emerald-100 text-emerald-700' : ($payStat === 'Rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700') ?>">
+                                            <?= htmlspecialchars($payStat ?: 'Unpaid') ?>
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">Admin Bypass</span>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <?php endif; ?>
+
+            <!-- INDIVIDU BYPASS ADMIN -->
+            <?php if (!empty($mIndividu)): ?>
+            <div id="ml_section_individu">
+                <h3 class="text-xs font-black text-slate-500 uppercase tracking-widest mb-3">Entri Individu (Bypass Admin)</h3>
+                <div class="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table class="w-full text-left text-xs text-slate-600">
+                        <thead class="bg-slate-50 text-[10px] uppercase font-black text-slate-400 tracking-widest border-b border-slate-200">
+                            <tr>
+                                <th class="px-4 py-3">Nama Atlet</th>
+                                <th class="px-4 py-3">Klub Asal</th>
+                                <th class="px-4 py-3">Kelas / Nomor Lomba</th>
+                                <th class="px-4 py-3">Status</th>
+                                <th class="px-4 py-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <?php foreach ($mIndividu as $ind):
+                                $indInv = trim((string)($ind['manual_invoice_code'] ?? ''));
+                                $indPay = trim((string)($ind['payment_status'] ?? ''));
+                                $indSearch = strtolower(
+                                    ($ind['skater_name'] ?? '') . ' ' .
+                                    ($ind['club_name'] ?? '') . ' ' .
+                                    ($ind['class_name'] ?? '') . ' ' .
+                                    ($ind['distance_name'] ?? '') . ' ' .
+                                    ($ind['group_name'] ?? '') . ' ' .
+                                    $indInv . ' individu'
+                                );
+                            ?>
+                            <tr class="ml-item hover:bg-slate-50/70" data-kind="individu" data-search="<?= htmlspecialchars($indSearch, ENT_QUOTES) ?>">
+                                <td class="px-4 py-3 font-bold text-slate-800 uppercase">
+                                    <?= htmlspecialchars($ind['skater_name'] ?? '-') ?>
+                                    <span class="ml-1 text-[10px] font-bold <?= ($ind['gender'] ?? '') === 'M' ? 'text-blue-600' : 'text-pink-600' ?>">
+                                        (<?= ($ind['gender'] ?? '') === 'M' ? 'Putra' : 'Putri' ?>)
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3 font-semibold text-slate-600"><?= htmlspecialchars($ind['club_name'] ?? '-') ?></td>
+                                <td class="px-4 py-3">
+                                    <span class="text-[10px] font-black uppercase text-slate-400"><?= htmlspecialchars($ind['class_name'] ?? '-') ?></span>
+                                    <div class="font-bold text-slate-800">
+                                        <?= !empty($ind['race_number']) ? htmlspecialchars($ind['race_number']) . ' - ' : '' ?><?= htmlspecialchars($ind['distance_name'] ?? '-') ?>
+                                        <span class="text-slate-500 font-semibold">(<?= htmlspecialchars($ind['group_name'] ?? '-') ?>)</span>
+                                    </div>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <?php if ($indInv !== ''): ?>
+                                        <a href="<?= getenv('APP_URL') ?>/roll/admin/entries/manual_invoice_detail?invoice=<?= urlencode($indInv) ?>&event_id=<?= (int)$targetEventId ?>" class="font-bold text-indigo-600 hover:underline"><?= htmlspecialchars($indInv) ?></a>
+                                        <span class="ml-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-slate-100 text-slate-700"><?= htmlspecialchars($indPay ?: 'Unpaid') ?></span>
+                                    <?php else: ?>
+                                        <span class="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-blue-50 text-blue-700 border border-blue-200">Bypass Admin</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="px-4 py-3 text-right">
+                                    <form action="<?= getenv('APP_URL') ?>/roll/admin/entries/delete_entry/<?= (int)($ind['entry_id'] ?? 0) ?>" method="POST" onsubmit="return confirm('Hapus entri manual <?= htmlspecialchars(addslashes((string)($ind['skater_name'] ?? ''))) ?>?');">
+                                        <button type="submit" class="px-2.5 py-1 rounded bg-red-50 hover:bg-red-100 text-red-600 font-bold text-[10px] uppercase">Hapus</button>
+                                    </form>
+                                </td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <?php endif; ?>
+
+            <div id="ml_empty_filtered" class="hidden p-6 bg-slate-50 border border-dashed border-slate-200 rounded-2xl text-center text-xs font-bold text-slate-400 uppercase tracking-widest mt-4">
+                Tidak ada entri yang cocok dengan filter atau kata kunci pencarian.
+            </div>
+        <?php endif; ?>
+    </div>
 </div>
 
 <script>
@@ -886,5 +1100,43 @@ function toggleTokenGlobal(cb) {
         alert('Terjadi kesalahan koneksi.');
         cb.checked = !cb.checked; // revert
     });
+}
+
+let activeManualFilter = 'all';
+function filterManualList(kind) {
+    if (kind !== undefined) {
+        activeManualFilter = kind;
+        document.querySelectorAll('.ml-filter-btn').forEach(btn => {
+            btn.classList.remove('ring-2', 'ring-slate-900', 'ring-offset-1');
+        });
+        const activeBtn = document.getElementById('ml_btn_' + activeManualFilter);
+        if (activeBtn) {
+            activeBtn.classList.add('ring-2', 'ring-slate-900', 'ring-offset-1');
+        }
+    }
+
+    const q = (document.getElementById('manual_list_search')?.value || '').trim().toLowerCase();
+    let visTeams = 0;
+    let visIndiv = 0;
+
+    document.querySelectorAll('.ml-item').forEach(row => {
+        const rowKind = row.dataset.kind || '';
+        const blob = row.dataset.search || '';
+        const kindMatch = (activeManualFilter === 'all') || (rowKind === activeManualFilter);
+        const qMatch = !q || blob.includes(q);
+        const show = kindMatch && qMatch;
+        row.classList.toggle('hidden', !show);
+        if (show) {
+            if (rowKind === 'individu') visIndiv++;
+            else visTeams++;
+        }
+    });
+
+    const secTeams = document.getElementById('ml_section_teams');
+    const secIndiv = document.getElementById('ml_section_individu');
+    const emptyBox = document.getElementById('ml_empty_filtered');
+    if (secTeams) secTeams.classList.toggle('hidden', visTeams === 0);
+    if (secIndiv) secIndiv.classList.toggle('hidden', visIndiv === 0);
+    if (emptyBox) emptyBox.classList.toggle('hidden', (visTeams + visIndiv) > 0);
 }
 </script>

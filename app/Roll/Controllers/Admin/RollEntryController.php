@@ -1049,6 +1049,66 @@ class RollEntryController extends Controller {
             }
         }
 
+        // Daftar entri yang ditambahkan langsung oleh Admin (is_manual = 1 & bukan invoice token user)
+        $teamQuotas = \App\Helpers\RollTeamHelper::extractQuotas($event ?: []);
+        $manualEntriesSummary = ['all_teams' => [], 'mix_teams' => [], 'pure_teams' => [], 'individu' => []];
+        if ($targetEventId) {
+            $manualRows = [];
+            try {
+                $stmtManualList = $db->prepare("
+                    SELECT e.id as entry_id, e.event_id, e.race_class_id, e.skater_id, e.team_name, e.team_role, e.team_group_id,
+                           e.manual_invoice_code, e.created_at,
+                           COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                           s.skater_name, s.gender, c.club_name,
+                           ed.race_number, ed.category_name, ed.gender as class_gender,
+                           d.distance_name, a.group_name, sc.class_name,
+                           mp.status as payment_status
+                    FROM roll_entries e
+                    JOIN roll_skaters s ON e.skater_id = s.id
+                    LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
+                    LEFT JOIN roll_event_details ed ON e.race_class_id = ed.id
+                    LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+                    LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
+                    LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
+                    LEFT JOIN roll_manual_payments mp ON mp.event_id = e.event_id AND mp.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci
+                    WHERE e.event_id = ?
+                      AND e.is_manual = 1
+                      AND (e.manual_invoice_code IS NULL OR e.manual_invoice_code = '' OR e.manual_invoice_code NOT LIKE 'MAN-TOK-%')
+                    ORDER BY e.id DESC
+                ");
+                $stmtManualList->execute([$targetEventId]);
+                $manualRows = $stmtManualList->fetchAll(PDO::FETCH_ASSOC);
+            } catch (\Throwable $e) {
+                try {
+                    $stmtManualList = $db->prepare("
+                        SELECT e.id as entry_id, e.event_id, e.race_class_id, e.skater_id, e.team_name, e.team_role, e.team_group_id,
+                               e.manual_invoice_code, e.created_at,
+                               COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                               s.skater_name, s.gender, c.club_name,
+                               ed.race_number, ed.category_name, ed.gender as class_gender,
+                               d.distance_name, a.group_name, sc.class_name,
+                               '' as payment_status
+                        FROM roll_entries e
+                        JOIN roll_skaters s ON e.skater_id = s.id
+                        LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
+                        LEFT JOIN roll_event_details ed ON e.race_class_id = ed.id
+                        LEFT JOIN roll_ref_distances d ON ed.distance_id = d.id
+                        LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
+                        LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
+                        WHERE e.event_id = ?
+                          AND e.is_manual = 1
+                          AND (e.manual_invoice_code IS NULL OR e.manual_invoice_code = '' OR e.manual_invoice_code NOT LIKE 'MAN-TOK-%')
+                        ORDER BY e.id DESC
+                    ");
+                    $stmtManualList->execute([$targetEventId]);
+                    $manualRows = $stmtManualList->fetchAll(PDO::FETCH_ASSOC);
+                } catch (\Throwable $e2) {
+                    $manualRows = [];
+                }
+            }
+            $manualEntriesSummary = \App\Helpers\RollTeamHelper::summarizeManualEntries($manualRows, $teamQuotas);
+        }
+
         return $this->view('roll/admin/entries/create', [
             'event'   => $event,
             'clubs'   => $clubs,
@@ -1057,8 +1117,9 @@ class RollEntryController extends Controller {
             'targetEventId' => $targetEventId,
             'tokens'  => $tokens,
             'tokenError' => $tokenError,
-            'teamQuotas' => \App\Helpers\RollTeamHelper::extractQuotas($event ?: []),
+            'teamQuotas' => $teamQuotas,
             'teamRegisteredByClass' => $teamRegisteredByClass,
+            'manualEntriesSummary' => $manualEntriesSummary,
         ]);
     }
 

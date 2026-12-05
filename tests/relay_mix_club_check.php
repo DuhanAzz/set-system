@@ -91,4 +91,20 @@ $sameNameTwoClubs = array_merge(
 $splitTwoClubs = RollTeamHelper::groupEntriesByTeam($sameNameTwoClubs, RollTeamHelper::getDefaultQuotas());
 $check(count($splitTwoClubs) === 2 && count($splitTwoClubs[0]['members']) === 3 && count($splitTwoClubs[1]['members']) === 3, 'Same team_name used by two full separate clubs (>max quota) still splits cleanly');
 
+// 7. summarizeManualEntries separates Mix Club teams, Pure Club teams, and Individual entries cleanly
+$manualSampleRows = [
+    ['entry_id' => 301, 'race_class_id' => 70, 'skater_id' => 801, 'club_id' => 11, 'club_name' => 'KISS', 'skater_name' => 'ATLET 1', 'team_name' => 'TEAM MIX ALPHA', 'team_group_id' => 'tg_mix_1', 'team_role' => 'inti', 'distance_name' => 'Relay 1800m', 'class_name' => 'SPEED', 'group_name' => 'KU C', 'class_gender' => 'Putri', 'manual_invoice_code' => 'MAN-100', 'payment_status' => 'Paid'],
+    ['entry_id' => 302, 'race_class_id' => 70, 'skater_id' => 802, 'club_id' => 22, 'club_name' => 'MEDAN INLINE SKATE', 'skater_name' => 'ATLET 2', 'team_name' => 'TEAM MIX ALPHA', 'team_group_id' => 'tg_mix_1', 'team_role' => 'inti', 'distance_name' => 'Relay 1800m', 'class_name' => 'SPEED', 'group_name' => 'KU C', 'class_gender' => 'Putri', 'manual_invoice_code' => 'MAN-100', 'payment_status' => 'Paid'],
+    ['entry_id' => 303, 'race_class_id' => 70, 'skater_id' => 803, 'club_id' => 22, 'club_name' => 'MEDAN INLINE SKATE', 'skater_name' => 'ATLET 3', 'team_name' => 'TEAM MIX ALPHA', 'team_group_id' => 'tg_mix_1', 'team_role' => 'inti', 'distance_name' => 'Relay 1800m', 'class_name' => 'SPEED', 'group_name' => 'KU C', 'class_gender' => 'Putri', 'manual_invoice_code' => 'MAN-100', 'payment_status' => 'Paid'],
+    ['entry_id' => 304, 'race_class_id' => 71, 'skater_id' => 804, 'club_id' => 11, 'club_name' => 'KISS', 'skater_name' => 'ATLET 4', 'team_name' => 'KISS PURE', 'team_group_id' => 'tg_pure_1', 'team_role' => 'inti', 'distance_name' => 'Relay 1800m', 'class_name' => 'SPEED', 'group_name' => 'KU C', 'class_gender' => 'Putri', 'manual_invoice_code' => 'MAN-101', 'payment_status' => 'Unpaid'],
+    ['entry_id' => 305, 'race_class_id' => 71, 'skater_id' => 805, 'club_id' => 11, 'club_name' => 'KISS', 'skater_name' => 'ATLET 5', 'team_name' => 'KISS PURE', 'team_group_id' => 'tg_pure_1', 'team_role' => 'inti', 'distance_name' => 'Relay 1800m', 'class_name' => 'SPEED', 'group_name' => 'KU C', 'class_gender' => 'Putri', 'manual_invoice_code' => 'MAN-101', 'payment_status' => 'Unpaid'],
+    ['entry_id' => 306, 'race_class_id' => 71, 'skater_id' => 806, 'club_id' => 11, 'club_name' => 'KISS', 'skater_name' => 'ATLET 6', 'team_name' => 'KISS PURE', 'team_group_id' => 'tg_pure_1', 'team_role' => 'inti', 'distance_name' => 'Relay 1800m', 'class_name' => 'SPEED', 'group_name' => 'KU C', 'class_gender' => 'Putri', 'manual_invoice_code' => 'MAN-101', 'payment_status' => 'Unpaid'],
+    ['entry_id' => 307, 'race_class_id' => 72, 'skater_id' => 807, 'club_id' => 11, 'club_name' => 'KISS', 'skater_name' => 'ATLET INDV', 'team_name' => null, 'team_group_id' => null, 'team_role' => null, 'distance_name' => '500m +D', 'class_name' => 'SPEED', 'group_name' => 'KU D', 'class_gender' => 'Putri', 'manual_invoice_code' => null, 'payment_status' => ''],
+];
+$manualSum = RollTeamHelper::summarizeManualEntries($manualSampleRows, RollTeamHelper::getDefaultQuotas());
+$check(count($manualSum['all_teams']) === 2, 'summarizeManualEntries detects 2 team entries');
+$check(count($manualSum['mix_teams']) === 1 && $manualSum['mix_teams'][0]['display_name'] === 'TEAM MIX ALPHA' && $manualSum['mix_teams'][0]['club_names'] === ['KISS', 'MEDAN INLINE SKATE'], 'summarizeManualEntries isolates Mix Club team with distinct club names');
+$check(count($manualSum['pure_teams']) === 1 && $manualSum['pure_teams'][0]['display_name'] === 'KISS PURE' && !$manualSum['pure_teams'][0]['is_mix_club'], 'summarizeManualEntries isolates Pure Club team');
+$check(count($manualSum['individu']) === 1 && $manualSum['individu'][0]['skater_name'] === 'ATLET INDV', 'summarizeManualEntries separates individual admin bypass entries');
+
 echo "ALL {$passed} RELAY MIX CLUB CHECKS PASSED\n";
