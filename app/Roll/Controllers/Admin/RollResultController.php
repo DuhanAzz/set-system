@@ -160,9 +160,9 @@ class RollResultController extends Controller {
             $isRelay = stripos($raceInfo['distance_name'] ?? '', 'Relay') !== false || stripos($raceInfo['distance_name'] ?? '', 'Pair') !== false;
 
             if ($raceFormat === 'ELIMINASI') {
-                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN '99:99.999' ELSE r.time END ASC, p.start_grid ASC";
+                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN '99:99.999' ELSE r.time END ASC, p.start_grid ASC";
             } else {
-                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.point DESC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN '99:99.999' ELSE r.time END ASC, p.start_grid ASC";
+                $orderBy = "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)') THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.point DESC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN '99:99.999' ELSE r.time END ASC, p.start_grid ASC";
             }
 
             $raw_results = [];
@@ -234,7 +234,7 @@ class RollResultController extends Controller {
                 $heatsData[$row['heat_name']][] = $row;
             }
             
-            $stmtCountElim = $db->prepare("SELECT heat_name, COUNT(*) as cnt FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND COALESCE(status, 'OK') NOT IN ('OK', 'FS 1', 'FS') GROUP BY heat_name");
+            $stmtCountElim = $db->prepare("SELECT heat_name, COUNT(*) as cnt FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND COALESCE(status, 'OK') NOT IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)') GROUP BY heat_name");
             $stmtCountElim->execute([$eventId, $filter_class_id]);
             $elimData = $stmtCountElim->fetchAll(PDO::FETCH_ASSOC);
             foreach ($elimData as $ed) {
@@ -390,7 +390,7 @@ class RollResultController extends Controller {
                         }
                         $curStatus = \App\Helpers\RollMedalHelper::resolveSubmittedResultStatus($rawStatus, $priorFS);
 
-                        $isFinishOk = in_array($curStatus, ['OK', 'FS 1', 'FS']);
+                        $isFinishOk = \App\Helpers\RollMedalHelper::isOkStatus($curStatus);
                         $heatsGrouped[$h_name][] = [
                             'skater_id' => $s_id,
                             'race_class_id' => $filter_class_id,
@@ -407,9 +407,9 @@ class RollResultController extends Controller {
                     foreach ($heatsGrouped as $heatName => $rows) {
                         // Absolute Sorting Hierarchy Per Heat
                         usort($rows, function($a, $b) {
-                            // 1. Status Non-OK (selain OK & FS 1) terlempar ke bawah
-                            $aOk = in_array($a['status'], ['OK', 'FS 1', 'FS']) ? 0 : 1;
-                            $bOk = in_array($b['status'], ['OK', 'FS 1', 'FS']) ? 0 : 1;
+                            // 1. Status Non-OK (selain OK, FS 1, SF(RR)) terlempar ke bawah
+                            $aOk = \App\Helpers\RollMedalHelper::isOkStatus($a['status'] ?? 'OK') ? 0 : 1;
+                            $bOk = \App\Helpers\RollMedalHelper::isOkStatus($b['status'] ?? 'OK') ? 0 : 1;
                             if ($aOk !== $bOk) return $aOk - $bOk;
                             
                             // 2. Rank manual penentu utama
@@ -428,8 +428,8 @@ class RollResultController extends Controller {
 
                         $currentRank = 1;
                         foreach ($rows as $row) {
-                            // Jika status OK atau FS 1, berikan rank urutan yang sah
-                            $finalRank = in_array($row['status'], ['OK', 'FS 1', 'FS']) ? $currentRank++ : ($row['rank'] !== '' ? (int)$row['rank'] : null);
+                            // Jika status finish sah (OK, FS 1, SF(RR)), berikan rank urutan yang sah
+                            $finalRank = \App\Helpers\RollMedalHelper::isOkStatus($row['status'] ?? 'OK') ? $currentRank++ : ($row['rank'] !== '' ? (int)$row['rank'] : null);
                             
                             // Enforce strict MM.SS.ms format server-side
                             if ($row['time'] === '' || $row['time'] === '00.00.000' || $row['time'] === '00:00.000') {
@@ -853,16 +853,10 @@ class RollResultController extends Controller {
                 $raceFormat = 'PTP';
             }
             
-            if ($raceFormat === 'ELIMINASI') {
-                $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC, r.rank ASC, r.time ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
-            } else if ($raceFormat === 'DTT') {
-                $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
-            } else {
-                $orderBy = "ORDER BY CASE WHEN COALESCE(r.status, 'OK') = 'OK' THEN 0 ELSE 1 END ASC, r.point DESC, CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' THEN 1 ELSE 0 END ASC, REPLACE(r.time, ':', '.') ASC, CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.start_grid ASC";
-            }
+            $orderBy = \App\Helpers\RollMedalHelper::buildResultOrderBy($raceFormat, false, false);
             
             $stmt = $db->prepare("
-                SELECT e.bib_number, p.heat_name, s.skater_name, r.time, e.team_name, c.club_name
+                SELECT p.skater_id, e.bib_number, p.heat_name, p.start_grid, s.skater_name, r.time, r.rank, r.point, COALESCE(r.status, 'OK') as status, e.team_name, c.club_name
                 FROM roll_pelotons p
                 JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
                 JOIN roll_skaters s ON p.skater_id = s.id
@@ -1366,7 +1360,7 @@ class RollResultController extends Controller {
         unset($resItem);
 
         if ($isRaceBook) {
-            $stmtPrevTime = $db->prepare("SELECT print_round_name, time, status FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round != ? AND time IS NOT NULL AND time != '' AND status IN ('OK', 'FS 1', 'FS') ORDER BY id DESC LIMIT 1");
+            $stmtPrevTime = $db->prepare("SELECT print_round_name, time, status FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round != ? AND time IS NOT NULL AND time != '' AND status IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)') ORDER BY id DESC LIMIT 1");
             $stmtCheckFS = $db->prepare("SELECT COUNT(*) FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND status IN ('FS 1', 'FS')");
             foreach ($results as &$res) {
                 $stmtPrevTime->execute([$eventId, $classId, $res['skater_id'] ?? 0, $round]);
@@ -1489,7 +1483,7 @@ class RollResultController extends Controller {
                             JOIN roll_skaters s ON r.skater_id = s.id
                             LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
                             WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
-                              AND r.status IN ('OK', 'FS 1', 'FS')
+                              AND r.status IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)')
                         ");
                         $stmtTimes->execute([$eventId, $classId, $current_round_name]);
                         $rawResults = $stmtTimes->fetchAll(PDO::FETCH_ASSOC);
@@ -1503,7 +1497,7 @@ class RollResultController extends Controller {
                             JOIN roll_skaters s ON r.skater_id = s.id
                             LEFT JOIN roll_clubs c ON s.club_id = c.id
                             WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
-                              AND r.status IN ('OK', 'FS 1', 'FS')
+                              AND r.status IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)')
                         ");
                         $stmtTimes->execute([$eventId, $classId, $current_round_name]);
                         $rawResults = $stmtTimes->fetchAll(PDO::FETCH_ASSOC);
@@ -1553,6 +1547,7 @@ class RollResultController extends Controller {
                     }
 
                     $results = \App\Helpers\RollMedalHelper::groupQualifyingEntries($rawResults, $isRelay, $skaterToTeamIds);
+                    $results = \App\Helpers\RollMedalHelper::enrichReadjustedRankKeys($results);
 
                     $passed_skater_ids = [];
                     $passed_groups = [];

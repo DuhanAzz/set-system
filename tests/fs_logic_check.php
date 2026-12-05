@@ -70,7 +70,7 @@ $check(($speedKlub['Klub C']['bronze'] ?? 0) === 0 && ($speedKlub['Klub C']['gol
 
 // 5. buildResultOrderBy() covers DTT, Eliminasi, PTP with FS 1 & '00:00.000' handling
 $dttOrder = RollMedalHelper::buildResultOrderBy('DTT', false, false);
-$check(strpos($dttOrder, "IN ('OK', 'FS 1', 'FS')") !== false, 'DTT orderBy treats FS 1 alongside OK');
+$check(strpos($dttOrder, "'OK', 'FS 1', 'FS'") !== false && strpos($dttOrder, "'SF(RR)'") !== false, 'DTT orderBy treats FS 1 and SF(RR) alongside OK');
 $check(strpos($dttOrder, "00:00.000") !== false, 'DTT orderBy pushes 00:00.000 empty times to bottom');
 $check(strpos($dttOrder, "REPLACE(r.time, ':', '.') ASC") < strpos($dttOrder, "r.rank ASC"), 'DTT All-Heat sorts by time before heat rank');
 

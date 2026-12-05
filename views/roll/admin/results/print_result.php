@@ -413,7 +413,8 @@
                                     $globalRank = 0;
                                     foreach ($rows as $res):
                                         $statusStr = strtoupper(trim((string)($res['status'] ?? 'OK')));
-                                        $isOkFinish = in_array($statusStr, ['', 'OK', 'FS 1', 'FS'], true);
+                                        $isOkFinish = \App\Helpers\RollMedalHelper::isOkStatus($statusStr);
+                                        $isSfRr = \App\Helpers\RollMedalHelper::isSportFaultStatus($statusStr);
                                         if ($isOkFinish) {
                                             $globalRank++;
                                             $displayRank = $useSavedRank
@@ -426,10 +427,13 @@
 
                                         if ($useSavedRank) {
                                             $displayTime = '-';
-                                            if ($isOkFinish && !empty($res['time'])) {
-                                                $displayTime = htmlspecialchars($res['time']);
+                                            if ($isOkFinish && (!empty($res['time']) || $isSfRr)) {
+                                                $displayTime = !empty($res['time']) ? htmlspecialchars($res['time']) : '-';
                                                 if ($isFS) {
                                                     $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 2px;">fs1</span>';
+                                                }
+                                                if ($isSfRr) {
+                                                    $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #6d28d9; margin-left: 2px;">SF(RR)</span>';
                                                 }
                                             } elseif (!$isOkFinish) {
                                                 $displayTime = '<strong>' . htmlspecialchars($statusStr) . '</strong>';
@@ -438,6 +442,12 @@
                                             $displayTime = htmlspecialchars($res['time'] ?? '00.00.000');
                                             if ($isOkFinish && $isFS && !empty($res['time']) && $res['time'] !== '00.00.000') {
                                                 $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 2px;">fs1</span>';
+                                            }
+                                            if ($isOkFinish && $isSfRr) {
+                                                if (empty($res['time']) || $res['time'] === '00.00.000') {
+                                                    $displayTime = '-';
+                                                }
+                                                $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #6d28d9; margin-left: 2px;">SF(RR)</span>';
                                             } elseif (!$isOkFinish) {
                                                 $displayTime = '<strong>' . htmlspecialchars($statusStr) . '</strong>';
                                             }

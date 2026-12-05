@@ -616,7 +616,8 @@
                                             $globalRank = 0;
                                             foreach ($finalList as $res): 
                                                 $statusNorm = strtoupper(trim((string)($res['status'] ?? 'OK')));
-                                                $isOkFinish = in_array($statusNorm, ['', 'OK', 'FS 1', 'FS'], true);
+                                                $isOkFinish = \App\Helpers\RollMedalHelper::isOkStatus($statusNorm);
+                                                $isSfRr = \App\Helpers\RollMedalHelper::isSportFaultStatus($statusNorm);
                                                 $isFS = $isOkFinish && (in_array($statusNorm, ['FS 1', 'FS'], true) || !empty($res['has_fs']));
                                                 if ($isOkFinish) {
                                                     $globalRank++;
@@ -626,10 +627,13 @@
                                                 }
 
                                                 $displayTime = '-';
-                                                if ($isOkFinish && $res['time']) {
-                                                    $displayTime = htmlspecialchars($res['time']);
+                                                if ($isOkFinish && ($res['time'] || $isSfRr)) {
+                                                    $displayTime = $res['time'] ? htmlspecialchars($res['time']) : '-';
                                                     if ($isFS) {
                                                         $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 2px;">fs1</span>';
+                                                    }
+                                                    if ($isSfRr) {
+                                                        $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #6d28d9; margin-left: 2px;">SF(RR)</span>';
                                                     }
                                                 } else if (!$isOkFinish) {
                                                     $displayTime = htmlspecialchars($res['status']);
@@ -710,7 +714,8 @@
                                         $globalRank = 0;
                                         foreach ($finalList as $res): 
                                             $statusStr = strtoupper(trim((string)($res['status'] ?? 'OK')));
-                                            $isOkFinish = in_array($statusStr, ['', 'OK', 'FS 1', 'FS'], true);
+                                            $isOkFinish = \App\Helpers\RollMedalHelper::isOkStatus($statusStr);
+                                            $isSfRr = \App\Helpers\RollMedalHelper::isSportFaultStatus($statusStr);
                                             if ($isOkFinish) {
                                                 $globalRank++;
                                                 $displayRank = $globalRank;
@@ -722,6 +727,12 @@
                                             $displayTime = htmlspecialchars($res['time'] ?? '00.00.000');
                                             if ($isOkFinish && $isFS && !empty($res['time']) && $res['time'] !== '00.00.000') {
                                                 $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #dc2626; margin-left: 2px;">fs1</span>';
+                                            }
+                                            if ($isOkFinish && $isSfRr) {
+                                                if (empty($res['time']) || $res['time'] === '00.00.000') {
+                                                    $displayTime = '-';
+                                                }
+                                                $displayTime .= ' <span style="font-size: 8pt; font-weight: bold; color: #6d28d9; margin-left: 2px;">SF(RR)</span>';
                                             } elseif (!$isOkFinish) {
                                                 $displayTime = "<strong>" . htmlspecialchars($statusStr) . "</strong>";
                                             }

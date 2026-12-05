@@ -347,9 +347,11 @@
                             ?>
                             <?php if(!$isTeamRace || $isFirstMember): 
                                 $isRowFS = in_array($r['status'], ['FS 1', 'FS']);
+                                $isRowSfRr = \App\Helpers\RollMedalHelper::isSportFaultStatus($r['status'] ?? '');
                                 $hasPriorFS = in_array($r['skater_id'], $prevFSSkaters ?? []);
+                                $rowBgCls = $isRowSfRr ? 'bg-violet-50/60' : ($isRowFS ? 'bg-amber-50/50' : ($r['status'] !== 'OK' ? 'bg-red-50/50' : 'bg-white'));
                             ?>
-                            <tr class="hover:bg-blue-50/30 transition-colors <?= $isRowFS ? 'bg-amber-50/50' : ($r['status'] !== 'OK' ? 'bg-red-50/50' : 'bg-white') ?>" id="row_<?= $r['skater_id'] ?>" data-bib="<?= htmlspecialchars($r['bib_number'] ?? '') ?>" data-prev-fs="<?= $hasPriorFS ? 1 : 0 ?>">
+                            <tr class="hover:bg-blue-50/30 transition-colors <?= $rowBgCls ?>" id="row_<?= $r['skater_id'] ?>" data-bib="<?= htmlspecialchars($r['bib_number'] ?? '') ?>" data-name="<?= htmlspecialchars(!empty($r['team_name']) && $isTeamRace && $r['team_name'] !== '-' ? $r['team_name'] : ($r['skater_name'] ?? '')) ?>" data-prev-fs="<?= $hasPriorFS ? 1 : 0 ?>">
                                 <?php if($isFirstMember): ?>
                                     <input type="hidden" name="heat_name[]" value="<?= htmlspecialchars($heatName) ?>">
                                 <?php endif; ?>
@@ -453,13 +455,26 @@
                                 <!-- STATUS -->
                                 <td class="p-4 text-center relative align-middle" <?= !$isTeamRace || $isFirstMember ? '' : 'style="display:none;"' ?>>
                                     <?php 
-                                        $statusClass = $isRowFS ? 'text-amber-700 bg-amber-100 border-amber-300 font-bold' : ($r['status']!=='OK' ? 'text-red-600 bg-red-100 border-red-200 font-bold' : 'text-slate-500 bg-slate-100 hover:bg-slate-200');
+                                        $statusClass = $isRowSfRr
+                                            ? 'text-violet-700 bg-violet-100 border-violet-300 font-bold'
+                                            : ($isRowFS ? 'text-amber-700 bg-amber-100 border-amber-300 font-bold' : ($r['status']!=='OK' ? 'text-red-600 bg-red-100 border-red-200 font-bold' : 'text-slate-500 bg-slate-100 hover:bg-slate-200'));
                                     ?>
                                     <select name="status[]" class="input-status <?= $statusClass ?>" onchange="handleStatusChange(this, '<?= $r['skater_id'] ?>')">
-                                        <?php foreach(['OK', 'FS 1', 'FS 2', 'DNS', 'DNF', 'DQ', 'ELIM'] as $s): ?>
-                                            <option value="<?= $s ?>" <?= ($r['status'] === $s || ($s === 'FS 1' && $r['status'] === 'FS')) ? 'selected' : '' ?> <?= $s === 'FS 1' ? 'class="text-amber-600 font-bold"' : ($s !== 'OK' ? 'class="text-red-600 font-bold"' : '') ?>><?= $s === 'FS 2' ? 'FS 2 (DQ)' : $s ?></option>
+                                        <?php foreach(['OK', 'FS 1', 'FS 2', 'SF(RR)', 'DNS', 'DNF', 'DQ', 'ELIM'] as $s): ?>
+                                            <?php
+                                                $isOptSelected = ($r['status'] === $s)
+                                                    || ($s === 'FS 1' && $r['status'] === 'FS')
+                                                    || ($s === 'SF(RR)' && $isRowSfRr);
+                                                $optColorCls = $s === 'FS 1'
+                                                    ? 'text-amber-600 font-bold'
+                                                    : ($s === 'SF(RR)' ? 'text-violet-700 font-bold' : ($s !== 'OK' ? 'text-red-600 font-bold' : ''));
+                                            ?>
+                                            <option value="<?= $s ?>" <?= $isOptSelected ? 'selected' : '' ?> class="<?= $optColorCls ?>"><?= $s === 'FS 2' ? 'FS 2 (DQ)' : ($s === 'SF(RR)' ? 'SF(RR) - Readjust Rank' : $s) ?></option>
                                         <?php endforeach; ?>
                                     </select>
+                                    <button type="button" id="swap_btn_<?= $r['skater_id'] ?>" onclick="openSwapRankModal('<?= $r['skater_id'] ?>')" class="btn-swap-rr mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-600 hover:bg-violet-700 text-white text-[9px] font-black uppercase tracking-wider shadow-sm transition <?= $isRowSfRr ? '' : 'hidden' ?>" title="Tukar posisi / peringkat dengan peserta lain di heat ini">
+                                        ⇄ Tukar Posisi
+                                    </button>
                                 </td>
                             </tr>
                             <?php endif; ?>
@@ -551,6 +566,26 @@
             
         </form>
 
+        <!-- MODAL TUKAR POSISI SF(RR) -->
+        <div id="swapRankModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+            <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+                <div class="bg-violet-700 text-white px-5 py-4 flex items-center justify-between">
+                    <div>
+                        <h4 class="text-sm font-black uppercase tracking-wider">SF(RR) — Tukar Posisi Peringkat</h4>
+                        <p id="swapModalSourceInfo" class="text-[11px] font-semibold text-violet-100 mt-0.5"></p>
+                    </div>
+                    <button type="button" onclick="closeSwapRankModal()" class="text-white/80 hover:text-white text-xl font-bold leading-none">&times;</button>
+                </div>
+                <div class="p-5">
+                    <p class="text-xs font-bold text-slate-600 mb-3">Pilih peserta di heat yang sama untuk bertukar posisi Rank (waktu masing-masing tetap dipertahankan):</p>
+                    <div id="swapModalTargets" class="space-y-2 max-h-72 overflow-y-auto"></div>
+                    <div class="mt-4 pt-3 border-t border-slate-100 flex justify-end">
+                        <button type="button" onclick="closeSwapRankModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black uppercase">Tutup (Atur Rank Manual)</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <script>
         function eliminateSkater(skaterId, heatName) {
             let row = document.getElementById('row_' + skaterId);
@@ -591,11 +626,132 @@
             select.classList.remove('text-slate-500', 'bg-slate-100');
         }
 
+        function isFinishEligibleStatus(statusVal) {
+            const s = (statusVal || 'OK').trim().toUpperCase();
+            return s === '' || s === 'OK' || s === 'FS 1' || s === 'FS' || s === 'SF(RR)' || s === 'SF (RR)';
+        }
+
+        function ensureHeatRanksPopulated(tbody) {
+            if (!tbody) return;
+            const rows = Array.from(tbody.querySelectorAll('tr[id^="row_"]'));
+            const used = new Set();
+            rows.forEach(r => {
+                const st = r.querySelector('.input-status')?.value || 'OK';
+                const rv = parseInt(r.querySelector('.input-rank')?.value || '', 10);
+                if (isFinishEligibleStatus(st) && Number.isFinite(rv) && rv > 0) used.add(rv);
+            });
+            let nextRank = 1;
+            rows.forEach(r => {
+                const st = r.querySelector('.input-status')?.value || 'OK';
+                const rankInp = r.querySelector('.input-rank');
+                if (!isFinishEligibleStatus(st) || !rankInp) return;
+                const cur = parseInt(rankInp.value || '', 10);
+                if (!Number.isFinite(cur) || cur <= 0) {
+                    while (used.has(nextRank)) nextRank++;
+                    rankInp.value = String(nextRank);
+                    used.add(nextRank);
+                    nextRank++;
+                }
+            });
+        }
+
+        function reorderHeatTbodyByRank(tbody) {
+            if (!tbody) return;
+            const rows = Array.from(tbody.querySelectorAll('tr[id^="row_"]'));
+            rows.sort((a, b) => {
+                const aOk = isFinishEligibleStatus(a.querySelector('.input-status')?.value || 'OK') ? 0 : 1;
+                const bOk = isFinishEligibleStatus(b.querySelector('.input-status')?.value || 'OK') ? 0 : 1;
+                if (aOk !== bOk) return aOk - bOk;
+                const ar = parseInt(a.querySelector('.input-rank')?.value || '', 10) || 999999;
+                const br = parseInt(b.querySelector('.input-rank')?.value || '', 10) || 999999;
+                if (ar !== br) return ar - br;
+                return 0;
+            });
+            rows.forEach(r => tbody.appendChild(r));
+        }
+
+        function openSwapRankModal(sourceSkaterId) {
+            const srcRow = document.getElementById('row_' + sourceSkaterId);
+            if (!srcRow) return;
+            const tbody = srcRow.closest('tbody');
+            ensureHeatRanksPopulated(tbody);
+
+            const srcBib = srcRow.dataset.bib || '-';
+            const srcName = srcRow.dataset.name || ('Skater #' + sourceSkaterId);
+            const srcRank = document.getElementById('rank_' + sourceSkaterId)?.value || '-';
+            const srcTime = document.getElementById('time_' + sourceSkaterId)?.value || '-';
+            document.getElementById('swapModalSourceInfo').textContent = `Atlet: ${srcBib} - ${srcName} | Rank saat ini: #${srcRank} (${srcTime})`;
+
+            const targetsEl = document.getElementById('swapModalTargets');
+            targetsEl.innerHTML = '';
+            const candidates = Array.from(tbody.querySelectorAll('tr[id^="row_"]'))
+                .filter(tr => tr.id !== ('row_' + sourceSkaterId))
+                .filter(tr => isFinishEligibleStatus(tr.querySelector('.input-status')?.value || 'OK'));
+
+            if (candidates.length === 0) {
+                targetsEl.innerHTML = '<div class="text-xs font-bold text-slate-400 italic p-3 text-center">Tidak ada peserta lain yang finish sah di heat ini.</div>';
+            } else {
+                candidates.forEach(tr => {
+                    const tid = tr.id.replace('row_', '');
+                    const tBib = tr.dataset.bib || '-';
+                    const tName = tr.dataset.name || ('Skater #' + tid);
+                    const tRank = document.getElementById('rank_' + tid)?.value || '-';
+                    const tTime = document.getElementById('time_' + tid)?.value || '-';
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'w-full text-left px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-violet-400 hover:bg-violet-50 transition flex items-center justify-between gap-3';
+                    btn.innerHTML = `
+                        <div>
+                            <div class="text-xs font-black text-slate-800 uppercase">#${tRank} • ${tBib} — ${tName}</div>
+                            <div class="text-[10px] font-bold text-slate-500 mt-0.5">Waktu: ${tTime}</div>
+                        </div>
+                        <span class="px-2 py-1 rounded-lg bg-violet-100 text-violet-700 text-[10px] font-black uppercase">Tukar ⇄</span>
+                    `;
+                    btn.onclick = () => applyRankSwap(String(sourceSkaterId), String(tid));
+                    targetsEl.appendChild(btn);
+                });
+            }
+
+            const modal = document.getElementById('swapRankModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeSwapRankModal() {
+            const modal = document.getElementById('swapRankModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function applyRankSwap(srcId, targetId) {
+            const srcRow = document.getElementById('row_' + srcId);
+            const tgtRow = document.getElementById('row_' + targetId);
+            const srcRankInp = document.getElementById('rank_' + srcId);
+            const tgtRankInp = document.getElementById('rank_' + targetId);
+            if (!srcRow || !tgtRow || !srcRankInp || !tgtRankInp) return;
+
+            const tbody = srcRow.closest('tbody');
+            ensureHeatRanksPopulated(tbody);
+
+            const tmp = srcRankInp.value;
+            srcRankInp.value = tgtRankInp.value;
+            tgtRankInp.value = tmp;
+
+            reorderHeatTbodyByRank(tbody);
+            closeSwapRankModal();
+
+            [srcRow, tgtRow].forEach(r => {
+                r.classList.add('ring-2', 'ring-violet-400');
+                setTimeout(() => r.classList.remove('ring-2', 'ring-violet-400'), 1400);
+            });
+        }
+
         function handleStatusChange(selectObj, skaterId) {
             let val = selectObj.value;
             let timeInput = document.getElementById('time_' + skaterId);
             let rankInput = document.getElementById('rank_' + skaterId);
             let pointInput = document.querySelector(`#row_${skaterId} .input-point`);
+            let swapBtn = document.getElementById('swap_btn_' + skaterId);
             let row = document.getElementById('row_' + skaterId);
 
             // Deteksi jika memilih FS 2 atau FS 1 pada atlet yang sudah memiliki FS sebelumnya -> otomatis DQ
@@ -612,14 +768,34 @@
                 }
             }
 
-            if (val === 'FS 1' || val === 'FS') {
+            if (swapBtn) {
+                swapBtn.classList.toggle('hidden', val !== 'SF(RR)');
+            }
+
+            if (val === 'SF(RR)') {
+                // Sport Fault (Readjusted Ranking): waktu & rank tetap aktif agar bisa tukar posisi
+                if(timeInput) { timeInput.readOnly = false; timeInput.tabIndex = 1; timeInput.style.background = '#f5f3ff'; timeInput.classList.remove('opacity-50'); }
+                if(rankInput) { rankInput.style.background = '#ede9fe'; rankInput.style.color = '#5b21b6'; }
+                if(pointInput) { pointInput.style.background = '#f5f3ff'; }
+
+                if (row) {
+                    row.classList.remove('bg-red-50/80', 'bg-amber-50/50', 'bg-white', 'row-eliminated');
+                    row.classList.add('bg-violet-50/60');
+                }
+                selectObj.className = 'input-status text-violet-700 bg-violet-100 border-violet-300 font-bold';
+
+                const tbody = row ? row.closest('tbody') : null;
+                if (tbody && tbody.querySelectorAll('tr[id^="row_"]').length > 1) {
+                    openSwapRankModal(skaterId);
+                }
+            } else if (val === 'FS 1' || val === 'FS') {
                 // False Start 1: atlet tetap bertanding, input waktu & rank tetap aktif!
                 if(timeInput) { timeInput.readOnly = false; timeInput.tabIndex = 1; timeInput.style.background = '#fefce8'; timeInput.classList.remove('opacity-50'); }
-                if(rankInput) { rankInput.style.background = '#fefce8'; }
+                if(rankInput) { rankInput.style.background = '#fefce8'; rankInput.style.color = ''; }
                 if(pointInput) { pointInput.style.background = '#fffbeb'; }
 
                 if (row) {
-                    row.classList.remove('bg-red-50/80', 'row-eliminated');
+                    row.classList.remove('bg-red-50/80', 'bg-violet-50/60', 'row-eliminated');
                     row.classList.add('bg-amber-50/50');
                 }
                 selectObj.className = 'input-status text-amber-700 bg-amber-100 border-amber-300 font-bold';
@@ -630,16 +806,16 @@
                 
                 if (row) {
                     row.classList.add('bg-red-50/80');
-                    row.classList.remove('bg-white', 'bg-amber-50/50', 'row-eliminated');
+                    row.classList.remove('bg-white', 'bg-amber-50/50', 'bg-violet-50/60', 'row-eliminated');
                 }
                 selectObj.className = 'input-status text-red-600 bg-red-100 border-red-200 font-bold';
             } else {
                 if(timeInput) { timeInput.readOnly = false; timeInput.tabIndex = 1; timeInput.style.background = '#f8fafc'; timeInput.classList.remove('opacity-50'); }
-                if(rankInput) { rankInput.style.background = '#fff'; }
+                if(rankInput) { rankInput.style.background = '#fff'; rankInput.style.color = ''; }
                 if(pointInput) { pointInput.style.background = '#fffbeb'; }
                 
                 if (row) {
-                    row.classList.remove('bg-red-50/80', 'bg-amber-50/50', 'row-eliminated');
+                    row.classList.remove('bg-red-50/80', 'bg-amber-50/50', 'bg-violet-50/60', 'row-eliminated');
                     row.classList.add('bg-white');
                 }
                 selectObj.className = 'input-status text-slate-500 bg-slate-100 hover:bg-slate-200';
@@ -708,7 +884,11 @@
             // Trigger saat load for existing status
             document.querySelectorAll('.input-status').forEach(select => {
                 let val = select.value;
-                if(val === 'FS 1' || val === 'FS') {
+                if(val === 'SF(RR)' || val === 'SF (RR)') {
+                    let tr = select.closest('tr');
+                    if(tr) tr.classList.add('bg-violet-50/60');
+                    select.className = 'input-status text-violet-700 bg-violet-100 border-violet-300 font-bold';
+                } else if(val === 'FS 1' || val === 'FS') {
                     let tr = select.closest('tr');
                     if(tr) tr.classList.add('bg-amber-50/50');
                     select.className = 'input-status text-amber-700 bg-amber-100 border-amber-300 font-bold';

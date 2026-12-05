@@ -400,7 +400,7 @@ class HomeController extends Controller {
 
         $stmtCheckFS = $db->prepare("SELECT COUNT(*) FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND status IN ('FS 1', 'FS')");
         if ($isRaceBook) {
-            $stmtPrevTime = $db->prepare("SELECT print_round_name, time, status FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round != ? AND time IS NOT NULL AND time != '' AND status IN ('OK', 'FS 1', 'FS') ORDER BY id DESC LIMIT 1");
+            $stmtPrevTime = $db->prepare("SELECT print_round_name, time, status FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND round != ? AND time IS NOT NULL AND time != '' AND status IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)') ORDER BY id DESC LIMIT 1");
             foreach ($results as &$res) {
                 $stmtPrevTime->execute([$eventId, $classId, $res['skater_id'] ?? 0, $round]);
                 $prev = $stmtPrevTime->fetch(PDO::FETCH_ASSOC);

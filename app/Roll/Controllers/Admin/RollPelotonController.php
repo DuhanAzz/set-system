@@ -1045,7 +1045,7 @@ class RollPelotonController extends Controller {
                     SELECT skater_id, time, rank 
                     FROM roll_event_results 
                     WHERE event_id = ? AND race_class_id = ? AND round != ? AND is_official = 1
-                    ORDER BY CASE WHEN COALESCE(status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC, rank IS NULL, rank ASC, time ASC
+                    ORDER BY CASE WHEN COALESCE(status, 'OK') IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)') THEN 0 ELSE 1 END ASC, rank IS NULL, rank ASC, time ASC
                 ");
                 $stmtCheckResult->execute([$eventId, $classId, $round]);
                 $prevResults = $stmtCheckResult->fetchAll(PDO::FETCH_ASSOC);

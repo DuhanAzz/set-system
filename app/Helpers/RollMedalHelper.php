@@ -107,7 +107,12 @@ class RollMedalHelper {
 
     public static function isOkStatus(?string $status): bool {
         $s = strtoupper(trim((string)$status));
-        return in_array($s, ['', 'OK', 'FS 1', 'FS'], true);
+        return in_array($s, ['', 'OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)'], true);
+    }
+
+    public static function isSportFaultStatus(?string $status): bool {
+        $s = strtoupper(preg_replace('/\s+/', '', trim((string)$status)));
+        return $s === 'SF(RR)';
     }
 
     public static function isFalseStartStatus(?string $status): bool {
@@ -119,11 +124,15 @@ class RollMedalHelper {
      * Selesaikan status hasil berdasarkan input admin dan histori FS sebelumnya:
      * - FS 1 pertama kali -> tetap 'FS 1' (tetap boleh start & diurutkan sesuai waktu/rank)
      * - FS 2 atau FS 1 saat sudah ada >=1 FS sebelumnya -> otomatis 'DQ'
+     * - SF(RR) -> dinormalisasi ke 'SF(RR)' (finish sah dengan penyesuaian/tukar peringkat)
      */
     public static function resolveSubmittedResultStatus(?string $submittedStatus, int $priorFsCount = 0): string {
         $raw = strtoupper(trim((string)$submittedStatus));
         if ($raw === '' || $raw === 'OK') {
             return 'OK';
+        }
+        if (self::isSportFaultStatus($raw)) {
+            return 'SF(RR)';
         }
         if ($raw === 'FS 2' || $raw === 'FS2' || $raw === 'FS 2 (DQ)') {
             return 'DQ';
@@ -143,7 +152,7 @@ class RollMedalHelper {
             return "ORDER BY CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, p.start_grid ASC";
         }
         $fmt = strtoupper(trim($raceFormat));
-        $statusCase = "CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS') THEN 0 ELSE 1 END ASC";
+        $statusCase = "CASE WHEN COALESCE(r.status, 'OK') IN ('OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)') THEN 0 ELSE 1 END ASC";
         $emptyRankCase = "CASE WHEN r.rank IS NULL OR CAST(r.rank AS CHAR) = '0' OR CAST(r.rank AS CHAR) = '' THEN 1 ELSE 0 END ASC";
         $emptyTimeCase = "CASE WHEN r.time IS NULL OR r.time = '' OR r.time = '00.00.000' OR r.time = '00:00.000' THEN 1 ELSE 0 END ASC";
         $heatPrefix = $isPerHeat ? "CAST(REPLACE(p.heat_name, 'Heat ', '') AS UNSIGNED) ASC, p.heat_name ASC, " : "";
@@ -185,51 +194,135 @@ class RollMedalHelper {
     }
 
     /**
+     * Hitung kunci waktu efektif (_eff_time_sort) secara transitif ketika sebuah heat memiliki status SF(RR)
+     * sehingga atlet yang diturunkan posisinya oleh juri tidak menyalip lawan di atasnya hanya karena catatan waktu lebih cepat.
+     */
+    public static function enrichReadjustedRankKeys(array $rows): array {
+        $heatsWithSf = [];
+        foreach ($rows as &$row) {
+            $row['_eff_time_sort'] = self::parseTimeSortable($row['time'] ?? '');
+            if (self::isSportFaultStatus($row['status'] ?? '')) {
+                $h = trim((string)($row['heat_name'] ?? ''));
+                $heatsWithSf[$h] = true;
+            }
+        }
+        unset($row);
+
+        if (empty($heatsWithSf)) {
+            return $rows;
+        }
+
+        foreach (array_keys($heatsWithSf) as $targetHeat) {
+            $indices = [];
+            foreach ($rows as $idx => $r) {
+                if (trim((string)($r['heat_name'] ?? '')) !== $targetHeat) continue;
+                if (!self::isOkStatus($r['status'] ?? 'OK')) continue;
+                $indices[] = $idx;
+            }
+            if (count($indices) <= 1) continue;
+
+            usort($indices, static function (int $ia, int $ib) use ($rows): int {
+                $ra = (!empty($rows[$ia]['rank']) && (int)$rows[$ia]['rank'] > 0) ? (int)$rows[$ia]['rank'] : PHP_INT_MAX;
+                $rb = (!empty($rows[$ib]['rank']) && (int)$rows[$ib]['rank'] > 0) ? (int)$rows[$ib]['rank'] : PHP_INT_MAX;
+                if ($ra !== $rb) return $ra <=> $rb;
+                return $rows[$ia]['_eff_time_sort'] <=> $rows[$ib]['_eff_time_sort'];
+            });
+
+            $runningMax = 0;
+            foreach ($indices as $idx) {
+                $own = $rows[$idx]['_eff_time_sort'];
+                if ($own !== PHP_INT_MAX) {
+                    if ($own > $runningMax) {
+                        $runningMax = $own;
+                    }
+                    $rows[$idx]['_eff_time_sort'] = max($runningMax, $own);
+                } elseif (self::isSportFaultStatus($rows[$idx]['status'] ?? '') && $runningMax > 0) {
+                    $rows[$idx]['_eff_time_sort'] = $runningMax;
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    private static function stripReadjustedRankKeys(array $rows): array {
+        foreach ($rows as &$row) {
+            unset($row['_eff_time_sort']);
+        }
+        return $rows;
+    }
+
+    /**
+     * Comparator tunggal yang aman dan transitif untuk hasil perlombaan (per-heat / all-heat / medali).
+     */
+    public static function compareNormalizedResultRows(array $a, array $b, string $fmt, bool $isPerHeat = false, bool $requireRecorded = false): int {
+        if ($isPerHeat) {
+            $ha = self::parseHeatNum($a['heat_name'] ?? '');
+            $hb = self::parseHeatNum($b['heat_name'] ?? '');
+            if ($ha !== $hb) return $ha <=> $hb;
+            $hc = strcmp((string)($a['heat_name'] ?? ''), (string)($b['heat_name'] ?? ''));
+            if ($hc !== 0) return $hc;
+        }
+
+        if ($requireRecorded) {
+            $aOk = self::isOkStatus($a['status'] ?? 'OK') && (self::hasRecordedResult($a) || self::isSportFaultStatus($a['status'] ?? ''));
+            $bOk = self::isOkStatus($b['status'] ?? 'OK') && (self::hasRecordedResult($b) || self::isSportFaultStatus($b['status'] ?? ''));
+            if ($aOk !== $bOk) return $aOk ? -1 : 1;
+        } else {
+            $aOk = self::isOkStatus($a['status'] ?? 'OK') ? 0 : 1;
+            $bOk = self::isOkStatus($b['status'] ?? 'OK') ? 0 : 1;
+            if ($aOk !== $bOk) return $aOk <=> $bOk;
+        }
+
+        $aTimeSort = $a['_eff_time_sort'] ?? self::parseTimeSortable($a['time'] ?? '');
+        $bTimeSort = $b['_eff_time_sort'] ?? self::parseTimeSortable($b['time'] ?? '');
+        $aRank = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
+        $bRank = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
+
+        if ($fmt === 'ELIMINASI') {
+            if ($aRank !== $bRank) return $aRank <=> $bRank;
+            if ($aTimeSort !== $bTimeSort) return $aTimeSort <=> $bTimeSort;
+        } elseif ($fmt === 'PTP') {
+            $aPt = (int)($a['point'] ?? 0);
+            $bPt = (int)($b['point'] ?? 0);
+            if ($aPt !== $bPt) return $bPt <=> $aPt;
+            if ($aRank !== $bRank) return $aRank <=> $bRank;
+            if ($aTimeSort !== $bTimeSort) return $aTimeSort <=> $bTimeSort;
+        } else {
+            if ($aTimeSort !== $bTimeSort) return $aTimeSort <=> $bTimeSort;
+            if ($aRank !== $bRank) return $aRank <=> $bRank;
+            $aOwn = self::parseTimeSortable($a['time'] ?? '');
+            $bOwn = self::parseTimeSortable($b['time'] ?? '');
+            if ($aOwn !== $bOwn) return $aOwn <=> $bOwn;
+        }
+
+        if (!$isPerHeat) {
+            $ha = self::parseHeatNum($a['heat_name'] ?? '');
+            $hb = self::parseHeatNum($b['heat_name'] ?? '');
+            if ($ha !== $hb) return $ha <=> $hb;
+        }
+        return ((int)($a['start_grid'] ?? 9999)) <=> ((int)($b['start_grid'] ?? 9999));
+    }
+
+    /**
      * Urutkan dan (untuk nomor beregu) kelompokkan baris hasil sesuai aturan resmi print_result & klasemen medali:
-     * - OK & FS 1/FS yang punya catatan hasil diutamakan; DQ/DNS/DNF dan baris kosong berada di bawah.
-     * - ELIMINASI: rank ASC -> time ASC; PTP: point DESC -> rank ASC -> time ASC; DTT/Sprint/Relay: time ASC -> rank ASC.
+     * - OK, FS 1/FS, dan SF(RR) yang punya catatan hasil diutamakan; DQ/DNS/DNF dan baris kosong berada di bawah.
+     * - ELIMINASI: rank ASC -> time ASC; PTP: point DESC -> rank ASC -> time ASC; DTT/Sprint/Relay: time efektif (menghormati SF(RR)) -> rank ASC.
      */
     public static function sortAndGroupRaceResults(array $rows, string $raceFormat, bool $isTeam = false): array {
         if (empty($rows)) return [];
         $fmt = strtoupper(trim($raceFormat));
+        $rows = self::enrichReadjustedRankKeys($rows);
 
-        $cmp = static function (array $a, array $b) use ($fmt): int {
-            $aOk = self::isOkStatus($a['status'] ?? 'OK') && self::hasRecordedResult($a);
-            $bOk = self::isOkStatus($b['status'] ?? 'OK') && self::hasRecordedResult($b);
-            if ($aOk !== $bOk) return $aOk ? -1 : 1;
-
-            $aRank = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
-            $bRank = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
-            $aTime = self::parseTimeSortable($a['time'] ?? '');
-            $bTime = self::parseTimeSortable($b['time'] ?? '');
-
-            if ($fmt === 'ELIMINASI') {
-                if ($aRank !== $bRank) return $aRank <=> $bRank;
-                if ($aTime !== $bTime) return $aTime <=> $bTime;
-            } elseif ($fmt === 'PTP') {
-                $aPt = (int)($a['point'] ?? 0);
-                $bPt = (int)($b['point'] ?? 0);
-                if ($aPt !== $bPt) return $bPt <=> $aPt;
-                if ($aRank !== $bRank) return $aRank <=> $bRank;
-                if ($aTime !== $bTime) return $aTime <=> $bTime;
-            } else {
-                if ($aTime !== $bTime) return $aTime <=> $bTime;
-                if ($aRank !== $bRank) return $aRank <=> $bRank;
-            }
-
-            $aHeat = self::parseHeatNum($a['heat_name'] ?? '');
-            $bHeat = self::parseHeatNum($b['heat_name'] ?? '');
-            if ($aHeat !== $bHeat) return $aHeat <=> $bHeat;
-
-            return ((int)($a['start_grid'] ?? 0)) <=> ((int)($b['start_grid'] ?? 0));
-        };
+        $cmp = static fn(array $a, array $b): int => self::compareNormalizedResultRows($a, $b, $fmt, false, true);
 
         usort($rows, $cmp);
         if ($isTeam) {
             $rows = RollTeamHelper::groupResultRowsForDisplay($rows, true);
+            $rows = self::enrichReadjustedRankKeys($rows);
             usort($rows, $cmp);
         }
-        return $rows;
+        return self::stripReadjustedRankKeys($rows);
     }
 
     /**
@@ -414,56 +507,30 @@ class RollMedalHelper {
             $changed = true;
         }
 
-        if ($changed) {
+        $hasSportFault = false;
+        foreach ($rows as $chkRow) {
+            if (self::isSportFaultStatus($chkRow['status'] ?? '')) {
+                $hasSportFault = true;
+                break;
+            }
+        }
+
+        if ($changed || $hasSportFault) {
             $fmt = strtoupper(trim($raceFormat));
-            usort($rows, static function (array $a, array $b) use ($fmt, $isPerHeat, $isRaceBook): int {
-                if ($isRaceBook) {
+            if ($isRaceBook) {
+                usort($rows, static function (array $a, array $b): int {
                     $ha = self::parseHeatNum($a['heat_name'] ?? '');
                     $hb = self::parseHeatNum($b['heat_name'] ?? '');
                     if ($ha !== $hb) return $ha <=> $hb;
                     $hc = strcmp((string)($a['heat_name'] ?? ''), (string)($b['heat_name'] ?? ''));
                     if ($hc !== 0) return $hc;
                     return ((int)($a['start_grid'] ?? 9999)) <=> ((int)($b['start_grid'] ?? 9999));
-                }
-
-                if ($isPerHeat) {
-                    $ha = self::parseHeatNum($a['heat_name'] ?? '');
-                    $hb = self::parseHeatNum($b['heat_name'] ?? '');
-                    if ($ha !== $hb) return $ha <=> $hb;
-                    $hc = strcmp((string)($a['heat_name'] ?? ''), (string)($b['heat_name'] ?? ''));
-                    if ($hc !== 0) return $hc;
-                }
-
-                $aOk = self::isOkStatus($a['status'] ?? 'OK') ? 0 : 1;
-                $bOk = self::isOkStatus($b['status'] ?? 'OK') ? 0 : 1;
-                if ($aOk !== $bOk) return $aOk <=> $bOk;
-
-                $aTimeSort = self::parseTimeSortable($a['time'] ?? '');
-                $bTimeSort = self::parseTimeSortable($b['time'] ?? '');
-                $aRank = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
-                $bRank = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
-
-                if ($fmt === 'ELIMINASI') {
-                    if ($aRank !== $bRank) return $aRank <=> $bRank;
-                    if ($aTimeSort !== $bTimeSort) return $aTimeSort <=> $bTimeSort;
-                } elseif ($fmt === 'PTP') {
-                    $aPt = (int)($a['point'] ?? 0);
-                    $bPt = (int)($b['point'] ?? 0);
-                    if ($aPt !== $bPt) return $bPt <=> $aPt;
-                    if ($aRank !== $bRank) return $aRank <=> $bRank;
-                    if ($aTimeSort !== $bTimeSort) return $aTimeSort <=> $bTimeSort;
-                } else {
-                    if ($aTimeSort !== $bTimeSort) return $aTimeSort <=> $bTimeSort;
-                    if ($aRank !== $bRank) return $aRank <=> $bRank;
-                }
-
-                if (!$isPerHeat) {
-                    $ha = self::parseHeatNum($a['heat_name'] ?? '');
-                    $hb = self::parseHeatNum($b['heat_name'] ?? '');
-                    if ($ha !== $hb) return $ha <=> $hb;
-                }
-                return ((int)($a['start_grid'] ?? 9999)) <=> ((int)($b['start_grid'] ?? 9999));
-            });
+                });
+            } else {
+                $rows = self::enrichReadjustedRankKeys($rows);
+                usort($rows, static fn(array $a, array $b): int => self::compareNormalizedResultRows($a, $b, $fmt, $isPerHeat, false));
+                $rows = self::stripReadjustedRankKeys($rows);
+            }
         }
 
         return $rows;
@@ -703,8 +770,8 @@ class RollMedalHelper {
     }
 
     public static function compareAdvancementRows(array $a, array $b): int {
-        $aTime = self::parseTimeSortable($a['time'] ?? '');
-        $bTime = self::parseTimeSortable($b['time'] ?? '');
+        $aTime = $a['_eff_time_sort'] ?? self::parseTimeSortable($a['time'] ?? '');
+        $bTime = $b['_eff_time_sort'] ?? self::parseTimeSortable($b['time'] ?? '');
         if ($aTime !== $bTime) return $aTime <=> $bTime;
         $aRank = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
         $bRank = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
@@ -970,7 +1037,8 @@ class RollMedalHelper {
                 $contenders = $validRows;
             }
 
-            // Urutkan peringkat global lintas heat
+            // Urutkan peringkat global lintas heat (menghormati SF(RR) / penyesuaian rank)
+            $contenders = self::enrichReadjustedRankKeys($contenders);
             $dn = strtolower($distName);
             $isElim = strpos($dn, 'eliminasi') !== false;
             $isDtt  = strpos($dn, 'dtt') !== false;
@@ -983,12 +1051,15 @@ class RollMedalHelper {
                     return self::parseHeatNum($a['heat_name'] ?? '') <=> self::parseHeatNum($b['heat_name'] ?? '');
                 }
                 if ($isDtt) {
-                    $at = self::parseTimeSortable($a['time'] ?? '');
-                    $bt = self::parseTimeSortable($b['time'] ?? '');
+                    $at = $a['_eff_time_sort'] ?? self::parseTimeSortable($a['time'] ?? '');
+                    $bt = $b['_eff_time_sort'] ?? self::parseTimeSortable($b['time'] ?? '');
                     if ($at !== $bt) return $at <=> $bt;
+                    $ar = (!empty($a['rank']) && (int)$a['rank'] > 0) ? (int)$a['rank'] : PHP_INT_MAX;
+                    $br = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
+                    if ($ar !== $br) return $ar <=> $br;
                     return self::parseHeatNum($a['heat_name'] ?? '') <=> self::parseHeatNum($b['heat_name'] ?? '');
                 }
-                // Default: Point DESC -> Rank ASC -> Time ASC -> Heat ASC
+                // Default: Point DESC -> Rank ASC -> Effective Time ASC -> Heat ASC
                 $ap = (int)($a['point'] ?? 0);
                 $bp = (int)($b['point'] ?? 0);
                 if ($ap !== $bp) return $bp <=> $ap;
@@ -997,8 +1068,8 @@ class RollMedalHelper {
                 $br = (!empty($b['rank']) && (int)$b['rank'] > 0) ? (int)$b['rank'] : PHP_INT_MAX;
                 if ($ar !== $br) return $ar <=> $br;
 
-                $at = self::parseTimeSortable($a['time'] ?? '');
-                $bt = self::parseTimeSortable($b['time'] ?? '');
+                $at = $a['_eff_time_sort'] ?? self::parseTimeSortable($a['time'] ?? '');
+                $bt = $b['_eff_time_sort'] ?? self::parseTimeSortable($b['time'] ?? '');
                 if ($at !== $bt) return $at <=> $bt;
 
                 return self::parseHeatNum($a['heat_name'] ?? '') <=> self::parseHeatNum($b['heat_name'] ?? '');

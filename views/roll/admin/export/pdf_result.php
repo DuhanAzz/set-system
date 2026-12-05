@@ -354,7 +354,8 @@ $sponsors = !empty($event['sponsor_logos']) ? json_decode($event['sponsor_logos'
                                         $globalRank = 0;
                                         foreach ($finalList as $res): 
                                             $statusStr = strtoupper(trim((string)($res['status'] ?? 'OK')));
-                                            $isOkFinish = in_array($statusStr, ['', 'OK', 'FS 1', 'FS'], true);
+                                            $isOkFinish = \App\Helpers\RollMedalHelper::isOkStatus($statusStr);
+                                            $isSfRr = \App\Helpers\RollMedalHelper::isSportFaultStatus($statusStr);
                                             $isFS = $isOkFinish && (in_array($statusStr, ['FS 1', 'FS'], true) || !empty($res['has_fs']));
                                             if ($isOkFinish) {
                                                 $globalRank++;
@@ -366,6 +367,12 @@ $sponsors = !empty($event['sponsor_logos']) ? json_decode($event['sponsor_logos'
                                             $displayTime = htmlspecialchars($res['time'] ?? '00.00.000');
                                             if ($isOkFinish && $isFS && !empty($res['time']) && $res['time'] !== '00.00.000') {
                                                 $displayTime .= ' <span style="font-size: 7pt; font-weight: bold; color: #dc2626;">fs1</span>';
+                                            }
+                                            if ($isOkFinish && $isSfRr) {
+                                                if (empty($res['time']) || $res['time'] === '00.00.000') {
+                                                    $displayTime = '-';
+                                                }
+                                                $displayTime .= ' <span style="font-size: 7pt; font-weight: bold; color: #6d28d9;">SF(RR)</span>';
                                             } elseif (!$isOkFinish) {
                                                 $displayTime = "<strong>" . htmlspecialchars($statusStr) . "</strong>";
                                             }
