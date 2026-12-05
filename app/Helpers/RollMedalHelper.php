@@ -246,40 +246,46 @@ class RollMedalHelper {
         bool $isRaceBook = false,
         bool $isPerHeat = false
     ): array {
-        if (empty($rows) || $eventId <= 0 || $classId <= 0 || $round === '') {
-            return $rows;
-        }
-
-        $needsHydration = false;
-        foreach ($rows as $r) {
-            $status = trim((string)($r['status'] ?? 'OK'));
-            if (!self::hasRecordedResult($r) && self::isOkStatus($status)) {
-                $needsHydration = true;
-                break;
-            }
-        }
-        if (!$needsHydration) {
+        if ($eventId <= 0 || $classId <= 0 || $round === '') {
             return $rows;
         }
 
         try {
             $stmt = $db->prepare("
-                SELECT id as result_id, skater_id, heat_name, rank, point, time, status, is_official, round, print_round_name
-                FROM roll_event_results
-                WHERE event_id = ? AND race_class_id = ? AND round = ?
-                ORDER BY id DESC
+                SELECT r.id as result_id, r.skater_id, r.heat_name, r.rank, r.point, r.time, r.status, r.is_official, r.round, r.print_round_name,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                       e.id as entry_id, e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
+                       s.skater_name, s.gender, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name
+                FROM roll_event_results r
+                LEFT JOIN roll_skaters s ON r.skater_id = s.id
+                LEFT JOIN roll_entries e ON r.event_id = e.event_id AND r.race_class_id = e.race_class_id AND r.skater_id = e.skater_id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
+                WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
+                ORDER BY r.id DESC
             ");
             $stmt->execute([$eventId, $classId, $round]);
             $candidatesRaw = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
-            $stmt = $db->prepare("
-                SELECT id as result_id, skater_id, heat_name, rank, point, time, status, 0 as is_official, round, '' as print_round_name
-                FROM roll_event_results
-                WHERE event_id = ? AND race_class_id = ? AND round = ?
-                ORDER BY id DESC
-            ");
-            $stmt->execute([$eventId, $classId, $round]);
-            $candidatesRaw = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            try {
+                $stmt = $db->prepare("
+                    SELECT id as result_id, skater_id, heat_name, rank, point, time, status, is_official, round, print_round_name
+                    FROM roll_event_results
+                    WHERE event_id = ? AND race_class_id = ? AND round = ?
+                    ORDER BY id DESC
+                ");
+                $stmt->execute([$eventId, $classId, $round]);
+                $candidatesRaw = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            } catch (\Throwable $e2) {
+                $stmt = $db->prepare("
+                    SELECT id as result_id, skater_id, heat_name, rank, point, time, status, 0 as is_official, round, '' as print_round_name
+                    FROM roll_event_results
+                    WHERE event_id = ? AND race_class_id = ? AND round = ?
+                    ORDER BY id DESC
+                ");
+                $stmt->execute([$eventId, $classId, $round]);
+                $candidatesRaw = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            }
         }
 
         if (empty($candidatesRaw)) {
@@ -294,13 +300,17 @@ class RollMedalHelper {
             }
         }
 
-        $hydratedCount = 0;
+        $presentSkaters = [];
+        $changed = false;
         foreach ($rows as &$r) {
+            $sid = (int)($r['skater_id'] ?? 0);
+            if ($sid > 0) {
+                $presentSkaters[$sid] = true;
+            }
             $status = trim((string)($r['status'] ?? 'OK'));
             if (self::hasRecordedResult($r) || !self::isOkStatus($status)) {
                 continue;
             }
-            $sid = (int)($r['skater_id'] ?? 0);
             if ($sid <= 0 || empty($bySkater[$sid])) {
                 continue;
             }
@@ -341,11 +351,70 @@ class RollMedalHelper {
             if (array_key_exists('print_round_name', $r)) {
                 $r['print_round_name'] = $picked['print_round_name'];
             }
-            $hydratedCount++;
+            $changed = true;
         }
         unset($r);
 
-        if ($hydratedCount > 0 && !$isRaceBook) {
+        // Pulihkan atlet yang sudah punya hasil resmi/tersimpan pada babak ini (termasuk yang sudah naik ke Semi Final / Final) meski baris roll_pelotons babaknya hilang
+        foreach ($bySkater as $sid => $candList) {
+            if (!empty($presentSkaters[$sid])) {
+                continue;
+            }
+            $picked = null;
+            foreach ($candList as $cand) {
+                if (self::hasRecordedResult($cand) || !self::isOkStatus($cand['status'] ?? 'OK')) {
+                    $picked = $cand;
+                    break;
+                }
+            }
+            if ($picked === null) {
+                continue;
+            }
+            if (array_key_exists('entry_id', $picked) && $picked['entry_id'] === null) {
+                continue;
+            }
+
+            $heatName = trim((string)($picked['heat_name'] ?? ''));
+            if ($heatName === '') {
+                $heatName = ($round === 'Final') ? 'Final' : 'Heat 1';
+            }
+
+            $rows[] = [
+                'result_id'       => $picked['result_id'] ?? null,
+                'skater_id'       => $sid,
+                'club_id'         => (int)($picked['club_id'] ?? 0),
+                'entry_id'        => $picked['entry_id'] ?? null,
+                'race_class_id'   => $classId,
+                'bib_number'      => $picked['bib_number'] ?? '',
+                'team_name'       => $picked['team_name'] ?? null,
+                'team_group_id'   => $picked['team_group_id'] ?? null,
+                'team_role'       => $picked['team_role'] ?? null,
+                'created_at'      => $picked['created_at'] ?? null,
+                'skater_name'     => $picked['skater_name'] ?? ('Skater #' . $sid),
+                'gender'          => $picked['gender'] ?? '',
+                'asal_sekolah'    => $picked['asal_sekolah'] ?? '',
+                'kota_kabupaten'  => $picked['kota_kabupaten'] ?? '',
+                'provinsi'        => $picked['provinsi'] ?? '',
+                'club_city'       => $picked['club_city'] ?? '',
+                'club_province'   => $picked['club_province'] ?? '',
+                'city'            => $picked['city'] ?? '',
+                'club_name'       => $picked['club_name'] ?? '',
+                'heat_name'       => $heatName,
+                'start_grid'      => null,
+                'heat_rank'       => $picked['rank'] ?? null,
+                'rank'            => $picked['rank'] ?? null,
+                'point'           => $picked['point'] ?? null,
+                'time'            => $picked['time'] ?? null,
+                'status'          => !empty($picked['status']) ? $picked['status'] : 'OK',
+                'is_official'     => $picked['is_official'] ?? 0,
+                'round'           => $picked['round'] ?? $round,
+                'print_round_name'=> $picked['print_round_name'] ?? '',
+            ];
+            $presentSkaters[$sid] = true;
+            $changed = true;
+        }
+
+        if ($changed && !$isRaceBook) {
             $fmt = strtoupper(trim($raceFormat));
             usort($rows, static function (array $a, array $b) use ($fmt, $isPerHeat): int {
                 if ($isPerHeat) {
@@ -384,7 +453,7 @@ class RollMedalHelper {
                     $hb = self::parseHeatNum($b['heat_name'] ?? '');
                     if ($ha !== $hb) return $ha <=> $hb;
                 }
-                return ((int)($a['start_grid'] ?? 0)) <=> ((int)($b['start_grid'] ?? 0));
+                return ((int)($a['start_grid'] ?? 9999)) <=> ((int)($b['start_grid'] ?? 9999));
             });
         }
 

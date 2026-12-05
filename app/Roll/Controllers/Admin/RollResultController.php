@@ -1161,6 +1161,14 @@ class RollResultController extends Controller {
                             } else {
                                 $heat = ($round === 'Final') ? 'Final' : 'Heat 1';
                             }
+                            // Pastikan atlet terdaftar yang diimport lewat FinishLynx juga tercatat pada roll_pelotons babak ini
+                            try {
+                                $stmtNextGrid = $db->prepare("SELECT COALESCE(MAX(start_grid), 0) + 1 FROM roll_pelotons WHERE event_id = ? AND race_class_id = ? AND round = ? AND heat_name = ?");
+                                $stmtNextGrid->execute([$eventId, $classId, $round, $heat]);
+                                $nextGrid = (int)($stmtNextGrid->fetchColumn() ?: 1);
+                                $db->prepare("INSERT INTO roll_pelotons (event_id, race_class_id, skater_id, round, heat_name, start_grid) VALUES (?, ?, ?, ?, ?, ?)")
+                                   ->execute([$eventId, $classId, $skaterId, $round, $heat, $nextGrid]);
+                            } catch (\Throwable $e) {}
                         }
 
                         $membersToProcess = [];

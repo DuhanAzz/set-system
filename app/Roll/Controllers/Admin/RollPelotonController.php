@@ -637,7 +637,7 @@ class RollPelotonController extends Controller {
                 LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
                 LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
                 LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci AND e.is_manual = 1
-                WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+                WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid' OR (e.is_manual = 1 AND (e.manual_invoice_code IS NULL OR e.manual_invoice_code = '')))
                 ORDER BY e.id ASC
             ");
             $stmtAthletes->execute([$eventId, $classId]);
@@ -937,7 +937,7 @@ class RollPelotonController extends Controller {
             LEFT JOIN roll_payments pay ON pay.club_id = COALESCE(NULLIF(e.club_id, 0), s.club_id) AND pay.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
             LEFT JOIN roll_payments pay_s ON pay_s.club_id = s.club_id AND pay_s.event_id = e.event_id AND (e.is_manual = 0 OR e.is_manual IS NULL)
             LEFT JOIN roll_manual_payments mpay ON mpay.invoice_code COLLATE utf8mb4_unicode_ci = e.manual_invoice_code COLLATE utf8mb4_unicode_ci AND e.is_manual = 1
-            WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid')
+            WHERE e.event_id = ? AND e.race_class_id = ? AND (pay.status = 'Paid' OR pay_s.status = 'Paid' OR mpay.status = 'Paid' OR (e.is_manual = 1 AND (e.manual_invoice_code IS NULL OR e.manual_invoice_code = '')))
             ORDER BY p.round ASC, LENGTH(p.heat_name) ASC, p.heat_name ASC, p.start_grid ASC, s.skater_name ASC
         ");
         $stmtEntries->execute([$eventId, $classId]);
