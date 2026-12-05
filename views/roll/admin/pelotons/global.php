@@ -329,7 +329,7 @@
                                 <?php else: ?>
                                     <div class="flex items-center gap-1">
                                     <?php foreach($clsGroup['classes'] as $idx => $cId): 
-                                        $label = ($idx == 0) ? 'Pa' : 'Pi';
+                                        $label = $clsGroup['class_genders'][$cId] ?? (($idx == 0) ? 'Pa' : 'Pi');
                                     ?>
                                         <a href="<?= getenv('APP_URL') ?>/roll/admin/pelotons/detail?class_id=<?= $cId ?>" target="_blank" class="bg-emerald-100 hover:bg-emerald-200 text-emerald-700 p-2 rounded-lg transition-colors flex items-center gap-1" title="Lihat Detail <?= $label ?>">
                                             <span class="text-sm">👁️</span>

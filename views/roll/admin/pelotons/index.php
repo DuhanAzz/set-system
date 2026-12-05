@@ -130,7 +130,8 @@
                     <?php else: ?>
                         <div class="flex items-center gap-1">
                         <?php foreach($clsGroup['classes'] as $idx => $cId): 
-                            $label = ($idx == 0) ? 'Detail Pa' : 'Detail Pi';
+                            $gLbl = $clsGroup['class_genders'][$cId] ?? (($idx == 0) ? 'Pa' : 'Pi');
+                            $label = 'Detail ' . $gLbl;
                         ?>
                             <a href="<?= getenv('APP_URL') ?>/roll/admin/pelotons/detail?class_id=<?= $cId ?>" class="bg-slate-900 hover:bg-indigo-600 text-white text-[10px] font-bold uppercase tracking-widest py-2 px-2 rounded-lg transition-colors shrink-0 shadow-sm">
                                 📄 <?= $label ?>

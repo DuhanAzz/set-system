@@ -19,6 +19,32 @@ class RollPelotonController extends Controller {
 
     private static $TIME_TRIAL_DISTANCES = ['DTT 200m'];
 
+    public static function resolveGenderButtonLabel(?string $rawGender): string {
+        $norm = \App\Helpers\DateHelper::normalizeClassGender($rawGender);
+        if ($norm === 'putra') return 'Pa';
+        if ($norm === 'putri') return 'Pi';
+        return 'Pa & Pi';
+    }
+
+    public static function appendClassGenderMapping(array &$group, int $classId, ?string $rawGender): void {
+        $gLabel = self::resolveGenderButtonLabel($rawGender);
+        $order = ['Pa' => 1, 'Pi' => 2, 'Pa & Pi' => 3];
+        if (!isset($group['class_genders'])) {
+            $group['class_genders'] = [];
+        }
+        $group['classes'][] = $classId;
+        $group['class_genders'][$classId] = $gLabel;
+        if (!in_array($gLabel, $group['genders'], true)) {
+            $group['genders'][] = $gLabel;
+        }
+        usort($group['classes'], static function ($a, $b) use ($group, $order): int {
+            $la = $order[$group['class_genders'][$a] ?? 'Pa & Pi'] ?? 9;
+            $lb = $order[$group['class_genders'][$b] ?? 'Pa & Pi'] ?? 9;
+            return $la !== $lb ? ($la <=> $lb) : ((int)$a <=> (int)$b);
+        });
+        usort($group['genders'], static fn($a, $b) => ($order[$a] ?? 9) <=> ($order[$b] ?? 9));
+    }
+
     /**
      * Menentukan mekanisme lomba berdasarkan distance_name & konfigurasi DTT 200m.
      * @param array $dttOpts ['class_info' => array, 'event_cfg' => array, 'paid_units' => int]
@@ -131,7 +157,7 @@ class RollPelotonController extends Controller {
             LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id 
             LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
             WHERE ed.event_id = ?
-            ORDER BY sc.id ASC, CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, ed.gender DESC, a.id ASC
+            ORDER BY sc.id ASC, CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, CASE WHEN LOWER(TRIM(ed.gender)) IN ('putra', 'pa', 'm', 'male', 'l') THEN 1 WHEN LOWER(TRIM(ed.gender)) IN ('putri', 'pi', 'f', 'female', 'p') THEN 2 ELSE 3 END ASC, a.id ASC
         ");
         $stmtClasses->execute([$eventId]);
         $allClasses = $stmtClasses->fetchAll(\PDO::FETCH_ASSOC);
@@ -205,18 +231,13 @@ class RollPelotonController extends Controller {
             }
             
             $entries = (int)$cls['total_entries'];
-            $groupedClasses[$cat][$groupKey]['classes'][] = $cls['class_id'];
             $groupedClasses[$cat][$groupKey]['total_entries'] += $entries;
             $groupedClasses[$cat][$groupKey]['total_teams'] += (int)($teamCountByClass[(int)$cls['class_id']] ?? 0);
             
             $groupedClasses[$cat][$groupKey]['total_pa'] += (int)$cls['total_pa_entries'];
             $groupedClasses[$cat][$groupKey]['total_pi'] += (int)$cls['total_pi_entries'];
             
-            // Format gender label
-            $gLabel = in_array($cls['gender'], ['M', 'Male', 'L']) ? 'Pa' : (in_array($cls['gender'], ['F', 'Female', 'P']) ? 'Pi' : 'Pa & Pi');
-            if (!in_array($gLabel, $groupedClasses[$cat][$groupKey]['genders'])) {
-                $groupedClasses[$cat][$groupKey]['genders'][] = $gLabel;
-            }
+            self::appendClassGenderMapping($groupedClasses[$cat][$groupKey], (int)$cls['class_id'], $cls['gender'] ?? null);
         }
 
         // Urutkan kategori secara eksplisit: Speed, Standard, Pemula, Lainnya
@@ -490,7 +511,7 @@ class RollPelotonController extends Controller {
             $params[] = $distance;
         }
         
-        $sqlClasses .= " ORDER BY CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, ed.gender DESC, a.id ASC";
+        $sqlClasses .= " ORDER BY CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, CASE WHEN LOWER(TRIM(ed.gender)) IN ('putra', 'pa', 'm', 'male', 'l') THEN 1 WHEN LOWER(TRIM(ed.gender)) IN ('putri', 'pi', 'f', 'female', 'p') THEN 2 ELSE 3 END ASC, a.id ASC";
         
         $stmtClasses = $db->prepare($sqlClasses);
         $stmtClasses->execute($params);
@@ -529,18 +550,13 @@ class RollPelotonController extends Controller {
             }
             
             $entries = (int)$cls['total_paid_entries'];
-            $cId = $cls['class_id'];
-            $groupedClasses[$groupKey]['classes'][] = $cId;
+            $cId = (int)$cls['class_id'];
             $groupedClasses[$groupKey]['total_entries'] += $entries;
             
             $groupedClasses[$groupKey]['total_pa'] += (int)$cls['total_pa_entries'];
             $groupedClasses[$groupKey]['total_pi'] += (int)$cls['total_pi_entries'];
             
-            // Format gender label
-            $gLabel = in_array($cls['gender'], ['M', 'Male', 'L']) ? 'Pa' : (in_array($cls['gender'], ['F', 'Female', 'P']) ? 'Pi' : 'Pa & Pi');
-            if (!in_array($gLabel, $groupedClasses[$groupKey]['genders'])) {
-                $groupedClasses[$groupKey]['genders'][] = $gLabel;
-            }
+            self::appendClassGenderMapping($groupedClasses[$groupKey], $cId, $cls['gender'] ?? null);
 
             // Hitung heats
             $stmtHeats = $db->prepare("SELECT COUNT(DISTINCT heat_name) as total_heats FROM roll_pelotons WHERE event_id = ? AND race_class_id = ?");
@@ -580,7 +596,7 @@ class RollPelotonController extends Controller {
             LEFT JOIN roll_ref_age_groups a ON ed.age_group_id = a.id
             LEFT JOIN roll_ref_skate_classes sc ON ed.skate_class_id = sc.id
             WHERE ed.event_id = ?
-            ORDER BY CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, ed.gender DESC, a.id ASC
+            ORDER BY CAST(ed.race_number AS UNSIGNED) ASC, ed.race_number ASC, CASE WHEN LOWER(TRIM(ed.gender)) IN ('putra', 'pa', 'm', 'male', 'l') THEN 1 WHEN LOWER(TRIM(ed.gender)) IN ('putri', 'pi', 'f', 'female', 'p') THEN 2 ELSE 3 END ASC, a.id ASC
         ");
         $stmtClasses->execute([$eventId]);
         $classes = $stmtClasses->fetchAll(PDO::FETCH_ASSOC);
