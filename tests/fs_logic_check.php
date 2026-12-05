@@ -88,4 +88,23 @@ $relayDisplay = RollTeamHelper::groupResultRowsForDisplay([
 ]);
 $check(count($relayDisplay) === 2 && count($relayDisplay[0]['members']) === 2 && count($relayDisplay[1]['members']) === 1, 'Relay display keeps distinct team_group_id teams from same club separate');
 
+// 7. groupResultRowsForDisplay() preserves overall cross-heat order (mode=all) instead of grouping all Heat 1 before Heat 2
+$pairOverallInput = [
+    ['heat_name' => 'Heat 1', 'team_group_id' => 'tg_m', 'club_id' => 1, 'club_name' => 'Monastana', 'team_name' => 'monastana', 'skater_id' => 11, 'skater_name' => 'M1', 'bib_number' => '1354', 'time' => '00.51.315'],
+    ['heat_name' => 'Heat 1', 'team_group_id' => 'tg_m', 'club_id' => 1, 'club_name' => 'Monastana', 'team_name' => 'monastana', 'skater_id' => 12, 'skater_name' => 'M2', 'bib_number' => '1362', 'time' => '00.51.315'],
+    ['heat_name' => 'Heat 2', 'team_group_id' => 'tg_b', 'club_id' => 2, 'club_name' => 'BIC', 'team_name' => 'BIC', 'skater_id' => 21, 'skater_name' => 'B1', 'bib_number' => '581', 'time' => '00.53.001'],
+    ['heat_name' => 'Heat 2', 'team_group_id' => 'tg_b', 'club_id' => 2, 'club_name' => 'BIC', 'team_name' => 'BIC', 'skater_id' => 22, 'skater_name' => 'B2', 'bib_number' => '582', 'time' => '00.53.001'],
+    ['heat_name' => 'Heat 1', 'team_group_id' => 'tg_g', 'club_id' => 3, 'club_name' => 'GWRC', 'team_name' => 'GWRC', 'skater_id' => 31, 'skater_name' => 'G1', 'bib_number' => '1128', 'time' => '00.53.106'],
+    ['heat_name' => 'Heat 1', 'team_group_id' => 'tg_g', 'club_id' => 3, 'club_name' => 'GWRC', 'team_name' => 'GWRC', 'skater_id' => 32, 'skater_name' => 'G2', 'bib_number' => '1129', 'time' => '00.53.106'],
+];
+$pairOverallDisplay = RollTeamHelper::groupResultRowsForDisplay($pairOverallInput, true, null, 'Team Sprint (Pair) 500m +D');
+$check(
+    count($pairOverallDisplay) === 3
+    && $pairOverallDisplay[0]['team_name'] === 'monastana'
+    && $pairOverallDisplay[1]['team_name'] === 'BIC'
+    && $pairOverallDisplay[2]['team_name'] === 'GWRC'
+    && !isset($pairOverallDisplay[0]['_group_orig_idx']),
+    'Pair overall display preserves cross-heat time order instead of Heat 1 before Heat 2'
+);
+
 echo "ALL FS LOGIC CHECKS PASSED ({$passed} assertions)\n";

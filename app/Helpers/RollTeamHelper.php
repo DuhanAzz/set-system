@@ -548,7 +548,8 @@ class RollTeamHelper {
 
         $quotas = $quotas ?? self::getDefaultQuotas();
         $bucketsByHeat = [];
-        foreach ($rows as $r) {
+        foreach (array_values($rows) as $idx => $r) {
+            $r['_group_orig_idx'] = $idx;
             $hKey = $includeHeatInKey ? trim((string)($r['heat_name'] ?? '')) : '__ALL__';
             if (empty($r['distance_name']) && $fallbackDistance !== '') {
                 $r['distance_name'] = $fallbackDistance;
@@ -567,10 +568,14 @@ class RollTeamHelper {
                     $members = $gInfo['members'];
                     if (empty($members)) continue;
                     $rep = $members[0];
+                    $minOrigIdx = PHP_INT_MAX;
                     $rep['members'] = [];
                     $seen = [];
                     $hasFs = false;
                     foreach ($members as $mr) {
+                        if (isset($mr['_group_orig_idx']) && (int)$mr['_group_orig_idx'] < $minOrigIdx) {
+                            $minOrigIdx = (int)$mr['_group_orig_idx'];
+                        }
                         $rowStatus = strtoupper(trim((string)($mr['status'] ?? '')));
                         if (!empty($mr['has_fs']) || in_array($rowStatus, ['FS 1', 'FS'], true)) {
                             $hasFs = true;
@@ -589,6 +594,7 @@ class RollTeamHelper {
                     if ($hasFs) {
                         $rep['has_fs'] = true;
                     }
+                    $rep['_group_orig_idx'] = $minOrigIdx;
                     $rep['is_team_grouped'] = true;
                     $out[] = array_merge($rep, self::detectTeamClubMix($rep['members']));
                 }
@@ -636,6 +642,14 @@ class RollTeamHelper {
                 $out[] = array_merge($g, self::detectTeamClubMix($g['members']));
             }
         }
+
+        // Pertahankan urutan lintas heat sesuai urutan baris input (mode=all tidak kembali dikelompokkan per heat)
+        usort($out, static fn(array $a, array $b): int => ($a['_group_orig_idx'] ?? 0) <=> ($b['_group_orig_idx'] ?? 0));
+        foreach ($out as &$row) {
+            unset($row['_group_orig_idx']);
+        }
+        unset($row);
+
         return $out;
     }
 
