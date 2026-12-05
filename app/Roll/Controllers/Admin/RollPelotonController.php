@@ -923,9 +923,10 @@ class RollPelotonController extends Controller {
 
         if (!$classData) die("Kelas tidak ditemukan.");
 
-        $stmtEvCfg = $db->prepare("SELECT schedule_timeline_json FROM roll_events WHERE id = ? LIMIT 1");
-        $stmtEvCfg->execute([$eventId]);
-        $eventSchedConfig = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($stmtEvCfg->fetchColumn() ?: null);
+        $stmtEvRow = $db->prepare("SELECT * FROM roll_events WHERE id = ? LIMIT 1");
+        $stmtEvRow->execute([$eventId]);
+        $event = $stmtEvRow->fetch(PDO::FETCH_ASSOC) ?: [];
+        $eventSchedConfig = \App\Helpers\RollScheduleHelper::extractEventScheduleConfig($event['schedule_timeline_json'] ?? null);
 
         // Klasifikasi mekanisme
         $mech = self::getMechanism($classData['distance_name'] ?? '', $classData['roller_name'] ?? '', [
@@ -958,14 +959,14 @@ class RollPelotonController extends Controller {
         ");
         $stmtEntries->execute([$eventId, $classId]);
         
-        $evtPartType = 'club';
+        $evtPartType = $event['participation_type'] ?? 'club';
+
+        $fsSkaterIds = [];
         try {
-            $stmtEv = $db->prepare("SELECT participation_type FROM roll_events WHERE id = ?");
-            $stmtEv->execute([$eventId]);
-            $evtPartType = $stmtEv->fetchColumn() ?: 'club';
-        } catch (\Exception $e) {
-            $evtPartType = 'club';
-        }
+            $stmtFsIds = $db->prepare("SELECT DISTINCT skater_id FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND status IN ('FS 1', 'FS')");
+            $stmtFsIds->execute([$eventId, $classId]);
+            $fsSkaterIds = array_fill_keys(array_map('intval', $stmtFsIds->fetchAll(PDO::FETCH_COLUMN)), true);
+        } catch (\Throwable $e) {}
 
         $heatsByRound = [
             'Kualifikasi' => [],
@@ -984,6 +985,7 @@ class RollPelotonController extends Controller {
                 $ent['bib_number'] = $resolvedBib;
             }
             $ent['distance_name'] = $distNameForDetail;
+            $ent['has_fs'] = !empty($fsSkaterIds[(int)$ent['skater_id']]);
             $allPaidEntries[] = $ent;
 
             if (empty($ent['heat_name'])) {
@@ -1015,6 +1017,7 @@ class RollPelotonController extends Controller {
         $unseeded = array_values($unseeded);
 
         return $this->view('roll/admin/pelotons/detail', [
+            'event' => $event,
             'classData' => $classData,
             'classId' => $classId,
             'heatsByRound' => $heatsByRound,
