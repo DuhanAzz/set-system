@@ -780,6 +780,16 @@ class RollExportController extends Controller {
 
                 if (empty($roundResults)) continue;
 
+                if ($isRelay) {
+                    $roundResults = \App\Helpers\RollTeamHelper::attachMissingTeamMembersToResultRows(
+                        $db,
+                        (int)$eventId,
+                        (int)$classInfo['id'],
+                        $roundResults,
+                        (string)($classInfo['distance_name'] ?? '')
+                    );
+                }
+
                 $stmtCheckFSBook = $db->prepare("SELECT COUNT(*) FROM roll_event_results WHERE event_id = ? AND race_class_id = ? AND skater_id = ? AND status IN ('FS 1', 'FS')");
                 foreach ($roundResults as &$rr) {
                     $rr['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($rr, $partType);

@@ -352,7 +352,7 @@ class HomeController extends Controller {
         $results = [];
         try {
             $stmtResults = $db->prepare("
-                SELECT p.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                SELECT p.skater_id, e.id as entry_id, e.created_at, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                        e.bib_number, e.team_name, e.team_group_id, e.team_role,
                        s.skater_name, s.gender, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                        c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name,
@@ -370,7 +370,7 @@ class HomeController extends Controller {
             $results = $stmtResults->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Exception $e) {
             $stmtResults = $db->prepare("
-                SELECT p.skater_id, s.club_id as club_id,
+                SELECT p.skater_id, e.id as entry_id, e.created_at, s.club_id as club_id,
                        e.bib_number, e.team_name, s.skater_name, s.gender, '' as asal_sekolah, '' as kota_kabupaten, '' as provinsi,
                        c.city_province as club_city, '' as club_province, c.city_province as city, c.club_name,
                        p.heat_name, p.start_grid,
@@ -397,6 +397,16 @@ class HomeController extends Controller {
             $isRaceBook,
             $isPerHeat
         );
+
+        if ($isRelay) {
+            $results = \App\Helpers\RollTeamHelper::attachMissingTeamMembersToResultRows(
+                $db,
+                (int)$eventId,
+                (int)$classId,
+                $results,
+                (string)($classInfo['distance_name'] ?? '')
+            );
+        }
 
         $evtPartType = $event['participation_type'] ?? 'club';
         foreach ($results as &$resItem) {

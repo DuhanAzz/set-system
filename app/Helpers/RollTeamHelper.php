@@ -463,6 +463,104 @@ class RollTeamHelper {
     }
 
     /**
+     * Lengkapi anggota tim beregu (mis. cadangan atau susulan dari manual_add) yang tercatat di roll_entries
+     * untuk tim yang sudah tampil di $results babak ini agar deteksi Mix Club & daftar anggota selalu identik
+     * dengan /roll/admin/entries/manual_add dan Race Book printFull.
+     */
+    public static function attachMissingTeamMembersToResultRows(
+        \PDO $db,
+        int $eventId,
+        int $classId,
+        array $results,
+        string $distanceName = '',
+        ?array $quotas = null
+    ): array {
+        if (!$db || $eventId <= 0 || $classId <= 0 || empty($results)) {
+            return $results;
+        }
+        $quotas = $quotas ?? self::getEventQuotas($db, $eventId);
+
+        $classEntries = self::fetchAllWithCollateFallback($db, static function (bool $useCollate): string {
+            $paidSql = self::paidEntrySqlParts('e', 's', $useCollate);
+            return "
+                SELECT e.id as entry_id, e.race_class_id, e.skater_id,
+                       COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                       e.bib_number, e.team_name, e.team_group_id, e.team_role, e.created_at,
+                       s.skater_name, s.gender, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
+                       c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name
+                FROM roll_entries e
+                JOIN roll_skaters s ON e.skater_id = s.id
+                LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
+                {$paidSql['joins']}
+                WHERE e.event_id = ? AND e.race_class_id = ? AND {$paidSql['where']}
+                ORDER BY e.id ASC
+            ";
+        }, [$eventId, $classId]);
+
+        if (empty($classEntries)) {
+            return $results;
+        }
+
+        if ($distanceName !== '') {
+            foreach ($classEntries as &$ce) {
+                $ce['distance_name'] = $distanceName;
+            }
+            unset($ce);
+        }
+
+        $presentBySkater = [];
+        foreach ($results as $r) {
+            $sid = (int)($r['skater_id'] ?? 0);
+            if ($sid > 0 && !isset($presentBySkater[$sid])) {
+                $presentBySkater[$sid] = $r;
+            }
+        }
+
+        foreach (self::groupEntriesByTeam($classEntries, $quotas) as $tg) {
+            $anchor = null;
+            foreach ($tg['members'] as $tm) {
+                $sid = (int)($tm['skater_id'] ?? 0);
+                if ($sid > 0 && isset($presentBySkater[$sid])) {
+                    $anchor = $presentBySkater[$sid];
+                    break;
+                }
+            }
+            if ($anchor === null) {
+                continue;
+            }
+
+            foreach ($tg['members'] as $tm) {
+                $sid = (int)($tm['skater_id'] ?? 0);
+                if ($sid <= 0 || isset($presentBySkater[$sid])) {
+                    continue;
+                }
+                $newRow = $anchor;
+                $newRow['skater_id']     = $sid;
+                $newRow['entry_id']      = $tm['entry_id'] ?? ($anchor['entry_id'] ?? null);
+                $newRow['club_id']       = (int)($tm['club_id'] ?? 0);
+                $newRow['bib_number']    = $tm['bib_number'] ?? '';
+                $newRow['team_name']     = $tm['team_name'] ?? ($anchor['team_name'] ?? null);
+                $newRow['team_group_id'] = $tm['team_group_id'] ?? ($anchor['team_group_id'] ?? null);
+                $newRow['team_role']     = $tm['team_role'] ?? null;
+                $newRow['created_at']    = $tm['created_at'] ?? ($anchor['created_at'] ?? null);
+                $newRow['skater_name']   = $tm['skater_name'] ?? '-';
+                $newRow['gender']        = $tm['gender'] ?? ($anchor['gender'] ?? '');
+                $newRow['asal_sekolah']  = $tm['asal_sekolah'] ?? '';
+                $newRow['kota_kabupaten']= $tm['kota_kabupaten'] ?? '';
+                $newRow['provinsi']      = $tm['provinsi'] ?? '';
+                $newRow['club_city']     = $tm['club_city'] ?? '';
+                $newRow['club_province'] = $tm['club_province'] ?? '';
+                $newRow['city']          = $tm['city'] ?? '';
+                $newRow['club_name']     = $tm['club_name'] ?? '';
+                $results[] = $newRow;
+                $presentBySkater[$sid] = $newRow;
+            }
+        }
+
+        return $results;
+    }
+
+    /**
      * Kumpulkan nomor BIB resmi yang sudah dimiliki atlet di event ini (per skater_id dan per nama ternormalisasi)
      * agar entri lain milik atlet yang sama (mis. nomor Relay) tidak tampil kosong ('-') sebelum generate ulang BIB.
      */

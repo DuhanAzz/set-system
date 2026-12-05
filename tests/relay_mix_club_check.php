@@ -128,4 +128,37 @@ $check(
     'Admin publish view provides Jadi 1 / Pisah Mix buttons for team classes'
 );
 
+// 9. attachMissingTeamMembersToResultRows catches 4th reserve member from another club omitted from roll_pelotons
+$pdoRes = new PDO('sqlite::memory:');
+$pdoRes->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$pdoRes->exec("CREATE TABLE roll_events (id INTEGER, team_pair_inti INTEGER, team_pair_cadangan INTEGER, team_ttt_inti INTEGER, team_ttt_cadangan INTEGER, team_relay_inti INTEGER, team_relay_cadangan INTEGER)");
+$pdoRes->exec("CREATE TABLE roll_clubs (id INTEGER, club_name TEXT, province TEXT, city_province TEXT)");
+$pdoRes->exec("CREATE TABLE roll_skaters (id INTEGER, club_id INTEGER, skater_name TEXT, gender TEXT, asal_sekolah TEXT, kota_kabupaten TEXT, provinsi TEXT)");
+$pdoRes->exec("CREATE TABLE roll_entries (id INTEGER, event_id INTEGER, race_class_id INTEGER, skater_id INTEGER, club_id INTEGER, bib_number TEXT, team_name TEXT, team_group_id TEXT, team_role TEXT, is_manual INTEGER, manual_invoice_code TEXT, created_at TEXT)");
+$pdoRes->exec("CREATE TABLE roll_payments (id INTEGER, event_id INTEGER, club_id INTEGER, status TEXT)");
+$pdoRes->exec("CREATE TABLE roll_manual_payments (id INTEGER, event_id INTEGER, invoice_code TEXT, status TEXT)");
+$pdoRes->exec("INSERT INTO roll_events VALUES (5, 2, 0, 3, 1, 3, 1)");
+$pdoRes->exec("INSERT INTO roll_clubs VALUES (10, 'BISC', '', ''), (20, 'KLUB LUAR', '', '')");
+$pdoRes->exec("INSERT INTO roll_skaters VALUES (1,10,'Inti 1','P','','',''), (2,10,'Inti 2','P','','',''), (3,10,'Inti 3','P','','',''), (4,20,'Cadangan Mix','P','','','')");
+$pdoRes->exec("INSERT INTO roll_entries VALUES
+    (1,5,464,1,10,'1022','BISC','tg_bisc','inti',1,NULL,'2026-12-01'),
+    (2,5,464,2,10,'1025','BISC','tg_bisc','inti',1,NULL,'2026-12-01'),
+    (3,5,464,3,10,'1034','BISC','tg_bisc','inti',1,NULL,'2026-12-01'),
+    (4,5,464,4,10,'999','BISC','tg_bisc','cadangan',1,NULL,'2026-12-01')");
+$pelotonOnly3 = [
+    ['skater_id' => 1, 'entry_id' => 1, 'club_id' => 10, 'club_name' => 'BISC', 'bib_number' => '1022', 'team_name' => 'BISC', 'team_group_id' => 'tg_bisc', 'team_role' => 'inti', 'skater_name' => 'Inti 1', 'heat_name' => 'Heat 1', 'round' => 'Final', 'time' => '04.36.570', 'status' => 'OK'],
+    ['skater_id' => 2, 'entry_id' => 2, 'club_id' => 10, 'club_name' => 'BISC', 'bib_number' => '1025', 'team_name' => 'BISC', 'team_group_id' => 'tg_bisc', 'team_role' => 'inti', 'skater_name' => 'Inti 2', 'heat_name' => 'Heat 1', 'round' => 'Final', 'time' => '04.36.570', 'status' => 'OK'],
+    ['skater_id' => 3, 'entry_id' => 3, 'club_id' => 10, 'club_name' => 'BISC', 'bib_number' => '1034', 'team_name' => 'BISC', 'team_group_id' => 'tg_bisc', 'team_role' => 'inti', 'skater_name' => 'Inti 3', 'heat_name' => 'Heat 1', 'round' => 'Final', 'time' => '04.36.570', 'status' => 'OK'],
+];
+$hydratedWithReserve = RollTeamHelper::attachMissingTeamMembersToResultRows($pdoRes, 5, 464, $pelotonOnly3, 'Relay 1800m');
+$groupedWithReserve = RollTeamHelper::groupResultRowsForDisplay($hydratedWithReserve, true, null, 'Relay 1800m');
+$splitAfterReserve = RollTeamHelper::partitionMixAndPureTeams($groupedWithReserve);
+$check(
+    count($splitAfterReserve['pure']) === 0
+    && count($splitAfterReserve['mix']) === 1
+    && count($splitAfterReserve['mix'][0]['members']) === 4
+    && $splitAfterReserve['mix'][0]['club_names'] === ['BISC', 'KLUB LUAR'],
+    'Missing reserve from another club in roll_entries is attached so team splits into MIX instead of Murni'
+);
+
 echo "ALL {$passed} RELAY MIX CLUB CHECKS PASSED\n";
