@@ -117,8 +117,8 @@ if ($startTs && $endTs) {
 
     .heat-title { font-size: 9pt; font-weight: 900; text-transform: uppercase; margin-bottom: 2px; margin-top: 6px; border-bottom: 1px dashed #000; padding-bottom: 2px; }
     .rb-table { table-layout: fixed; width: 100%; border-collapse: collapse; font-size: 10pt; margin-bottom: 3mm; margin-top: 1mm; border: 1px solid #000; }
-    .rb-table th { border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-transform: uppercase; color: #000; }
-    .rb-table td { border: 1px solid #000; padding: 4px; vertical-align: middle; color: #000; font-size: 10pt; }
+    .rb-table th { border: 1px solid #000; padding: 4px; background: #f0f0f0; font-weight: bold; font-size: 9pt; text-transform: uppercase; color: #000; overflow-wrap: break-word; }
+    .rb-table td { border: 1px solid #000; padding: 4px; vertical-align: middle; color: #000; font-size: 10pt; overflow-wrap: break-word; }
     .badge-cadangan { display: inline-block; margin-left: 5px; padding: 1px 4px; font-size: 6.5pt; font-weight: 900; text-transform: uppercase; background-color: #fef3c7; color: #92400e; border: 1px solid #d97706; border-radius: 2px; vertical-align: middle; }
     .row-cadangan { background-color: #fffbeb; }
 
@@ -127,17 +127,38 @@ if ($startTs && $endTs) {
     .footer-spacer { display: none; }
 
     @media print {
-        @page { margin: 0; size: A4; }
-        body { background: white !important; margin: 0 !important; padding: 0 !important; }
-        .print-hidden, aside, header, nav { display: none !important; }
-        .racebook-sheet {
+        @page { margin: 0; size: A4 portrait; }
+        html, body {
+            background: white !important;
             margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+            min-height: 0 !important;
+            height: auto !important;
+        }
+        body > *:not(#main-wrapper) { display: none !important; }
+        .print-hidden, .no-print, aside, header, nav, #logo-sidebar, #globalConfirmModal { display: none !important; }
+        #main-wrapper {
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            min-height: 0 !important;
+            height: auto !important;
+            background: white !important;
+            display: block !important;
+        }
+        .racebook-sheet {
+            box-sizing: border-box !important;
+            margin: 0 auto !important;
             box-shadow: none !important;
             border: none !important;
             display: block !important;
-            width: 100% !important;
-            max-width: 210mm !important;
-            min-height: 297mm !important;
+            width: 210mm !important;
+            max-width: 100% !important;
+            min-height: 0 !important;
+            height: auto !important;
+            overflow: visible !important;
             padding: 8mm 8mm 5mm 8mm !important;
         }
         .sponsor-footer { position: fixed; bottom: 0; left: 8mm; right: 8mm; width: auto; background: white; margin-top: 0; padding-bottom: 5mm; z-index: 1000; }
