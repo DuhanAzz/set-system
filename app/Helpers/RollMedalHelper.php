@@ -891,6 +891,7 @@ class RollMedalHelper {
         $isContingentMode = ($rules['count_mode'] === 'contingent');
         $unitLabel = $isContingentMode ? 'kontingen' : 'peserta';
         $tallies = ['Speed' => [], 'Standart' => []];
+        $blockedByEntity = ['Speed' => [], 'Standart' => []];
         $classAudit = [];
         $classReview = [];
         $mixExclusions = [];
@@ -958,7 +959,7 @@ class RollMedalHelper {
             );
 
             $note = self::formatEligibilityNote($allowedRanks, $effectiveCount, $unitLabel, $rules);
-            $classReview[] = [
+            $reviewEntry = [
                 'race_class_id'        => $classId,
                 'label'                => $classLabel,
                 'category'             => $category,
@@ -977,6 +978,10 @@ class RollMedalHelper {
                 'note_contingent'      => self::formatEligibilityNote($allowedContingent, $contingentCount, 'kontingen', $contingentRule),
                 'differs_by_mode'      => ($allowedParticipant !== $allowedContingent),
                 'note'                 => $note,
+                'calc_status'          => 'Belum Ada Hasil',
+                'podium_1'             => '-',
+                'podium_2'             => '-',
+                'podium_3'             => '-',
             ];
 
             if (!empty($rules['min_rule_enabled']) && $effectiveCount > 0 && $effectiveCount < $rules['min_bronze']) {
@@ -994,32 +999,32 @@ class RollMedalHelper {
                 ];
             }
 
-            if (empty($allowedRanks)) {
-                continue;
-            }
-
             // Pilih babak penentu: 'Final' jika ada, atau babak tertinggi yang punya hasil
             $roundsMap = $resultsByClass[$classId] ?? [];
-            if (empty($roundsMap)) continue;
-
-            if (isset($roundsMap['Final'])) {
-                $targetRound = 'Final';
-            } else {
-                $roundNames = array_keys($roundsMap);
-                usort($roundNames, function ($a, $b) {
-                    $oa = self::$ROUND_ORDER[$a] ?? 5;
-                    $ob = self::$ROUND_ORDER[$b] ?? 5;
-                    return $oa <=> $ob;
-                });
-                $targetRound = end($roundNames);
+            $validRows = [];
+            if (!empty($roundsMap)) {
+                if (isset($roundsMap['Final'])) {
+                    $targetRound = 'Final';
+                } else {
+                    $roundNames = array_keys($roundsMap);
+                    usort($roundNames, function ($a, $b) {
+                        $oa = self::$ROUND_ORDER[$a] ?? 5;
+                        $ob = self::$ROUND_ORDER[$b] ?? 5;
+                        return $oa <=> $ob;
+                    });
+                    $targetRound = end($roundNames);
+                }
+                $rawRows = $roundsMap[$targetRound] ?? [];
+                $validRows = array_values(array_filter($rawRows, fn($r) => self::isOkStatus($r['status'] ?? 'OK')));
             }
 
-            $rawRows = $roundsMap[$targetRound] ?? [];
-            if (empty($rawRows)) continue;
-
-            // Filter hanya status finish sah
-            $validRows = array_values(array_filter($rawRows, fn($r) => self::isOkStatus($r['status'] ?? 'OK')));
-            if (empty($validRows)) continue;
+            if (empty($validRows)) {
+                if (empty($allowedRanks)) {
+                    $reviewEntry['calc_status'] = 'Gagal Aturan THB';
+                }
+                $classReview[] = $reviewEntry;
+                continue;
+            }
 
             // Untuk nomor beregu, agregasikan 1 baris per unit tim di heat tersebut agar 1 tim = 1 medali
             if ($isTeam) {
@@ -1039,53 +1044,118 @@ class RollMedalHelper {
 
             // Urutkan peringkat global lintas heat (menghormati SF(RR) / penyesuaian rank)
             $contenders = self::sortContendersForMedal($contenders, $distName);
+            $countedRanksInClass = [];
+            $blockedRanksInClass = [];
 
             foreach ($contenders as $idx => $winner) {
                 $globalRank = $idx + 1;
                 if ($globalRank > 3) break;
-                if (!in_array($globalRank, $allowedRanks, true)) continue;
+
+                $entity = self::resolveEntity($winner, $groupBy);
+                $eKey = $entity['key'];
+                $winnerDisplay = $isTeam
+                    ? (trim((string)($winner['team_name'] ?? '')) ?: $entity['name'])
+                    : (trim((string)($winner['skater_name'] ?? '')) !== '' ? trim((string)$winner['skater_name']) . ' (' . $entity['name'] . ')' : $entity['name']);
+                $medalWord = $globalRank === 1 ? 'Emas' : ($globalRank === 2 ? 'Perak' : 'Perunggu');
+
+                $isRankAllowed = in_array($globalRank, $allowedRanks, true);
+                if (!$isRankAllowed) {
+                    $needMin = $globalRank === 1 ? $rules['min_gold'] : ($globalRank === 2 ? $rules['min_silver'] : $rules['min_bronze']);
+                    $failReason = $effectiveCount === 0
+                        ? 'Belum ada startlist'
+                        : "THB {$medalWord}: {$effectiveCount} {$unitLabel} < min {$needMin}";
+                    $reviewEntry['podium_' . $globalRank] = $winnerDisplay . ' [GAGAL: ' . $failReason . ']';
+                    $blockedRanksInClass[] = $globalRank;
+                    $blockedByEntity[$category][$eKey]['entity_name'] = $entity['name'];
+                    $blockedByEntity[$category][$eKey]['events'][] = "{$classLabel} [{$medalWord}] ({$failReason})";
+                    continue;
+                }
 
                 // Cek Relay Mix Club (hanya untuk nomor beregu jika aturan aktif)
                 if ($isTeam && !empty($rules['exclude_mix_club'])) {
                     $tKey = $winner['_team_key'] ?? self::buildTeamKey($winner['team_name'] ?? '', $winner['club_id'] ?? 0, $winner['bib_number'] ?? '', $winner['skater_id'] ?? 0, $winner['team_group_id'] ?? null);
                     $teamClubIds = $teamClubsByClass[$classId][$tKey] ?? [];
                     if (count($teamClubIds) > 1) {
+                        $teamLabel = trim((string)($winner['team_name'] ?? '')) ?: $tKey;
                         $mixExclusions[] = [
                             'race_class_id' => $classId,
                             'label'         => $classLabel,
-                            'team_name'     => trim((string)($winner['team_name'] ?? '')) ?: $tKey,
+                            'team_name'     => $teamLabel,
                             'rank'          => $globalRank,
                             'club_count'    => count($teamClubIds),
                         ];
+                        $failReason = 'Mix Club (' . count($teamClubIds) . ' klub)';
+                        $reviewEntry['podium_' . $globalRank] = $winnerDisplay . ' [GAGAL: ' . $failReason . ']';
+                        $blockedRanksInClass[] = $globalRank;
+                        $blockedByEntity[$category][$eKey]['entity_name'] = $entity['name'];
+                        $blockedByEntity[$category][$eKey]['events'][] = "{$classLabel} [{$medalWord}] ({$failReason})";
                         continue; // Tim Mix Club tidak masuk poin Juara Umum Klub
                     }
                 }
 
-                $entity = self::resolveEntity($winner, $groupBy);
-                $eKey = $entity['key'];
                 if (!isset($tallies[$category][$eKey])) {
                     $tallies[$category][$eKey] = [
-                        'entity_name' => $entity['name'],
-                        'club_name'   => $entity['name'],
-                        'region_name' => $entity['region'],
-                        'gold'        => 0,
-                        'silver'      => 0,
-                        'bronze'      => 0,
-                        'total'       => 0,
-                        'rank'        => 0,
+                        'entity_name'   => $entity['name'],
+                        'club_name'     => $entity['name'],
+                        'region_name'   => $entity['region'],
+                        'gold'          => 0,
+                        'silver'        => 0,
+                        'bronze'        => 0,
+                        'total'         => 0,
+                        'rank'          => 0,
+                        'gold_events'   => [],
+                        'silver_events' => [],
+                        'bronze_events' => [],
+                        'blocked_events'=> [],
                     ];
                 }
 
-                if ($globalRank === 1) $tallies[$category][$eKey]['gold']++;
-                elseif ($globalRank === 2) $tallies[$category][$eKey]['silver']++;
-                elseif ($globalRank === 3) $tallies[$category][$eKey]['bronze']++;
+                if ($globalRank === 1) {
+                    $tallies[$category][$eKey]['gold']++;
+                    $tallies[$category][$eKey]['gold_events'][] = $classLabel;
+                } elseif ($globalRank === 2) {
+                    $tallies[$category][$eKey]['silver']++;
+                    $tallies[$category][$eKey]['silver_events'][] = $classLabel;
+                } elseif ($globalRank === 3) {
+                    $tallies[$category][$eKey]['bronze']++;
+                    $tallies[$category][$eKey]['bronze_events'][] = $classLabel;
+                }
+                $countedRanksInClass[] = $globalRank;
+                $reviewEntry['podium_' . $globalRank] = $winnerDisplay . ' [TERHITUNG]';
             }
+
+            $totalPodiums = min(3, count($contenders));
+            if (empty($countedRanksInClass)) {
+                $reviewEntry['calc_status'] = 'Gagal Aturan THB';
+            } elseif (count($countedRanksInClass) < $totalPodiums || !empty($blockedRanksInClass)) {
+                $reviewEntry['calc_status'] = 'Dihitung Sebagian';
+            } else {
+                $reviewEntry['calc_status'] = 'Dihitung Penuh';
+            }
+            $classReview[] = $reviewEntry;
         }
 
         // Sort & beri rank kompetisi standar (1, 1, 3, ...)
         $standings = [];
         $champions = [];
+        $blockedOnly = ['Speed' => [], 'Standart' => []];
         foreach (['Speed', 'Standart'] as $cat) {
+            foreach ($tallies[$cat] as $eKey => &$tallyRow) {
+                $tallyRow['blocked_events'] = $blockedByEntity[$cat][$eKey]['events'] ?? [];
+            }
+            unset($tallyRow);
+
+            foreach ($blockedByEntity[$cat] as $eKey => $bInfo) {
+                if (!isset($tallies[$cat][$eKey])) {
+                    $blockedOnly[$cat][] = [
+                        'entity_name'    => $bInfo['entity_name'],
+                        'club_name'      => $bInfo['entity_name'],
+                        'blocked_events' => $bInfo['events'],
+                    ];
+                }
+            }
+            usort($blockedOnly[$cat], fn($a, $b) => strcasecmp($a['entity_name'], $b['entity_name']));
+
             $rows = array_values($tallies[$cat]);
             foreach ($rows as &$r) {
                 $r['total'] = $r['gold'] + $r['silver'] + $r['bronze'];
@@ -1118,6 +1188,7 @@ class RollMedalHelper {
         return [
             'standings'      => $standings,
             'champions'      => $champions,
+            'blocked_only'   => $blockedOnly,
             'class_audit'    => $classAudit,
             'class_review'   => $classReview,
             'mix_exclusions' => $mixExclusions,
@@ -1947,17 +2018,18 @@ class RollMedalHelper {
         $eventName = trim((string)($eventInfo['event_name'] ?? 'Event'));
         $thbText = self::formatThbSummaryText($calc['thb_rules'] ?? []);
         $standings = $calc['standings'] ?? [];
+        $blockedOnly = $calc['blocked_only'] ?? [];
 
         $tallyRows = [
-            '   <Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="sTitle"><Data ss:Type="String">KLASEMEN JUARA UMUM MEDALI - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n",
-            '   <Row ss:Height="18"><Cell ss:MergeAcross="5" ss:StyleID="sSub"><Data ss:Type="String">Pengelompokan: ' . $esc($labelTitle) . ' | ' . $esc($thbText) . '</Data></Cell></Row>' . "\n",
+            '   <Row ss:Height="24"><Cell ss:MergeAcross="9" ss:StyleID="sTitle"><Data ss:Type="String">KLASEMEN JUARA UMUM MEDALI - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n",
+            '   <Row ss:Height="18"><Cell ss:MergeAcross="9" ss:StyleID="sSub"><Data ss:Type="String">Pengelompokan: ' . $esc($labelTitle) . ' | ' . $esc($thbText) . '</Data></Cell></Row>' . "\n",
         ];
 
         foreach (['Speed' => 'KATEGORI SPEED', 'Standart' => 'KATEGORI STANDARD'] as $catKey => $catTitle) {
             $tallyRows[] = '   <Row ss:Height="12"></Row>' . "\n";
-            $tallyRows[] = '   <Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="sSection"><Data ss:Type="String">' . $esc($catTitle) . '</Data></Cell></Row>' . "\n";
+            $tallyRows[] = '   <Row ss:Height="22"><Cell ss:MergeAcross="9" ss:StyleID="sSection"><Data ss:Type="String">' . $esc($catTitle) . '</Data></Cell></Row>' . "\n";
             $hdr = '   <Row ss:Height="24">' . "\n";
-            foreach (['RANK', $labelTitle, 'EMAS', 'PERAK', 'PERUNGGU', 'TOTAL'] as $h) {
+            foreach (['RANK', $labelTitle, 'EMAS', 'PERAK', 'PERUNGGU', 'TOTAL', 'RINCIAN NOMOR EMAS', 'RINCIAN NOMOR PERAK', 'RINCIAN NOMOR PERUNGGU', 'NOMOR GUGUR ATURAN (0 POIN)'] as $h) {
                 $hdr .= self::xmlCell($h, false, 'sHeader');
             }
             $tallyRows[] = $hdr . '   </Row>' . "\n";
@@ -1965,7 +2037,7 @@ class RollMedalHelper {
             $catRows = $standings[$catKey] ?? [];
             $totG = 0; $totS = 0; $totB = 0; $totAll = 0;
             if (empty($catRows)) {
-                $tallyRows[] = '   <Row ss:Height="20"><Cell ss:MergeAcross="5" ss:StyleID="sCell"><Data ss:Type="String">Belum ada perolehan medali untuk kategori ini.</Data></Cell></Row>' . "\n";
+                $tallyRows[] = '   <Row ss:Height="20"><Cell ss:MergeAcross="9" ss:StyleID="sCell"><Data ss:Type="String">Belum ada perolehan medali untuk kategori ini.</Data></Cell></Row>' . "\n";
             } else {
                 foreach ($catRows as $r) {
                     $g = (int)($r['gold'] ?? 0);
@@ -1973,13 +2045,17 @@ class RollMedalHelper {
                     $b = (int)($r['bronze'] ?? 0);
                     $t = $g + $s + $b;
                     $totG += $g; $totS += $s; $totB += $b; $totAll += $t;
-                    $tallyRows[] = '   <Row ss:Height="20">' . "\n"
+                    $tallyRows[] = '   <Row ss:Height="22">' . "\n"
                         . self::xmlCell((int)($r['rank'] ?? 0), true)
                         . self::xmlCell($r['club_name'] ?? ($r['entity_name'] ?? '-'))
                         . self::xmlCell($g, true)
                         . self::xmlCell($s, true)
                         . self::xmlCell($b, true)
                         . self::xmlCell($t, true)
+                        . self::xmlCell(implode(', ', $r['gold_events'] ?? []))
+                        . self::xmlCell(implode(', ', $r['silver_events'] ?? []))
+                        . self::xmlCell(implode(', ', $r['bronze_events'] ?? []))
+                        . self::xmlCell(implode(', ', $r['blocked_events'] ?? []))
                         . '   </Row>' . "\n";
                 }
                 $tallyRows[] = '   <Row ss:Height="22">' . "\n"
@@ -1989,36 +2065,61 @@ class RollMedalHelper {
                     . self::xmlCell($totS, true, 'sTotal')
                     . self::xmlCell($totB, true, 'sTotal')
                     . self::xmlCell($totAll, true, 'sTotal')
+                    . self::xmlCell('', false, 'sTotal')
+                    . self::xmlCell('', false, 'sTotal')
+                    . self::xmlCell('', false, 'sTotal')
+                    . self::xmlCell('', false, 'sTotal')
                     . '   </Row>' . "\n";
+            }
+
+            if (!empty($blockedOnly[$catKey])) {
+                $tallyRows[] = '   <Row ss:Height="20"><Cell ss:MergeAcross="9" ss:StyleID="sSub"><Data ss:Type="String">Klub / Tim dengan Podium Gugur Aturan Saja (0 Poin Resmi):</Data></Cell></Row>' . "\n";
+                foreach ($blockedOnly[$catKey] as $bo) {
+                    $tallyRows[] = '   <Row ss:Height="20">' . "\n"
+                        . self::xmlCell('-')
+                        . self::xmlCell($bo['club_name'] ?? ($bo['entity_name'] ?? '-'))
+                        . self::xmlCell(0, true)
+                        . self::xmlCell(0, true)
+                        . self::xmlCell(0, true)
+                        . self::xmlCell(0, true)
+                        . self::xmlCell('')
+                        . self::xmlCell('')
+                        . self::xmlCell('')
+                        . self::xmlCell(implode(', ', $bo['blocked_events'] ?? []))
+                        . '   </Row>' . "\n";
+                }
             }
         }
 
         $auditRows = [
-            '   <Row ss:Height="24"><Cell ss:MergeAcross="5" ss:StyleID="sTitle"><Data ss:Type="String">AUDIT ATURAN THB &amp; PENGECUALIAN MIX CLUB - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n",
-            '   <Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="sSection"><Data ss:Type="String">STATUS PER NOMOR LOMBA</Data></Cell></Row>' . "\n",
+            '   <Row ss:Height="24"><Cell ss:MergeAcross="8" ss:StyleID="sTitle"><Data ss:Type="String">AUDIT ATURAN THB &amp; STATUS PER NOMOR LOMBA - ' . $esc($eventName) . '</Data></Cell></Row>' . "\n",
+            '   <Row ss:Height="22"><Cell ss:MergeAcross="8" ss:StyleID="sSection"><Data ss:Type="String">STATUS KELAYAKAN &amp; RINCIAN PODIUM PER NOMOR</Data></Cell></Row>' . "\n",
         ];
         $hdrAudit = '   <Row ss:Height="24">' . "\n";
-        foreach (['Nomor Lomba', 'Kategori', 'Peserta', 'Kontingen', 'Status Mode Aktif', 'Rincian Kontingen'] as $h) {
+        foreach (['Nomor Lomba', 'Kategori', 'Peserta', 'Kontingen', 'Status', 'Keterangan Aturan', 'Podium 1 (Emas)', 'Podium 2 (Perak)', 'Podium 3 (Perunggu)'] as $h) {
             $hdrAudit .= self::xmlCell($h, false, 'sHeader');
         }
         $auditRows[] = $hdrAudit . '   </Row>' . "\n";
         foreach (($calc['class_review'] ?? []) as $cr) {
-            $auditRows[] = '   <Row ss:Height="20">' . "\n"
+            $auditRows[] = '   <Row ss:Height="22">' . "\n"
                 . self::xmlCell($cr['label'] ?? '')
                 . self::xmlCell($cr['category'] ?? '')
                 . self::xmlCell((int)($cr['participants_count'] ?? 0), true)
                 . self::xmlCell((int)($cr['contingents_count'] ?? 0), true)
+                . self::xmlCell($cr['calc_status'] ?? '-')
                 . self::xmlCell($cr['note'] ?? '')
-                . self::xmlCell($cr['contingent_summary'] ?? '-')
+                . self::xmlCell($cr['podium_1'] ?? '-')
+                . self::xmlCell($cr['podium_2'] ?? '-')
+                . self::xmlCell($cr['podium_3'] ?? '-')
                 . '   </Row>' . "\n";
         }
 
         $mixList = $calc['mix_exclusions'] ?? [];
         if (!empty($mixList)) {
             $auditRows[] = '   <Row ss:Height="12"></Row>' . "\n";
-            $auditRows[] = '   <Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="sSection"><Data ss:Type="String">RELAY MIX CLUB DIKECUALIKAN DARI POIN KLUB</Data></Cell></Row>' . "\n";
+            $auditRows[] = '   <Row ss:Height="22"><Cell ss:MergeAcross="8" ss:StyleID="sSection"><Data ss:Type="String">RELAY MIX CLUB DIKECUALIKAN DARI POIN KLUB</Data></Cell></Row>' . "\n";
             $hdrMix = '   <Row ss:Height="24">' . "\n";
-            foreach (['Nomor Lomba', 'Nama Tim', 'Rank Podium', 'Jumlah Klub', 'Status', 'Keterangan'] as $h) {
+            foreach (['Nomor Lomba', 'Nama Tim', 'Rank Podium', 'Jumlah Klub', 'Status', 'Keterangan', '', '', ''] as $h) {
                 $hdrMix .= self::xmlCell($h, false, 'sHeader');
             }
             $auditRows[] = $hdrMix . '   </Row>' . "\n";
@@ -2030,13 +2131,16 @@ class RollMedalHelper {
                     . self::xmlCell((int)($mx['club_count'] ?? 0), true)
                     . self::xmlCell('Dikecualikan')
                     . self::xmlCell('Gabungan >1 klub tidak dihitung ke Juara Umum Klub')
+                    . self::xmlCell('')
+                    . self::xmlCell('')
+                    . self::xmlCell('')
                     . '   </Row>' . "\n";
             }
         }
 
         return self::buildExcelWorkbookXml([
-            ['name' => 'Juara Umum', 'widths' => [50, 260, 65, 65, 75, 70], 'blocks' => $tallyRows],
-            ['name' => 'Audit THB & Mix', 'widths' => [230, 80, 65, 75, 190, 260], 'blocks' => $auditRows],
+            ['name' => 'Juara Umum', 'widths' => [45, 190, 50, 50, 60, 50, 210, 210, 210, 230], 'blocks' => $tallyRows],
+            ['name' => 'Audit THB & Mix', 'widths' => [210, 70, 55, 65, 115, 190, 180, 180, 180], 'blocks' => $auditRows],
         ]);
     }
 

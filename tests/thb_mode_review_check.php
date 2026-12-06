@@ -173,9 +173,22 @@ $tallyXlsXml = RollMedalHelper::renderMedalTallyExcelXml($review['active'], ['ev
 $check(
     strpos($tallyXlsXml, '<Worksheet ss:Name="Juara Umum">') !== false
     && strpos($tallyXlsXml, '<Worksheet ss:Name="Audit THB &amp; Mix">') !== false
+    && strpos($tallyXlsXml, 'RINCIAN NOMOR EMAS') !== false
+    && strpos($tallyXlsXml, 'NOMOR GUGUR ATURAN (0 POIN)') !== false
+    && strpos($tallyXlsXml, 'Podium 1 (Emas)') !== false
     && strpos($tallyXlsXml, 'TOTAL KESELURUHAN') !== false
     && @simplexml_load_string($tallyXlsXml) !== false,
-    'renderMedalTallyExcelXml exports valid SpreadsheetML XML with Juara Umum & Audit THB & Mix worksheets'
+    'renderMedalTallyExcelXml exports valid SpreadsheetML XML with gold/silver/bronze breakdown and pass/fail status'
+);
+
+// Contingent mode triggers blocked-only clubs & failed class checks in XLS breakdown
+$contTallyXls = RollMedalHelper::renderMedalTallyExcelXml($review['modes']['contingent'], ['event_name' => 'Kejuaraan Uji'], 'NAMA KLUB / TIM');
+$check(
+    strpos($contTallyXls, 'Gagal Aturan THB') !== false
+    && strpos($contTallyXls, 'Dihitung Sebagian') !== false
+    && strpos($contTallyXls, '[GAGAL:') !== false
+    && @simplexml_load_string($contTallyXls) !== false,
+    'renderMedalTallyExcelXml highlights failed THB classes and blocked podium slots clearly'
 );
 
 echo "ALL {$passed} THB MODE & REVIEW CHECKS PASSED\n";
