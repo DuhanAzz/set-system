@@ -592,6 +592,7 @@ class RollResultController extends Controller {
                             'result_mode' => '',
                             'show_racebook' => 0,
                             'mix_mode' => 'combined',
+                            'pemula_view' => 'podium',
                         ];
                     }
                     
@@ -601,6 +602,8 @@ class RollResultController extends Controller {
                         $currModes[$round]['show_racebook'] = !empty($value) ? 1 : 0;
                     } elseif ($field === 'mix_mode') {
                         $currModes[$round]['mix_mode'] = ($value === 'split') ? 'split' : 'combined';
+                    } elseif ($field === 'pemula_view') {
+                        $currModes[$round]['pemula_view'] = ($value === 'full') ? 'full' : 'podium';
                     }
                     
                     // Hapus kunci round hanya bila seluruh pengaturan kembali ke default kosong
@@ -608,6 +611,7 @@ class RollResultController extends Controller {
                         empty($currModes[$round]['result_mode'])
                         && empty($currModes[$round]['show_racebook'])
                         && (($currModes[$round]['mix_mode'] ?? 'combined') === 'combined')
+                        && (($currModes[$round]['pemula_view'] ?? 'podium') === 'podium')
                     ) {
                         unset($currModes[$round]);
                     }

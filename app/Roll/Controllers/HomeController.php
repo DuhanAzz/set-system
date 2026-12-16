@@ -335,6 +335,17 @@ class HomeController extends Controller {
             $mixMode = 'combined';
         }
 
+        // Mode tampilan Pemula: default podium 1-3 tanpa waktu, kecuali diset 'full' pada Publish Admin atau URL
+        $isPemula = \App\Helpers\RollMedalHelper::isPemulaClass($classInfo ?: []);
+        $pemulaViewParam = $_GET['pemula_view'] ?? '';
+        if (in_array($pemulaViewParam, ['podium', 'full'], true)) {
+            $pemulaView = $pemulaViewParam;
+        } elseif (!empty($roundCfg['pemula_view']) && in_array($roundCfg['pemula_view'], ['podium', 'full'], true)) {
+            $pemulaView = $roundCfg['pemula_view'];
+        } else {
+            $pemulaView = 'podium';
+        }
+
         $isRaceBook = ($mode === 'racebook');
         $isPerHeat = ($mode === 'per_heat');
 
@@ -450,6 +461,8 @@ class HomeController extends Controller {
             'round' => $round,
             'mode' => $mode,
             'mixMode' => $mixMode,
+            'isPemula' => $isPemula,
+            'pemulaView' => $pemulaView,
             'raceFormat' => $raceFormat,
             'isRaceBook' => $isRaceBook,
             'isPerHeat' => $isPerHeat,

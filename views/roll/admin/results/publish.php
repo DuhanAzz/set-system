@@ -152,12 +152,15 @@
                             <div class="flex flex-col gap-2.5">
                                 <?php
                                     $isTeamPublishClass = (\App\Helpers\RollTeamHelper::classifyDistance((string)($c['distance_name'] ?? '')) !== null);
+                                    $isPemulaPublishClass = \App\Helpers\RollMedalHelper::isPemulaClass($c);
                                     foreach ($c['available_rounds'] as $roundName): 
                                     $modeCfg = $c['web_modes'][$roundName] ?? [];
                                     $resMode = $modeCfg['result_mode'] ?? '';
                                     $showRb = !empty($modeCfg['show_racebook']);
                                     $mixModeCfg = (($modeCfg['mix_mode'] ?? 'combined') === 'split') ? 'split' : 'combined';
                                     $mixQuerySuffix = ($isTeamPublishClass && $mixModeCfg === 'split') ? '&mix_mode=split' : '';
+                                    $pemulaViewCfg = (($modeCfg['pemula_view'] ?? 'podium') === 'full') ? 'full' : 'podium';
+                                    $pemulaQuerySuffix = ($isPemulaPublishClass && $pemulaViewCfg === 'full') ? '&pemula_view=full' : '';
                                 ?>
                                     <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200 shadow-sm flex flex-col gap-2">
                                         <div class="flex items-center justify-between border-b border-slate-200/60 pb-1.5">
@@ -166,7 +169,7 @@
                                             </span>
                                             <div class="flex items-center gap-1.5">
                                                 <?php if ($resMode): ?>
-                                                    <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=<?= urlencode($resMode) . $mixQuerySuffix ?>" target="_blank" class="px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded text-[9px] font-black uppercase tracking-wider transition inline-flex items-center gap-1 shadow-xs" title="Preview Hasil Web">
+                                                    <a href="<?= getenv('APP_URL') ?>/roll/liveresult/view/<?= $c['id'] ?>?round=<?= urlencode($roundName) ?>&mode=<?= urlencode($resMode) . $mixQuerySuffix . $pemulaQuerySuffix ?>" target="_blank" class="px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded text-[9px] font-black uppercase tracking-wider transition inline-flex items-center gap-1 shadow-xs" title="Preview Hasil Web">
                                                         <span>👁️</span> Hasil
                                                     </a>
                                                 <?php endif; ?>
@@ -220,15 +223,24 @@
                                             </div>
                                         </div>
                                         <?php endif; ?>
-                                                <label class="inline-flex items-center gap-1.5 cursor-pointer mt-1">
-                                                    <input type="checkbox" class="sr-only peer" onchange="updateWebMode(<?= $c['id'] ?>, '<?= htmlspecialchars($roundName, ENT_QUOTES) ?>', 'show_racebook', this.checked ? 1 : 0)" <?= $showRb ? 'checked' : '' ?>>
-                                                    <div class="relative w-8 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-purple-600 shadow-inner"></div>
-                                                    <span class="text-[9px] font-black uppercase tracking-wider <?= $showRb ? 'text-purple-700' : 'text-slate-400' ?>">
-                                                        <?= $showRb ? 'Tayang' : 'Off' ?>
-                                                    </span>
-                                                </label>
+
+                                        <?php if ($isPemulaPublishClass): ?>
+                                        <div class="pt-1.5 border-t border-slate-200/70">
+                                            <label class="block text-[8px] font-black uppercase text-slate-400 mb-1 tracking-wider">Tampilan Hasil Pemula (Live Web)</label>
+                                            <div class="grid grid-cols-2 gap-1.5">
+                                                <button type="button"
+                                                        onclick="updateWebMode(<?= $c['id'] ?>, '<?= htmlspecialchars($roundName, ENT_QUOTES) ?>', 'pemula_view', 'podium')"
+                                                        class="px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wide border transition cursor-pointer <?= $pemulaViewCfg === 'podium' ? 'bg-blue-600 text-white border-blue-600 shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100' ?>">
+                                                    🏆 1-3 No Time
+                                                </button>
+                                                <button type="button"
+                                                        onclick="updateWebMode(<?= $c['id'] ?>, '<?= htmlspecialchars($roundName, ENT_QUOTES) ?>', 'pemula_view', 'full')"
+                                                        class="px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wide border transition cursor-pointer <?= $pemulaViewCfg === 'full' ? 'bg-amber-600 text-white border-amber-600 shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100' ?>">
+                                                    📋 Semua + Waktu
+                                                </button>
                                             </div>
                                         </div>
+                                        <?php endif; ?>
                                     </div>
                                 <?php endforeach; ?>
                             </div>
