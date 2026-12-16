@@ -86,8 +86,11 @@
         }
         .btn-print:hover, .btn-close:hover { transform: scale(1.05); }
 
-        .btn-switch-wrap {
+        .btn-switch-stack {
             position: fixed; top: 20px; left: 20px; z-index: 9999;
+            display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+        }
+        .btn-switch-wrap {
             display: inline-flex; gap: 4px; padding: 4px;
             background: rgba(15, 23, 42, 0.92); border-radius: 10px;
             box-shadow: 0 4px 12px rgba(0,0,0,0.3);
@@ -140,20 +143,45 @@
     <button onclick="window.print()" class="btn-print"><i class="fas fa-print"></i> Cetak Dokumen</button>
     <button onclick="window.close()" class="btn-close"><i class="fas fa-times"></i> Tutup</button>
 
-    <?php if (!empty($isRelay)):
-        $mixMode = ($mixMode ?? 'combined') === 'split' ? 'split' : 'combined';
+    <?php
+    $isPemulaClass = !empty($isPemula) || \App\Helpers\RollMedalHelper::isPemulaClass($classInfo ?? []);
+    $pemulaView = ($pemulaView ?? ($_GET['pemula_view'] ?? 'podium')) === 'full' ? 'full' : 'podium';
+    $isPemulaPodiumOnly = $isPemulaClass && empty($isRaceBook) && $pemulaView !== 'full';
+    if (!empty($isRelay) || ($isPemulaClass && empty($isRaceBook))):
         $switchParams = $_GET;
-        unset($switchParams['mix_mode']);
-        $combinedUrl = '?' . http_build_query(array_merge($switchParams, ['mix_mode' => 'combined']));
-        $splitUrl    = '?' . http_build_query(array_merge($switchParams, ['mix_mode' => 'split']));
     ?>
-    <div class="btn-switch-wrap no-print" title="Mode tampilan Relay Murni & Relay Mix">
-        <a href="<?= htmlspecialchars($combinedUrl) ?>" class="btn-switch <?= $mixMode === 'combined' ? 'active' : '' ?>">
-            🔗 Gabung Murni + Mix
-        </a>
-        <a href="<?= htmlspecialchars($splitUrl) ?>" class="btn-switch <?= $mixMode === 'split' ? 'active-split' : '' ?>">
-            ✂️ Pisah Murni &amp; Mix
-        </a>
+    <div class="btn-switch-stack no-print">
+        <?php if (!empty($isRelay)):
+            $mixMode = ($mixMode ?? 'combined') === 'split' ? 'split' : 'combined';
+            $mixParams = $switchParams;
+            unset($mixParams['mix_mode']);
+            $combinedUrl = '?' . http_build_query(array_merge($mixParams, ['mix_mode' => 'combined']));
+            $splitUrl    = '?' . http_build_query(array_merge($mixParams, ['mix_mode' => 'split']));
+        ?>
+        <div class="btn-switch-wrap" title="Mode tampilan Relay Murni & Relay Mix">
+            <a href="<?= htmlspecialchars($combinedUrl) ?>" class="btn-switch <?= $mixMode === 'combined' ? 'active' : '' ?>">
+                🔗 Gabung Murni + Mix
+            </a>
+            <a href="<?= htmlspecialchars($splitUrl) ?>" class="btn-switch <?= $mixMode === 'split' ? 'active-split' : '' ?>">
+                ✂️ Pisah Murni &amp; Mix
+            </a>
+        </div>
+        <?php endif; ?>
+        <?php if ($isPemulaClass && empty($isRaceBook)):
+            $pemParams = $switchParams;
+            unset($pemParams['pemula_view']);
+            $podiumUrl = '?' . http_build_query(array_merge($pemParams, ['pemula_view' => 'podium']));
+            $fullUrl   = '?' . http_build_query(array_merge($pemParams, ['pemula_view' => 'full']));
+        ?>
+        <div class="btn-switch-wrap" title="Mode tampilan hasil Pemula">
+            <a href="<?= htmlspecialchars($podiumUrl) ?>" class="btn-switch <?= $pemulaView === 'podium' ? 'active' : '' ?>">
+                🏆 Podium 1-3 (Tanpa Waktu)
+            </a>
+            <a href="<?= htmlspecialchars($fullUrl) ?>" class="btn-switch <?= $pemulaView === 'full' ? 'active-split' : '' ?>">
+                📋 Semua + Waktu
+            </a>
+        </div>
+        <?php endif; ?>
     </div>
     <?php endif; ?>
 
@@ -385,8 +413,14 @@
                                 }
                                 return htmlspecialchars((string)($res['club_name'] ?? '-'));
                             };
-                            $renderResultTable = static function (array $rows, bool $useSavedRank, string $emptyMsg) use ($isRelay, $raceFormat, $renderClubHtml): void {
+                            $renderResultTable = static function (array $rows, bool $useSavedRank, string $emptyMsg) use ($isRelay, $raceFormat, $renderClubHtml, $isPemulaPodiumOnly): void {
                                 $isRelayFlag = !empty($isRelay);
+                                $showPoinCol = !$isPemulaPodiumOnly && isset($raceFormat) && $raceFormat === 'PTP';
+                                $showTimeCol = !$isPemulaPodiumOnly;
+                                if ($isPemulaPodiumOnly) {
+                                    $rows = \App\Helpers\RollMedalHelper::filterPemulaPodiumRows($rows, $useSavedRank);
+                                }
+                                $colSpan = 4 + ($isRelayFlag ? 1 : 0) + ($showPoinCol ? 1 : 0) + ($showTimeCol ? 1 : 0);
                         ?>
                         <table class="schedule-table">
                             <thead>
@@ -398,16 +432,18 @@
                                     <th class="text-center" style="width: 50px;">BIB</th>
                                     <th>Nama Atlet</th>
                                     <th>Klub</th>
-                                    <?php if(isset($raceFormat) && $raceFormat === 'PTP'): ?>
+                                    <?php if($showPoinCol): ?>
                                     <th class="text-center" style="width: 60px;">Poin</th>
                                     <?php endif; ?>
+                                    <?php if($showTimeCol): ?>
                                     <th class="text-center" style="width: 80px;">Waktu</th>
+                                    <?php endif; ?>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if(empty($rows)): ?>
                                     <tr>
-                                        <td colspan="<?= (isset($raceFormat) && $raceFormat === 'PTP' ? 6 : 5) + ($isRelayFlag ? 1 : 0) ?>" class="text-center font-bold" style="padding: 10px;"><?= htmlspecialchars($emptyMsg) ?></td>
+                                        <td colspan="<?= $colSpan ?>" class="text-center font-bold" style="padding: 10px;"><?= htmlspecialchars($emptyMsg) ?></td>
                                     </tr>
                                 <?php else:
                                     $globalRank = 0;
@@ -415,7 +451,9 @@
                                         $statusStr = strtoupper(trim((string)($res['status'] ?? 'OK')));
                                         $isOkFinish = \App\Helpers\RollMedalHelper::isOkStatus($statusStr);
                                         $isSfRr = \App\Helpers\RollMedalHelper::isSportFaultStatus($statusStr);
-                                        if ($isOkFinish) {
+                                        if ($isPemulaPodiumOnly && isset($res['_pemula_rank'])) {
+                                            $displayRank = (int)$res['_pemula_rank'];
+                                        } elseif ($isOkFinish) {
                                             $globalRank++;
                                             $displayRank = $useSavedRank
                                                 ? ((($res['rank'] ?? 0) > 0) ? $res['rank'] : '-')
@@ -480,10 +518,12 @@
                                             <?php endif; ?>
                                         </td>
                                         <td style="vertical-align: middle;"><?= $renderClubHtml($res) ?></td>
-                                        <?php if(isset($raceFormat) && $raceFormat === 'PTP'): ?>
+                                        <?php if($showPoinCol): ?>
                                         <td class="text-center font-bold" style="font-size: 11pt; vertical-align: middle;"><?= htmlspecialchars($res['point'] ?? '0') ?></td>
                                         <?php endif; ?>
+                                        <?php if($showTimeCol): ?>
                                         <td class="text-center font-bold" style="font-size: 11pt; vertical-align: middle;"><?= $displayTime ?></td>
+                                        <?php endif; ?>
                                     </tr>
                                 <?php endforeach; endif; ?>
                             </tbody>

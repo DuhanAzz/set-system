@@ -1437,6 +1437,8 @@ class RollResultController extends Controller {
 
         $isRelay = (\App\Helpers\RollTeamHelper::classifyDistance((string)($classInfo['distance_name'] ?? '')) !== null);
         $mixMode = (($_GET['mix_mode'] ?? '') === 'split') ? 'split' : 'combined';
+        $isPemula = \App\Helpers\RollMedalHelper::isPemulaClass($classInfo ?: []);
+        $pemulaView = (($_GET['pemula_view'] ?? '') === 'full') ? 'full' : 'podium';
 
         return $this->view('roll/admin/results/print_result', [
             'event' => $event,
@@ -1445,6 +1447,8 @@ class RollResultController extends Controller {
             'raceFormat' => $raceFormat,
             'isRelay' => $isRelay,
             'mixMode' => $mixMode,
+            'isPemula' => $isPemula,
+            'pemulaView' => $pemulaView,
             'isRaceBook' => $isRaceBook,
             'isPerHeat' => $isPerHeat
         ]);

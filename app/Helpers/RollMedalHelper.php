@@ -183,6 +183,48 @@ class RollMedalHelper {
         return $hasTime || $hasRank || $hasPoint;
     }
 
+    public static function isPemulaClass(array $classInfo): bool {
+        foreach (['roller_name', 'skate_class_name', 'class_name', 'group_name', 'category_name'] as $k) {
+            if (!empty($classInfo[$k]) && stripos((string)$classInfo[$k], 'pemula') !== false) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Saring hasil kategori Pemula untuk tampilan cetak podium (hanya peringkat 1-3 tanpa waktu).
+     */
+    public static function filterPemulaPodiumRows(array $rows, bool $useSavedRank = false): array {
+        $out = [];
+        $okCount = 0;
+        foreach ($rows as $row) {
+            $statusStr = strtoupper(trim((string)($row['status'] ?? 'OK')));
+            if ($statusStr === '') {
+                $statusStr = 'OK';
+            }
+            if (!self::isOkStatus($statusStr) || !self::hasRecordedResult($row)) {
+                continue;
+            }
+            $savedRank = (int)($row['rank'] ?? 0);
+            if ($useSavedRank && $savedRank > 0) {
+                if ($savedRank > 3) {
+                    continue;
+                }
+                $row['_pemula_rank'] = $savedRank;
+                $out[] = $row;
+                continue;
+            }
+            $okCount++;
+            if ($okCount > 3) {
+                break;
+            }
+            $row['_pemula_rank'] = $okCount;
+            $out[] = $row;
+        }
+        return $out;
+    }
+
     public static function selectHighestCompletedRound(array $rounds): ?string {
         $unique = array_values(array_unique(array_filter(array_map('trim', $rounds), fn($r) => $r !== '')));
         if (empty($unique)) return null;

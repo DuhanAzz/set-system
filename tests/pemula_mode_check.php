@@ -2,7 +2,9 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../app/Helpers/RollScheduleHelper.php';
+require_once __DIR__ . '/../app/Helpers/RollMedalHelper.php';
 
+use App\Helpers\RollMedalHelper;
 use App\Helpers\RollScheduleHelper;
 
 $pass = 0;
@@ -91,5 +93,25 @@ $splitDayBook = [
 ];
 $sortedSplit = RollScheduleHelper::sortRaceBookEntriesForDay($splitDayBook, false);
 check(array_keys($sortedSplit) === [100, 101, 102, 103], 'split Race Book follows exact race_number order (301 Pi, 301 Pa, 302 Pi, 303 Pa)');
+
+// 5. Pemula print podium detection & 1-3 filtering (including rank-only or timed rows, excluding >3/DQ/empty)
+check(RollMedalHelper::isPemulaClass(['roller_name' => 'Pemula']) === true, 'roller_name Pemula detected');
+check(RollMedalHelper::isPemulaClass(['roller_name' => 'Speed', 'group_name' => 'U6']) === false, 'Speed U6 is not Pemula');
+
+$pemulaRowsAll = [
+    ['skater_id' => 1, 'skater_name' => 'DQFirst', 'rank' => 0, 'time' => '00.20.000', 'status' => 'DQ'],
+    ['skater_id' => 2, 'skater_name' => 'Winner1', 'rank' => 1, 'time' => '', 'status' => 'OK'],
+    ['skater_id' => 3, 'skater_name' => 'Winner2', 'rank' => 2, 'time' => '00.00.000', 'status' => 'OK'],
+    ['skater_id' => 4, 'skater_name' => 'Winner3', 'rank' => 3, 'time' => '00.25.000', 'status' => 'FS 1'],
+    ['skater_id' => 5, 'skater_name' => 'Fourth',  'rank' => 4, 'time' => '00.26.000', 'status' => 'OK'],
+    ['skater_id' => 6, 'skater_name' => 'Empty',   'rank' => 0, 'time' => '00.00.000', 'status' => 'OK'],
+];
+$podiumAll = RollMedalHelper::filterPemulaPodiumRows($pemulaRowsAll, false);
+check(count($podiumAll) === 3, 'Pemula podium filters strictly to 3 winners');
+check(array_column($podiumAll, 'skater_name') === ['Winner1', 'Winner2', 'Winner3'], 'Pemula podium skips DQ and 4+/empty rows');
+check(array_column($podiumAll, '_pemula_rank') === [1, 2, 3], 'Pemula podium assigns sequential rank 1, 2, 3');
+
+$podiumSaved = RollMedalHelper::filterPemulaPodiumRows($pemulaRowsAll, true);
+check(count($podiumSaved) === 3 && array_column($podiumSaved, '_pemula_rank') === [1, 2, 3], 'Pemula per-heat mode respects saved rank <= 3');
 
 echo "OK ({$pass} checks passed)\n";
