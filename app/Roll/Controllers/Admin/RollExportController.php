@@ -1019,6 +1019,7 @@ class RollExportController extends Controller {
 
         $partType = $event['participation_type'] ?? 'club';
         $eventBibLookup = \App\Helpers\RollTeamHelper::buildEventBibLookup($db, $eventId);
+        $eventQuotas = \App\Helpers\RollTeamHelper::getEventQuotas($db, $eventId);
         $entries = [];
 
         foreach ($classes as $classInfo) {
@@ -1037,40 +1038,63 @@ class RollExportController extends Controller {
 
             try {
                 $stmtResults = $db->prepare("
-                    SELECT r.skater_id, COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
+                    SELECT p.skater_id, e.id as entry_id, e.created_at, e.race_class_id,
+                           COALESCE(NULLIF(s.club_id, 0), e.club_id) as club_id,
                            e.bib_number, e.team_name, e.team_group_id, e.team_role,
                            s.skater_name, s.gender, s.uid, s.birth_date, s.asal_sekolah, s.kota_kabupaten, s.provinsi,
                            c.city_province as club_city, c.province as club_province, c.city_province as city, c.club_name,
-                           COALESCE(p.heat_name, r.heat_name) as heat_name, p.start_grid,
+                           p.heat_name, p.start_grid,
                            r.rank as heat_rank, r.rank, r.point, r.time, r.status, r.is_official, r.round, r.print_round_name
-                    FROM roll_event_results r
-                    JOIN roll_skaters s ON r.skater_id = s.id
-                    LEFT JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
+                    FROM roll_pelotons p
+                    JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                    JOIN roll_skaters s ON p.skater_id = s.id
                     LEFT JOIN roll_clubs c ON COALESCE(NULLIF(s.club_id, 0), e.club_id) = c.id
-                    LEFT JOIN roll_pelotons p ON r.event_id = p.event_id AND r.race_class_id = p.race_class_id AND r.skater_id = p.skater_id AND r.heat_name = p.heat_name AND r.round = p.round
-                    WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
+                    LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
+                    WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
                     $orderBy
                 ");
                 $stmtResults->execute([$eventId, $classId, $targetRound]);
                 $roundResults = $stmtResults->fetchAll(PDO::FETCH_ASSOC);
             } catch (\Exception $e) {
                 $stmtResults = $db->prepare("
-                    SELECT r.skater_id, s.club_id as club_id,
+                    SELECT p.skater_id, e.id as entry_id, e.created_at, e.race_class_id, s.club_id as club_id,
                            e.bib_number, e.team_name, '' as team_group_id, '' as team_role,
                            s.skater_name, s.gender, s.uid, s.birth_date, '' as asal_sekolah, '' as kota_kabupaten, '' as provinsi,
                            c.city_province as club_city, '' as club_province, c.city_province as city, c.club_name,
-                           COALESCE(p.heat_name, r.heat_name) as heat_name, p.start_grid,
+                           p.heat_name, p.start_grid,
                            r.rank as heat_rank, r.rank, r.point, r.time, r.status, 0 as is_official, r.round, '' as print_round_name
-                    FROM roll_event_results r
-                    JOIN roll_skaters s ON r.skater_id = s.id
-                    LEFT JOIN roll_entries e ON r.skater_id = e.skater_id AND r.race_class_id = e.race_class_id AND r.event_id = e.event_id
+                    FROM roll_pelotons p
+                    JOIN roll_entries e ON p.skater_id = e.skater_id AND p.race_class_id = e.race_class_id AND p.event_id = e.event_id
+                    JOIN roll_skaters s ON p.skater_id = s.id
                     LEFT JOIN roll_clubs c ON s.club_id = c.id
-                    LEFT JOIN roll_pelotons p ON r.event_id = p.event_id AND r.race_class_id = p.race_class_id AND r.skater_id = p.skater_id AND r.heat_name = p.heat_name AND r.round = p.round
-                    WHERE r.event_id = ? AND r.race_class_id = ? AND r.round = ?
+                    LEFT JOIN roll_event_results r ON p.event_id = r.event_id AND p.race_class_id = r.race_class_id AND p.skater_id = r.skater_id AND p.heat_name = r.heat_name AND p.round = r.round
+                    WHERE p.event_id = ? AND p.race_class_id = ? AND p.round = ?
                     $orderBy
                 ");
                 $stmtResults->execute([$eventId, $classId, $targetRound]);
                 $roundResults = $stmtResults->fetchAll(PDO::FETCH_ASSOC);
+            }
+
+            $roundResults = \App\Helpers\RollMedalHelper::hydratePelotonResults(
+                $db,
+                $eventId,
+                $classId,
+                (string)$targetRound,
+                $roundResults,
+                $raceFormat,
+                false,
+                false
+            );
+
+            if ($isRelay) {
+                $roundResults = \App\Helpers\RollTeamHelper::attachMissingTeamMembersToResultRows(
+                    $db,
+                    $eventId,
+                    $classId,
+                    $roundResults,
+                    $distName,
+                    $eventQuotas
+                );
             }
 
             if (empty($roundResults)) {
@@ -1078,6 +1102,8 @@ class RollExportController extends Controller {
             }
 
             foreach ($roundResults as &$rRes) {
+                $rRes['race_class_id'] = $classId;
+                $rRes['distance_name'] = $distName;
                 $rRes['club_name'] = \App\Helpers\RollTeamHelper::resolveEntryAffiliation($rRes, $partType);
                 $resolvedBib = \App\Helpers\RollTeamHelper::resolveBibFromLookup($rRes, $eventBibLookup);
                 if ($resolvedBib !== '') {
@@ -1086,7 +1112,13 @@ class RollExportController extends Controller {
             }
             unset($rRes);
 
-            $finalList = \App\Helpers\RollMedalHelper::sortAndGroupRaceResults($roundResults, $raceFormat, $isRelay && $groupTeamRows);
+            $finalList = \App\Helpers\RollMedalHelper::sortAndGroupRaceResults(
+                $roundResults,
+                $raceFormat,
+                $isRelay && $groupTeamRows,
+                $distName,
+                $eventQuotas
+            );
 
             $genderRaw = $classInfo['gender'] ?? '';
             $genderLabel = ($genderRaw === 'M' || $genderRaw === 'L' || strtolower($genderRaw) === 'putra') ? 'PUTRA' : 'PUTRI';
@@ -1222,10 +1254,22 @@ class RollExportController extends Controller {
                     $skaterNameStr = $res['skater_name'] ?? '-';
                 }
                 $clubNameStr = $res['team_name'] ?: ($res['club_name'] ?? '-');
+                if (!empty($res['is_mix_club']) && !empty($res['mix_clubs'])) {
+                    $mixListStr = implode(' / ', $res['mix_clubs']);
+                    $clubNameStr = !empty($res['team_name'])
+                        ? ($res['team_name'] . ' [MIX: ' . $mixListStr . ']')
+                        : ('MIX CLUB (' . $mixListStr . ')');
+                }
             } else {
                 $bibStr = !empty($res['bib_number']) ? $res['bib_number'] : '-';
                 $skaterNameStr = $res['skater_name'] ?? '-';
                 $clubNameStr = $res['team_name'] ?: ($res['club_name'] ?? '-');
+                if (!empty($res['is_mix_club']) && !empty($res['mix_clubs'])) {
+                    $mixListStr = implode(' / ', $res['mix_clubs']);
+                    $clubNameStr = !empty($res['team_name'])
+                        ? ($res['team_name'] . ' [MIX: ' . $mixListStr . ']')
+                        : ('MIX CLUB (' . $mixListStr . ')');
+                }
             }
 
             $cityStr = !empty($res['city']) ? $res['city'] : ($res['kota_kabupaten'] ?? '-');

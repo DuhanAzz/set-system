@@ -309,7 +309,13 @@ class RollMedalHelper {
      * - OK, FS 1/FS, dan SF(RR) yang punya catatan hasil diutamakan; DQ/DNS/DNF dan baris kosong berada di bawah.
      * - ELIMINASI: rank ASC -> time ASC; PTP: point DESC -> rank ASC -> time ASC; DTT/Sprint/Relay: time efektif (menghormati SF(RR)) -> rank ASC.
      */
-    public static function sortAndGroupRaceResults(array $rows, string $raceFormat, bool $isTeam = false): array {
+    public static function sortAndGroupRaceResults(
+        array $rows,
+        string $raceFormat,
+        bool $isTeam = false,
+        string $distanceName = '',
+        ?array $quotas = null
+    ): array {
         if (empty($rows)) return [];
         $fmt = strtoupper(trim($raceFormat));
         $rows = self::enrichReadjustedRankKeys($rows);
@@ -318,7 +324,7 @@ class RollMedalHelper {
 
         usort($rows, $cmp);
         if ($isTeam) {
-            $rows = RollTeamHelper::groupResultRowsForDisplay($rows, true);
+            $rows = RollTeamHelper::groupResultRowsForDisplay($rows, true, $quotas, $distanceName);
             $rows = self::enrichReadjustedRankKeys($rows);
             usort($rows, $cmp);
         }

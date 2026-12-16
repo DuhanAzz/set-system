@@ -71,4 +71,26 @@ $check(count($sortedRelay) === 2, 'Two relay teams from same club kept separate 
 $check($sortedRelay[0]['team_name'] === 'TEAM B' && count($sortedRelay[0]['members']) === 2, 'Faster TEAM B ranks #1 with 2 members');
 $check($sortedRelay[1]['team_name'] === 'TEAM A' && count($sortedRelay[1]['members']) === 2, 'TEAM A ranks #2 with 2 members');
 
+// 6. Legacy Pair entries from same club without team_group_id must split by Pair quota (2 per team), never collapsing 3+ skaters
+$pairLegacyRows = [
+    ['entry_id' => 101, 'created_at' => '2026-12-01 08:00:00', 'race_class_id' => 77, 'skater_id' => 31, 'skater_name' => 'P1A', 'bib_number' => '201', 'club_id' => 9, 'club_name' => 'KLUB X', 'team_group_id' => '', 'team_name' => 'KLUB X', 'heat_name' => 'Final', 'time' => '00.45.100', 'status' => 'OK'],
+    ['entry_id' => 102, 'created_at' => '2026-12-01 08:00:00', 'race_class_id' => 77, 'skater_id' => 32, 'skater_name' => 'P1B', 'bib_number' => '202', 'club_id' => 9, 'club_name' => 'KLUB X', 'team_group_id' => '', 'team_name' => 'KLUB X', 'heat_name' => 'Final', 'time' => '00.00.000', 'status' => 'OK'],
+    ['entry_id' => 103, 'created_at' => '2026-12-01 08:05:00', 'race_class_id' => 77, 'skater_id' => 33, 'skater_name' => 'P2A', 'bib_number' => '203', 'club_id' => 9, 'club_name' => 'KLUB X', 'team_group_id' => '', 'team_name' => 'KLUB X', 'heat_name' => 'Final', 'time' => '00.47.200', 'status' => 'OK'],
+    ['entry_id' => 104, 'created_at' => '2026-12-01 08:05:00', 'race_class_id' => 77, 'skater_id' => 34, 'skater_name' => 'P2B', 'bib_number' => '204', 'club_id' => 9, 'club_name' => 'KLUB X', 'team_group_id' => '', 'team_name' => 'KLUB X', 'heat_name' => 'Final', 'time' => '00.47.200', 'status' => 'OK'],
+];
+$sortedPairLegacy = RollMedalHelper::sortAndGroupRaceResults($pairLegacyRows, 'DTT', true, 'PAIR 500M', RollTeamHelper::getDefaultQuotas());
+$check(count($sortedPairLegacy) === 2, 'Two legacy Pair teams from same club without team_group_id split into 2 teams');
+$check(count($sortedPairLegacy[0]['members']) === 2 && $sortedPairLegacy[0]['time'] === '00.45.100', 'First Pair keeps 2 members and recorded time despite empty partner time');
+$check(array_column($sortedPairLegacy[0]['members'], 'name') === ['P1A', 'P1B'], 'First Pair stays [P1A, P1B] by entry_id/submit timestamp');
+$check(count($sortedPairLegacy[1]['members']) === 2 && $sortedPairLegacy[1]['time'] === '00.47.200', 'Second Pair keeps 2 members [P2A, P2B]');
+
+// 7. Asymmetric recorded Pair member: entry_id smaller has empty time, second member has recorded time -> representative keeps recorded time & 2 members
+$pairAsymRows = [
+    ['entry_id' => 201, 'created_at' => '2026-12-01 09:00:00', 'race_class_id' => 78, 'skater_id' => 41, 'skater_name' => 'FirstEmpty', 'bib_number' => '301', 'club_id' => 12, 'club_name' => 'KLUB Y', 'team_group_id' => 'tg_asym', 'team_name' => 'KLUB Y', 'heat_name' => 'Final', 'time' => '00.00.000', 'rank' => 0, 'status' => 'OK'],
+    ['entry_id' => 202, 'created_at' => '2026-12-01 09:00:00', 'race_class_id' => 78, 'skater_id' => 42, 'skater_name' => 'SecondTimed', 'bib_number' => '302', 'club_id' => 12, 'club_name' => 'KLUB Y', 'team_group_id' => 'tg_asym', 'team_name' => 'KLUB Y', 'heat_name' => 'Final', 'time' => '00.41.500', 'rank' => 1, 'status' => 'OK'],
+];
+$sortedPairAsym = RollMedalHelper::sortAndGroupRaceResults($pairAsymRows, 'DTT', true, 'PAIR 500M', RollTeamHelper::getDefaultQuotas());
+$check(count($sortedPairAsym) === 1 && count($sortedPairAsym[0]['members']) === 2, 'Asymmetric Pair groups into 1 team with 2 members');
+$check($sortedPairAsym[0]['time'] === '00.41.500' && (int)$sortedPairAsym[0]['rank'] === 1, 'Representative inherits recorded time & rank from timed partner');
+
 echo "ALL {$passed} WINNER EXPORT CHECKS PASSED\n";

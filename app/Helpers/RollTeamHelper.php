@@ -665,7 +665,7 @@ class RollTeamHelper {
                 foreach ($groups as $gInfo) {
                     $members = $gInfo['members'];
                     if (empty($members)) continue;
-                    $rep = $members[0];
+                    $rep = self::pickGroupRepresentative($members);
                     $minOrigIdx = PHP_INT_MAX;
                     $rep['members'] = [];
                     $seen = [];
@@ -714,28 +714,37 @@ class RollTeamHelper {
                         ? ('name:' . $tName)
                         : ($clubPart . '|' . ($cName !== '' ? $cName : (string)($r['bib_number'] ?? $r['skater_id'] ?? ''))));
                 }
-                if (!isset($grouped[$teamKey])) {
-                    $grouped[$teamKey] = $r;
-                    $grouped[$teamKey]['members'] = [];
-                    $grouped[$teamKey]['_seen_skaters'] = [];
-                }
-                $rowStatus = strtoupper(trim((string)($r['status'] ?? '')));
-                if (!empty($r['has_fs']) || in_array($rowStatus, ['FS 1', 'FS'], true)) {
-                    $grouped[$teamKey]['has_fs'] = true;
-                }
-                $sid = (int)($r['skater_id'] ?? 0);
-                if ($sid <= 0 || empty($grouped[$teamKey]['_seen_skaters'][$sid])) {
-                    if ($sid > 0) $grouped[$teamKey]['_seen_skaters'][$sid] = true;
-                    $grouped[$teamKey]['members'][] = [
-                        'name'      => $r['skater_name'] ?? '-',
-                        'bib'       => $r['bib_number'] ?? '-',
-                        'club_id'   => (int)($r['club_id'] ?? 0),
-                        'club_name' => trim((string)($r['club_name'] ?? '')) ?: '-',
-                    ];
-                }
+                $grouped[$teamKey][] = $r;
             }
-            foreach ($grouped as $g) {
-                unset($g['_seen_skaters']);
+            foreach ($grouped as $bucketRows) {
+                $g = self::pickGroupRepresentative($bucketRows);
+                $g['members'] = [];
+                $seenSkaters = [];
+                $minOrigIdx = PHP_INT_MAX;
+                $hasFs = false;
+                foreach ($bucketRows as $r) {
+                    if (isset($r['_group_orig_idx']) && (int)$r['_group_orig_idx'] < $minOrigIdx) {
+                        $minOrigIdx = (int)$r['_group_orig_idx'];
+                    }
+                    $rowStatus = strtoupper(trim((string)($r['status'] ?? '')));
+                    if (!empty($r['has_fs']) || in_array($rowStatus, ['FS 1', 'FS'], true)) {
+                        $hasFs = true;
+                    }
+                    $sid = (int)($r['skater_id'] ?? 0);
+                    if ($sid <= 0 || empty($seenSkaters[$sid])) {
+                        if ($sid > 0) $seenSkaters[$sid] = true;
+                        $g['members'][] = [
+                            'name'      => $r['skater_name'] ?? '-',
+                            'bib'       => $r['bib_number'] ?? '-',
+                            'club_id'   => (int)($r['club_id'] ?? 0),
+                            'club_name' => trim((string)($r['club_name'] ?? '')) ?: '-',
+                        ];
+                    }
+                }
+                if ($hasFs) {
+                    $g['has_fs'] = true;
+                }
+                $g['_group_orig_idx'] = $minOrigIdx;
                 $g['is_team_grouped'] = true;
                 $out[] = array_merge($g, self::detectTeamClubMix($g['members']));
             }
@@ -749,6 +758,27 @@ class RollTeamHelper {
         unset($row);
 
         return $out;
+    }
+
+    private static function pickGroupRepresentative(array $members): array {
+        $okStatuses = ['', 'OK', 'FS 1', 'FS', 'SF(RR)', 'SF (RR)'];
+        foreach ($members as $m) {
+            $status = strtoupper(trim((string)($m['status'] ?? 'OK')));
+            $time = trim((string)($m['time'] ?? ''));
+            $hasTime = ($time !== '' && $time !== '00.00.000' && $time !== '00:00.000' && $time !== '-');
+            $hasRank = !empty($m['rank']) && (int)$m['rank'] > 0;
+            $hasPoint = isset($m['point']) && (int)$m['point'] > 0;
+            if (in_array($status, $okStatuses, true) && ($hasTime || $hasRank || $hasPoint)) {
+                return $m;
+            }
+        }
+        foreach ($members as $m) {
+            $status = strtoupper(trim((string)($m['status'] ?? 'OK')));
+            if (!in_array($status, $okStatuses, true)) {
+                return $m;
+            }
+        }
+        return $members[0];
     }
 
     /**
