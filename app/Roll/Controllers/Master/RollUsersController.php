@@ -16,25 +16,17 @@ class RollUsersController extends Controller {
         }
     }
 
-    public function index() {
-        $db = Database::getInstance()->getConnection();
-        
-        try { $db->exec("ALTER TABLE roll_clubs ADD COLUMN club_type ENUM('club','contingent','school') DEFAULT 'club'"); } catch (\Exception $ex) {}
-        try { $db->exec("ALTER TABLE roll_clubs ADD COLUMN province VARCHAR(100) DEFAULT NULL"); } catch (\Exception $ex) {}
-        try { $db->exec("ALTER TABLE roll_users ADD COLUMN temp_password VARCHAR(100) DEFAULT 'sepaturoda123'"); } catch (\Exception $ex) {}
-        
-        $roleFilter = $_GET['role'] ?? 'admin';
-        $search = $_GET['q'] ?? '';
+    private function fetchUsersDataset(PDO $db, string $roleFilter, string $search): array {
         $whereClause = "WHERE 1=1";
         $params = [];
-        
+
         if ($roleFilter === 'admin') {
             $whereClause .= " AND u.role = 'admin'";
         } elseif ($roleFilter === 'user') {
             $whereClause .= " AND u.role = 'user'";
         }
 
-        if (!empty($search)) {
+        if ($search !== '') {
             $whereClause .= " AND (u.username LIKE ? OR u.email LIKE ? OR u.nama_lengkap LIKE ? OR c.club_name LIKE ?)";
             $searchWildcard = '%' . $search . '%';
             $params[] = $searchWildcard;
@@ -42,7 +34,7 @@ class RollUsersController extends Controller {
             $params[] = $searchWildcard;
             $params[] = $searchWildcard;
         }
-        
+
         $query = "SELECT u.*, c.club_name, c.club_type, c.city_province as kota, c.province,
                          (SELECT COUNT(*) FROM roll_skaters WHERE club_id = c.id) as total_atlet,
                          (SELECT event_name FROM roll_events WHERE user_id = u.id ORDER BY id DESC LIMIT 1) as event_name,
@@ -54,13 +46,149 @@ class RollUsersController extends Controller {
                   ORDER BY u.id DESC";
         $stmt = $db->prepare($query);
         $stmt->execute($params);
-        $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public static function normalizeWaNumber(?string $raw): string {
+        $digits = preg_replace('/[^0-9]/', '', (string)$raw);
+        if ($digits === '' || $digits === null || strlen(ltrim($digits, '0')) < 6) {
+            return '';
+        }
+        if (str_starts_with($digits, '0')) {
+            return '62' . substr($digits, 1);
+        }
+        if (str_starts_with($digits, '8')) {
+            return '62' . $digits;
+        }
+        return $digits;
+    }
+
+    /**
+     * Susun baris kontak klub/EO untuk kebutuhan ekspor undangan WA.
+     *
+     * @return array<int, array{no: int, entity_name: string, contact_name: string, wa_number: string, city: string, province: string, status: string}>
+     */
+    public static function buildContactExportRows(array $users, string $roleFilter): array {
+        $rows = [];
+        $no = 1;
+        foreach ($users as $u) {
+            $entityName = $roleFilter === 'admin'
+                ? trim((string)($u['event_name'] ?? ''))
+                : trim((string)($u['club_name'] ?? ''));
+            if ($entityName === '') {
+                $entityName = '-';
+            }
+            $rows[] = [
+                'no'           => $no++,
+                'entity_name'  => $entityName,
+                'contact_name' => trim((string)($u['nama_lengkap'] ?? '')) ?: '-',
+                'wa_number'    => self::normalizeWaNumber($u['phone'] ?? ''),
+                'city'         => trim((string)($u['kota'] ?? '')) ?: '-',
+                'province'     => trim((string)($u['province'] ?? '')) ?: '-',
+                'status'       => trim((string)($u['account_status'] ?? 'pending')),
+            ];
+        }
+        return $rows;
+    }
+
+    public function index() {
+        $db = Database::getInstance()->getConnection();
+        
+        try { $db->exec("ALTER TABLE roll_clubs ADD COLUMN club_type ENUM('club','contingent','school') DEFAULT 'club'"); } catch (\Exception $ex) {}
+        try { $db->exec("ALTER TABLE roll_clubs ADD COLUMN province VARCHAR(100) DEFAULT NULL"); } catch (\Exception $ex) {}
+        try { $db->exec("ALTER TABLE roll_users ADD COLUMN temp_password VARCHAR(100) DEFAULT 'sepaturoda123'"); } catch (\Exception $ex) {}
+        
+        $roleFilter = $_GET['role'] ?? 'admin';
+        $search = trim((string)($_GET['q'] ?? ''));
+        $users = $this->fetchUsersDataset($db, $roleFilter, $search);
 
         return $this->view('roll/master/users/index', [
             'users' => $users,
             'targetRole' => $roleFilter,
             'search' => $search
         ]);
+    }
+
+    public function export_excel() {
+        $db = Database::getInstance()->getConnection();
+        $roleFilter = $_GET['role'] ?? 'user';
+        $search = trim((string)($_GET['q'] ?? ''));
+        $rows = self::buildContactExportRows($this->fetchUsersDataset($db, $roleFilter, $search), $roleFilter);
+
+        $entityHeader = $roleFilter === 'admin' ? 'Nama Event' : 'Nama Club';
+        $titleLabel = $roleFilter === 'admin' ? 'DAFTAR KONTAK EO / EVENT' : 'DAFTAR KONTAK KLUB & NARAHUBUNG (UNDANGAN WA)';
+
+        $blocks = [
+            '   <Row ss:Height="24"><Cell ss:MergeAcross="6" ss:StyleID="sTitle"><Data ss:Type="String">' . htmlspecialchars($titleLabel, ENT_XML1, 'UTF-8') . '</Data></Cell></Row>' . "\n",
+            '   <Row ss:Height="18"><Cell ss:MergeAcross="6" ss:StyleID="sSub"><Data ss:Type="String">Diekspor pada: ' . date('d/m/Y H:i') . ' WIB | Total Data: ' . count($rows) . '</Data></Cell></Row>' . "\n",
+        ];
+        $hdr = '   <Row ss:Height="24">' . "\n";
+        foreach (['No', $entityHeader, 'Nama Narahubung', 'No WA', 'Kota / Kabupaten', 'Provinsi', 'Status'] as $h) {
+            $hdr .= \App\Helpers\RollMedalHelper::xmlCell($h, false, 'sHeader');
+        }
+        $blocks[] = $hdr . '   </Row>' . "\n";
+
+        foreach ($rows as $r) {
+            $blocks[] = '   <Row ss:Height="20">' . "\n"
+                . \App\Helpers\RollMedalHelper::xmlCell($r['no'], true)
+                . \App\Helpers\RollMedalHelper::xmlCell($r['entity_name'], false)
+                . \App\Helpers\RollMedalHelper::xmlCell($r['contact_name'], false)
+                . \App\Helpers\RollMedalHelper::xmlCell($r['wa_number'] !== '' ? $r['wa_number'] : '-', false)
+                . \App\Helpers\RollMedalHelper::xmlCell($r['city'], false)
+                . \App\Helpers\RollMedalHelper::xmlCell($r['province'], false)
+                . \App\Helpers\RollMedalHelper::xmlCell(strtoupper($r['status']), false, 'sNum')
+                . '   </Row>' . "\n";
+        }
+
+        $xml = \App\Helpers\RollMedalHelper::buildExcelWorkbookXml([[
+            'name'   => $roleFilter === 'admin' ? 'Kontak EO' : 'Kontak Klub WA',
+            'widths' => [45, 220, 180, 130, 140, 130, 80],
+            'blocks' => $blocks,
+        ]]);
+
+        while (ob_get_level()) { ob_end_clean(); }
+        $prefix = $roleFilter === 'admin' ? 'Kontak_EO' : 'Kontak_Club_WA';
+        $filename = "{$prefix}_" . date('Ymd_His') . '.xls';
+        header('Content-Type: application/vnd.ms-excel; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+        echo $xml;
+        exit;
+    }
+
+    public function export_csv() {
+        $db = Database::getInstance()->getConnection();
+        $roleFilter = $_GET['role'] ?? 'user';
+        $search = trim((string)($_GET['q'] ?? ''));
+        $rows = self::buildContactExportRows($this->fetchUsersDataset($db, $roleFilter, $search), $roleFilter);
+
+        $entityHeader = $roleFilter === 'admin' ? 'Nama_Event' : 'Nama_Club';
+
+        while (ob_get_level()) { ob_end_clean(); }
+        $prefix = $roleFilter === 'admin' ? 'Kontak_EO' : 'Kontak_Club_WA';
+        $filename = "{$prefix}_" . date('Ymd_His') . '.csv';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+
+        $out = fopen('php://output', 'w');
+        fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
+        fputcsv($out, ['No', $entityHeader, 'Nama_Narahubung', 'No_WA', 'Kota_Kabupaten', 'Provinsi', 'Status']);
+        foreach ($rows as $r) {
+            fputcsv($out, [
+                $r['no'],
+                $r['entity_name'],
+                $r['contact_name'],
+                $r['wa_number'],
+                $r['city'],
+                $r['province'],
+                strtoupper($r['status']),
+            ]);
+        }
+        fclose($out);
+        exit;
     }
 
     public function store() {

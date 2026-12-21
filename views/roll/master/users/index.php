@@ -26,7 +26,15 @@
         </div>
     </div>
 
-    <div class="flex justify-end mb-6">
+    <div class="flex flex-wrap justify-end items-center gap-2.5 mb-6">
+        <a href="<?= getenv('APP_URL') ?>/roll/master/users/export_excel?role=<?= urlencode($targetRole) ?>&q=<?= urlencode($search ?? '') ?>"
+           class="bg-emerald-600 text-white px-5 py-3 rounded-xl font-black text-[10px] uppercase tracking-[0.1em] shadow-lg hover:bg-emerald-700 transition flex items-center gap-2 hover:-translate-y-0.5 transform duration-200">
+            <span>📊</span> Export Excel (.xls)
+        </a>
+        <a href="<?= getenv('APP_URL') ?>/roll/master/users/export_csv?role=<?= urlencode($targetRole) ?>&q=<?= urlencode($search ?? '') ?>"
+           class="bg-white text-slate-700 border border-slate-200 px-5 py-3 rounded-xl font-black text-[10px] uppercase tracking-[0.1em] shadow-sm hover:bg-slate-50 hover:border-slate-300 transition flex items-center gap-2 hover:-translate-y-0.5 transform duration-200">
+            <span>📄</span> Export CSV
+        </a>
         <button onclick="openModal()" class="bg-slate-900 text-white px-6 py-3 rounded-xl font-black text-[10px] uppercase tracking-[0.1em] shadow-xl hover:bg-blue-600 transition flex items-center gap-2 hover:-translate-y-1 transform duration-200">
             <span>+</span> Tambah <?= strtoupper($targetRole) ?>
         </button>

@@ -1921,7 +1921,7 @@ class RollMedalHelper {
         );
     }
 
-    private static function xmlCell(mixed $value, bool $isNum = false, string $styleOverride = ''): string {
+    public static function xmlCell(mixed $value, bool $isNum = false, string $styleOverride = ''): string {
         $esc = htmlspecialchars((string)$value, ENT_XML1, 'UTF-8');
         $type = ($isNum && is_numeric($value)) ? 'Number' : 'String';
         $style = $styleOverride !== '' ? $styleOverride : ($type === 'Number' ? 'sNum' : 'sCell');
@@ -1933,7 +1933,7 @@ class RollMedalHelper {
      *
      * @param array<int, array{name: string, widths: int[], blocks: array}> $sheets
      */
-    private static function buildExcelWorkbookXml(array $sheets): string {
+    public static function buildExcelWorkbookXml(array $sheets): string {
         $esc = static fn($v): string => htmlspecialchars((string)$v, ENT_XML1, 'UTF-8');
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
             . '<?mso-application progid="Excel.Sheet"?>' . "\n"
